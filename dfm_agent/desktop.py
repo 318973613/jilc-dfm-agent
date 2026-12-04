@@ -249,16 +249,139 @@ def _version_ok(version_tuple):
     return version_tuple is not None and version_tuple >= MIN_CLIENT_VERSION
 
 
+def _dfm_command(arguments, result_path):
+    """Use the public CLI with argv (including Unicode paths) and retain evidence."""
+    completed = subprocess.run(
+        [sys.executable, "-m", "dfm_agent", *map(str, arguments)],
+        capture_output=True, text=True, encoding="utf-8", timeout=180, check=False,
+    )
+    if completed.returncode:
+        raise RuntimeError((completed.stderr or completed.stdout).strip())
+    result = _parse_json_output(completed.stdout)
+    result_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
+    return result
+
+
+def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
+    """Write offline first, then compare native DRC on the baseline and fixed copy."""
+    sessions = []
+    step = "copy_project"
+    try:
+        working_dir = run_dir / "working-copy"
+        working_dir.mkdir()
+        working = working_dir / (project.stem + ".dfm-agent-copy" + project.suffix)
+        fixed = working_dir / "fixed.eprj2"
+        progress("步骤 1/5：复制工程到工作目录……")
+        shutil.copy2(project, working)
+        report["project"]["working_copy_path"] = str(working)
+        report["project"]["working_copy_sha256_before"] = _sha256(working)
+        _set_step(report, step, "success", path=str(working))
+        save()
+
+        step = "offline_check_before"
+        progress("步骤 2/5：运行 dfm-agent check 修复前检查……")
+        checked = _dfm_command(["check", working, "--format", "json"], run_dir / "check-before.json")
+        _set_step(report, step, "success", result=checked)
+        save()
+        step = "offline_fix"
+        progress("步骤 3/5：离线写回 fixed.eprj2……")
+        written = _dfm_command(["fix", working, "--apply", "-o", fixed, "--format", "json"],
+                               run_dir / "fix-result.json")
+        if not fixed.is_file():
+            raise RuntimeError("fix 没有生成 fixed.eprj2；请检查写回结果")
+        report["project"]["fixed_path"] = str(fixed)
+        report["project"]["fixed_sha256_before_desktop"] = _sha256(fixed)
+        _set_step(report, step, "success", result=written, path=str(fixed))
+        save()
+
+        step = "client_version"
+        cli = find_cli(cli_path)
+        if not cli:
+            raise RuntimeError("未找到桌面 CLI；用 -CliPath 指定 lceda-pro.exe")
+        help_result = subprocess.run([cli, "--help"], capture_output=True, text=True,
+                                     timeout=30, check=False)
+        version, version_tuple = _client_version((help_result.stdout or "") + (help_result.stderr or ""))
+        if help_result.returncode or not _version_ok(version_tuple):
+            raise RuntimeError("无法确认客户端版本至少为 4.1.118")
+        report["client"].update(cli_path=cli, version=version)
+        _set_step(report, step, "success", version=version)
+        save()
+
+        progress("步骤 4/5：桌面分别打开修复前副本和 fixed.eprj2，运行原生 DRC……")
+        for label, target in (("before", working), ("after", fixed)):
+            step = "open_" + label
+            opened = subprocess.run([cli, "open", "--path", str(target)], capture_output=True,
+                                    text=True, timeout=120, check=False)
+            if opened.returncode:
+                raise RuntimeError((opened.stderr or opened.stdout).strip())
+            session = _session_id(_unwrap(_parse_json_output(opened.stdout)))
+            if not session:
+                raise RuntimeError("open 没有返回 sessionId")
+            sessions.append(session)
+            _set_step(report, step, "success", path=str(target), session_id=session)
+            step = "activate_" + label
+            value, _ = _invoke(cli, session, SCRIPT_DIR / "open-and-activate.js")
+            if not (isinstance(value, dict) and value.get("ready") is True
+                    and value.get("activated") is True and value.get("documentReady") is True
+                    and value.get("uuid") and value.get("tab")):
+                raise RuntimeError(f"PCB 未确认就绪：{value!r}")
+            _set_step(report, step, "success", result=value)
+            step = "drc_" + label
+            value, _ = _invoke(cli, session, SCRIPT_DIR / f"drc-{label}.js")
+            count = count_drc_violations(value)
+            report[f"drc_{label}_violation_count"] = count
+            _set_step(report, step, "success" if count is not None else "partial",
+                      result=value, violation_count=count)
+            save()
+            if count is None:
+                raise RuntimeError("原生 DRC 结果没有可据实计数的违规列表")
+
+        step = "export_gerber"
+        gerber_dir = run_dir / "gerber"
+        gerber_dir.mkdir()
+        progress(f"步骤 5/5：导出 Gerber；请在客户端保存对话框选择：{gerber_dir}")
+        value, _ = _invoke(cli, sessions[-1], SCRIPT_DIR / "gerber.js")
+        observed = [{"path": str(p.resolve()), "size_bytes": p.stat().st_size}
+                    for p in gerber_dir.rglob("*") if p.is_file() and p.stat().st_size > 0]
+        report["gerber_files"] = observed
+        if not observed or not isinstance(value, dict) or value.get("fileReturned") is not True:
+            raise RuntimeError("未确认 Gerber 导出并落盘")
+        _set_step(report, step, "success", api_result=value, files=observed)
+        report.update(status="success", finished_at=_now(), next_step=None)
+    except Exception as exc:
+        fail(step, str(exc), "查看报告中的失败步骤；检查客户端及输出路径后重试。")
+    finally:
+        for session in sessions:
+            try:
+                closed = subprocess.run([cli, "session", "close", "--session", session, "--destroy"],
+                                        capture_output=True, text=True, timeout=30, check=False)
+                if closed.returncode:
+                    raise RuntimeError((closed.stderr or closed.stdout).strip())
+                _unwrap(_parse_json_output(closed.stdout))
+                _set_step(report, "close_" + session, "success")
+            except Exception as exc:
+                _set_step(report, "close_" + session, "failed", reason=str(exc))
+                if report["status"] == "success":
+                    report.update(status="partial", next_step="请手动关闭本次流程创建的客户端窗口。")
+        save()
+    progress(f"流程结束：{report['status']}。报告：{report['report_path']}")
+    return report
+
+
 def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
                  input_fn: Callable[[str], str] = input,
-                 progress_fn: Callable[[str], None] = print):
+                 progress_fn: Callable[[str], None] = print, mode="offline"):
     """Run a copy-isolated Windows workflow, or return a report for dry-run."""
+    if mode not in ("offline", "cli"):
+        raise ValueError("mode must be offline or cli")
     project = Path(project).expanduser().resolve()
     root = Path(output_dir).expanduser().resolve() if output_dir else project.parent / "dfm-agent-output"
     run_dir = _new_run_dir(root)
     report_path = run_dir / "desktop_verify_report.json"
     report = {
         "schema_version": 1,
+        "mode": mode,
         "started_at": _now(),
         "updated_at": _now(),
         "finished_at": None,
@@ -275,6 +398,10 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
     }
 
     def save():
+        for key in ("source", "working_copy", "fixed"):
+            path = report["project"].get(key + "_path")
+            if path and Path(path).is_file():
+                report["project"][key + "_sha256"] = _sha256(path)
         _write_report(report)
 
     def progress(message):
@@ -294,7 +421,11 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
     if not project.is_file():
         return fail("validate_project", f"找不到工程文件：{project}", "检查工程路径后重新运行。")
     _set_step(report, "validate_project", "success", path=str(project), size_bytes=project.stat().st_size)
+    report["project"]["source_sha256_before"] = _sha256(project)
     save()
+
+    if mode == "offline" and not dry_run:
+        return _offline_workflow(project, cli_path, run_dir, report, save, fail, progress)
 
     progress("步骤 1/8：读取工程并生成修复计划……")
     try:
@@ -533,8 +664,9 @@ def main(project=None):
     run.add_argument("--cli", default=None)
     run.add_argument("--output", default=None)
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--mode", choices=("offline", "cli"), default="offline")
     args = parser.parse_args()
-    report = run_workflow(args.project, args.cli, args.output, args.dry_run)
+    report = run_workflow(args.project, args.cli, args.output, args.dry_run, mode=args.mode)
     return 0 if report["status"] in ("success", "dry_run", "partial") else 1
 
 

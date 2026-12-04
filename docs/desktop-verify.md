@@ -1,6 +1,22 @@
 # 桌面路径 B 验证
 
-Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 在工程副本上运行流程：打开并激活 PCB、原生 DRC、应用安全修复计划、等待用户在客户端保存、再次 DRC、打开 Gerber 保存对话框，并生成 `desktop_verify_report.json`。真实结果只能从客户端响应、工作副本和输出目录读取；Linux 测试与 dry-run 不会声称桌面验证通过。
+Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 支持 `-Mode offline|cli`，默认 `offline`（离线写回+桌面复验）。参数通过 PowerShell 数组传递，兼容 Windows PowerShell 5.1；脚本保留 UTF-8 BOM，中文和空格路径使用双引号。
+
+## 默认离线写回+桌面复验
+
+1. 将原工程复制到本次运行目录的 `working-copy`，记录原工程与副本 SHA-256。
+2. 在未修改副本上执行 `python -m dfm_agent check "副本.eprj2" --format json`，保存 `check-before.json`。
+3. 执行 `python -m dfm_agent fix "副本.eprj2" --apply -o "fixed.eprj2" --format json`，保存 `fix-result.json`，确认修复文件存在。
+4. 用桌面 CLI 分别打开未修改副本和 `fixed.eprj2`，激活 PCB 并等待就绪后运行 `PCB_Drc.checkDetailed`，从 fixed.eprj2 导出 Gerber。沿用已核实的保存对话框，需要用户选择本次运行的 `gerber` 目录。
+5. `desktop_verify_report.json` 记录 `mode`、每步结果、`drc_before_violation_count` / `drc_after_violation_count`（均为原生 DRC）、Gerber 路径和大小，以及 `project` 内 `source_sha256_before` / `source_sha256`、`working_copy_sha256_before` / `working_copy_sha256`、`fixed_sha256_before_desktop` / `fixed_sha256`。结束时关闭本流程创建的会话（`session close --destroy`），失败时也保留报告和哈希。
+
+离线 check 明细与原生 DRC 分开记录；无法识别的原生计数为 `null` 并中止流程，不代表零违规。离线写回失败或没有生成 fixed.eprj2 时不会打开桌面。报告 `success` 表示流程完成，不表示 DRC 零违规或 Gerber 已获生产认证。桌面会话关闭失败记为 `partial`。
+
+```powershell
+.\scripts\desktop\run_windows.ps1 -ProjectPath "D:\中文 工程\主板.eprj2" -Mode offline
+```
+
+`-Mode cli` 保留原流程：打开并激活 PCB、原生 DRC、客户端应用安全修复计划、等待用户保存、再次 DRC、打开 Gerber 保存对话框。下面的图元修改与 Ctrl+S 限制仅适用于该路线。两种路线均生成 `desktop_verify_report.json`。Linux mock 测试与 dry-run 不会声称真实桌面验证通过。
 
 ## API 签名核验
 
@@ -19,13 +35,13 @@ Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 在工�
 | `PCB_ManufactureData.getGerberFile`（beta） | `(fileName?: string, colorSilkscreen?: boolean, unit?: "mm" \| "inch", digitalFormat?: IPCB_ManufactureDataGerberDigitalFormat, other?: IPCB_ManufactureDataGerberOtherOptions, layers?: Array<IPCB_ManufactureDataGerberLayerConfig>, objects?: Array<...>): File \| undefined`；异步 | 只传可选文件名前缀；返回空值时不声称导出成功。参数类型、默认一键导出行为和文档示例见核验来源。 |
 | `SYS_FileSystem.saveFile` | `(fileData: File \| Blob, fileName?: string)`；文档未给返回类型 | 文档注明会打开保存对话框，不适合无人值守 CLI。启动器等待用户把文件保存到提示的 `gerber` 子目录，再从磁盘核对路径与大小。 |
 
-`DMT_Project` 没有已核实的工程保存/另存接口。工程保存步骤由用户在已打开的副本中按 Ctrl+S 完成；启动器比较副本与修改前备份的 SHA-256，未观察到变化时不继续修复后 DRC。启动器不会用未核实的保存 API，也不会直接写入原工程。
+`DMT_Project` 没有已核实的工程保存/另存接口。`cli` 路线的工程保存步骤由用户在已打开的副本中按 Ctrl+S 完成；启动器比较副本与修改前备份的 SHA-256，未观察到变化时不继续修复后 DRC。`offline` 路线直接通过离线 writer 生成 fixed.eprj2，无需桌面另存。启动器不会用未核实的保存 API，也不会直接写入原工程。
 
 ### 未核实项与降级行为
 
 - `.eprj2` 中用 `LINE` / `VIA` 记录的第二项作为 primitive ID，是当前工程记录读取的约定，尚未由目标版本 `doc format` 验证。ID 缺失、目标对应弧线或 `modify` 报错时，不猜别的 ID；该动作标记为跳过/失败，报告保留原因。需要在客户端 API 文档核实记录格式后才能扩大自动覆盖面。
 - `IPCB_DrcResult` 的具体字段结构没有签名记录。计数器不递归猜字段、不使用“总数”之类未核字段；无法从列表实测计数就写 `null`。修复前 DRC 不能计数时，自动修复不会运行。
-- 工程另存、CLI 自动选择保存对话框路径、Gerber 内容格式与校验均未核实。保存操作需要用户确认；报告列出的 Gerber 仅说明输出目录中实际观察到的文件路径和字节数，不代表文件可生产。
+- 桌面工程另存、CLI 自动选择保存对话框路径、Gerber 内容格式与校验均未核实。Gerber 保存操作需要用户选择路径；报告列出的 Gerber 仅说明输出目录中实际观察到的文件路径和字节数，不代表文件可生产。
 - CLI `open --path`、`invoke --session --code-file --timeout` 来自本仓库 CLI 运行记录，不是 EDA API 签名。脚本若因目标版本参数差异失败，会保留失败原因；请以本机 `lceda-pro --help` 为准，不要手动改成未经确认的参数。
 
 ## 本地 API 文档核验记录

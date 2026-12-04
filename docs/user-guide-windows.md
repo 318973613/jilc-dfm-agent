@@ -1,6 +1,14 @@
 # Windows 桌面验证指南（路径 B）
 
-按这页操作会在工程副本上运行检查。原工程不会作为编辑目标打开；开始修改前会再保存一份副本备份。
+默认采用“离线写回+桌面复验”：复制工程、离线检查并生成 `fixed.eprj2`，再用客户端原生 DRC 对比并导出 Gerber。
+
+## 新手最短步骤
+
+1. 安装 Python 3.10+（勾选加入 PATH）和嘉立创EDA专业版 4.1.118+，解压本项目。
+2. 打开命令提示符，进入项目目录，运行 `python -m pip install -e .`。
+3. 运行 `scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2"`（默认 `-Mode offline`，中文和空格路径保留双引号）。
+4. 按提示在客户端 Gerber 保存对话框中选择本次输出目录的 `gerber` 文件夹；离线模式无需 Ctrl+S 写回。
+5. 打开打印的 `desktop_verify_report.json`，查看状态、前后原生 DRC 数量与文件哈希；需要反馈时发送该报告。
 
 ## 1. 安装准备
 
@@ -45,11 +53,17 @@ scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2"
 scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2" -OutputDirectory "D:\PCB工程\验证结果"
 ```
 
-程序会打印中文进度，并在输出位置创建一个带时间的文件夹，里面有工作副本、修改前备份和 `desktop_verify_report.json`。客户端打开的是工作副本。不要在验证过程中改动原工程。
+程序会打印中文进度，并在输出位置创建一个带时间的文件夹，里面有未修改的工作副本、`working-copy\fixed.eprj2`、`check-before.json`、`fix-result.json` 和 `desktop_verify_report.json`。桌面分别打开未修改副本和 fixed.eprj2，运行原生 `PCB_Drc.checkDetailed`，Gerber 从 fixed.eprj2 导出。报告记录原工程、副本、修复文件 SHA-256，以及原生 DRC 前后数量；离线 check 结果另存，不能与原生 DRC 混作同一种计数。不要在验证过程中改动原工程。
+
+保留原来的客户端 CLI 写回路线时，显式选择：
+
+```bat
+scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2" -Mode cli
+```
 
 [截图占位：命令提示符中的步骤进度、输出文件夹中的副本与报告]
 
-遇到客户端保存提示时，确认标题栏/项目位置指向报告所列的工作副本，在嘉立创EDA专业版按 **Ctrl+S**，回到命令提示符按回车。Gerber 保存对话框出现时，把文件存到程序提示的 `gerber` 子文件夹；保存结束后报告会记录实际发现的文件名、完整路径和字节数。
+仅 `-Mode cli` 会在副本修改前备份，并提示在嘉立创EDA专业版按 **Ctrl+S**，回到命令提示符按回车。两种模式的 Gerber 保存对话框都需要把文件存到程序提示的 `gerber` 子文件夹；报告记录实际发现的文件名、完整路径和字节数。离线模式结束后会关闭流程自行创建的客户端会话。
 
 [截图占位：客户端打开工作副本；Ctrl+S；Gerber 保存对话框中选择输出目录]
 
@@ -57,7 +71,7 @@ scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2" -OutputDirecto
 
 运行结束时，命令提示符会打印报告路径。把 `desktop_verify_report.json` 发回即可；如果流程失败，请同时复制命令提示符中从“失败”开始的错误和“下一步”提示。报告可能把无法识别的 DRC 数量记为 `null`，这表示客户端返回结构无法安全计数，不代表零违规。
 
-请不要发送原工程或项目备份，除非后续排查明确需要它们。`--DryRun` 只生成本地检查报告，不会启动客户端或修改工程。
+请不要发送原工程或项目备份，除非后续排查明确需要它们。`-DryRun` 只生成本地检查报告，不会启动客户端或修改工程。
 
 ## 常见报错
 

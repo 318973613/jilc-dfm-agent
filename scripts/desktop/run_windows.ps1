@@ -4,6 +4,8 @@ param(
     [string]$ProjectPath,
     [string]$OutputDirectory,
     [string]$CliPath,
+    [ValidateSet('offline', 'cli')]
+    [string]$Mode = 'offline',
     [switch]$DryRun
 )
 
@@ -57,13 +59,13 @@ if (-not $CliPath) {
     Write-Host '没有在 PATH 或常见安装目录找到 lceda-pro CLI；仍将生成失败原因报告。'
 }
 
-$arguments = @('-m', 'dfm_agent.desktop', 'run', '--project', $ProjectPath)
+$arguments = @('-m', 'dfm_agent.desktop', 'run', '--project', $ProjectPath, '--mode', $Mode)
 if ($CliPath) { $arguments += @('--cli', $CliPath) }
 if ($OutputDirectory) { $arguments += @('--output', $OutputDirectory) }
 if ($DryRun) { $arguments += '--dry-run' }
 
-Write-Host '准备执行嘉立创EDA专业版路径B验证。'
-Write-Host '默认会在输出目录创建工程副本和修改前备份，原工程不会作为编辑目标打开。'
+Write-Host "准备执行嘉立创EDA专业版验证，模式：$Mode（offline：离线写回+桌面复验；cli：客户端写回）。"
+Write-Host '会在输出目录创建工程副本；offline 生成 fixed.eprj2，cli 在修改前另存备份。'
 Push-Location $repoRoot
 try {
     & $pythonCommand.Source @arguments
