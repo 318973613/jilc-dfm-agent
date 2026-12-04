@@ -26,7 +26,11 @@ def main():
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz")
     p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
     p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
+    p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
     args = parser.parse_args()
+    if args.command == "desktop":
+        from dfm_agent.desktop import main as desktop_main
+        desktop_main(args.project); return
     if args.command == "agent":
         from dfm_agent.agent.runner import run
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
