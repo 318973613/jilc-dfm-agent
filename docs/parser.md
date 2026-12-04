@@ -1,5 +1,13 @@
 # EPRJ2 PCB 解析
 
+## 工程格式识别与 ZIP 导出
+
+`parse_all()` 优先识别 SQLite 文件头（即使后缀是 `.epro2`），ZIP 则交给 `archive.py`；目录和 `.eprj3` 仍走 EPRJ3 读取器。旧版 `.epro/.epro2` ZIP 必须包含 `project.json` 的 `pcbs` 映射及 `PCB/<uuid>.epcb`，封装来自 `FOOTPRINT/<uuid>.efoo` 或 PCB 文件前置的 `DOCTYPE FOOTPRINT`/`HEAD.uuid` 文档。这些逐行 JSON 数组复用 EPRJ2 解码器，不把封装行混作 PCB 图元；Device 属性可通过 project.json 的器件属性查找封装。旧版空数组占位忽略，HEAD 作为元数据；POURED 缓存按所属 PCB 及父 POUR 处理，仍使用 10 mil 单位。
+
+ZIP 不落盘解压，拒绝重名成员、坏编码/元数据、缺失 PCB/封装以及读取成员超过 128 MiB 或累计超过 512 MiB。`project2.json` 或包内 `.epru` 表示暂不支持的 V3 日志协议；独立 `.epru` 及文件头含 DOCHEAD/|| 的改名日志同样给出中文提示。需在编辑器中导出包含 PCB 和本地封装库的旧版 EPRJ2，不能仅改扩展名。这里 V3 指格式协议，也可能由 4.x 编辑器导出。
+
+8 个工程包和 6 个独立日志的来源、结构和逐样本 stats/check 结果见 [真实工程实地测试](field-test.md)。
+
 只读打开 SQLite，读取 `documents.docType=3` 的逐行 JSON；不会读取原理图文本。PCB/封装坐标单位 mil，乘 0.0254 得到毫米，保留原生笛卡尔坐标（不全局翻转 Y）。字段索引从 0 开始。官方格式说明：[图形与路径](https://prodocs.lceda.cn/cn/format/pcb/shape/)、[焊盘与过孔](https://prodocs.lceda.cn/cn/format/pcb/pad_via/)、[文字](https://prodocs.lceda.cn/cn/format/pcb/text/)。当前在线说明已采用命名字段，旧版数组字段另通过本机真实 EPRJ2 记录及回归用例核对。
 
 | 记录 | 数组字段与处理 |
@@ -114,4 +122,6 @@ DFM_EXAMPLE_PROJECTS="$HOME/LCEDA-Pro/example-projects" python -m pytest -q test
 
 没有安装官方工程时，仅逐工程黄金测试 skip；合成异常、多板、CLI、只读和 WAL 测试不依赖本机大样例，fixture 由代码在 pytest 临时目录生成。八类必测输入及额外的截断数据库、字段缺失、重名选择器、未选中坏板、缺失封装、EPRJ3 版本不支持都有回归覆盖。
 
-本轮最终验证：`python -m pytest -q` 为 **213 passed**；22 条 UserWarning 是未支持图元与旧多板兼容接口的显式诊断。`git diff --check` 通过。
+前轮最终验证：`python -m pytest -q` 为 **213 passed**；22 条 UserWarning 是未支持图元与旧多板兼容接口的显式诊断。`git diff --check` 通过。
+
+真实工程归档支持完成后的验证：`python -m pytest -q` 为 **245 passed，15 warnings**；归档专项 **26 passed**。详见 [现场记录](field-test.md)。
