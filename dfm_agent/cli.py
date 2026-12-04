@@ -1,11 +1,18 @@
 import json
 import sys
 import argparse
-from dfm_agent.parser.eprj2 import parse
+from dfm_agent.parser import parse as _parse_project
+
 from dfm_agent.rules.engine import check
 from dfm_agent.models import Board
 from dfm_agent.fix import plan, apply_plan
 
+
+def parse(path):
+    board = _parse_project(path)
+    if len(board.pcbs) > 1:
+        raise ValueError('工程含多个 PCB；请使用 python -m dfm_agent.parser check "工程路径" 按板分组检查，或增加 --pcb "名称或序号" 选择单板')
+    return board
 
 def _display_values(value):
     """Copy CLI geometry output, rounding mm values without changing calculations."""
@@ -64,7 +71,7 @@ def stats(board):
     }
 
 
-def main():
+def _main():
     parser = argparse.ArgumentParser(prog="python -m dfm_agent")
     sub = parser.add_subparsers(dest="command", required=True)
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project")
@@ -150,6 +157,24 @@ def main():
         print(_text_summary(args.command, result))
     else:
         print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def main():
+    """Present actionable CLI errors; tracebacks require explicit --debug."""
+    debug = '--debug' in sys.argv[1:]
+    original = sys.argv[:]
+    if debug:
+        sys.argv[:] = [arg for arg in sys.argv if arg != '--debug']
+    try:
+        _main()
+    except Exception as exc:
+        if debug:
+            import traceback
+            traceback.print_exc()
+        print(f'错误：{exc}。请检查路径、文件/目录权限或在编辑器中重新导出工程；使用 --debug 查看异常栈。', file=sys.stderr)
+        raise SystemExit(2)
+    finally:
+        sys.argv[:] = original
 
 
 if __name__ == "__main__":

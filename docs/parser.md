@@ -21,23 +21,87 @@ Board.Pad 没有旋转字段：保留铜盘原始形状尺寸，90°/270° 时�
 
 若存在 `coppers`，只读取同一 PCB 的缓存及存在的父 POUR；旧版 `POURED` 缓存使用 10 mil 坐标，归一为毫米 `fill_points`（每个铜岛含外环/洞）。规则端只用这些实际填铜环建立连接，不用未填充的边界。缓存可能过期，仍需编辑器重新铺铜和 DRC 确认。
 
-## 真实示例（2026-12-04）
+## 多 PCB 和命令入口
 
-| 示例 | 走线 | 过孔 | 焊盘 | 可见丝印文字 | 板框路径 | 铺铜定义 | 圆弧 | 层 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3d-shell | — | — | — | — | — | — | — | — |
-| fpc-reinforcement | 16 | 0 | 36 | 0 | 2 | 0 | 0 | 90 |
-| color-silkscreen | 22 | 4 | 22 | 0 | 2 | 0 | 0 | 209 |
-| quickstart | 98 | 0 | 83 | 52 | 1 | 1 | 0 | 119 |
-| panel-print | — | — | — | — | — | — | — | — |
-
-两组无 PCB 文档的示例仍输出错误，不能当作 DFM 通过。五组 `stats.json/check.json` 已重新调用解析器和规则生成。测试真实示例缺文件时 skip，合成 SQLite 测试不依赖本机样例。
-
-快速入门板框现在是 `(0,0)→(80,0)→(80,-60)→(0,-60)→(0,0)`，83 个焊盘中心均在板内，独立 PAD 铜盘直径 1.524 mm、孔径 0.9144 mm。52 条文字含原来的 19 条 STRING 和 33 条显示的实例属性。另两个有 PCB 的示例原 STRING 均为文档层 13，不再触发丝印检查。
+本任务约束 `dfm_agent/cli.py` 只改错误处理，因此多板功能放在 parser 模块的新入口中：
 
 ```bash
-python -m dfm_agent render /home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2 --check samples/quickstart/check.json -o samples/quickstart/preview.svg
-python -m pytest -q
+python -m dfm_agent.parser stats "中文 空格/工程.eprj2"
+python -m dfm_agent.parser check "工程.eprj2"                 # 默认逐板独立检查
+python -m dfm_agent.parser check "工程.eprj2" --pcb "PCB名称"
+python -m dfm_agent.parser check "工程.eprj2" --pcb 2         # 序号从 1 开始
+python -m dfm_agent.parser check "工程.eprj2" --profile 4layer --edge cnc
+python -m dfm_agent.parser stats "工程.eprj2" --debug
 ```
 
-已用系统 librsvg/cairo 将该 SVG 转成 `/tmp/dfm-quickstart-qa.png` 目视检查：板框为包住走线和焊盘的矩形；板外教程文字仍可见。环境缺少中文字库，栅格图中文为缺字框，SVG 保留中文原文。`docs/render.md` 中之前记录的是修复前现象。
+JSON 输出为 `{"pcb_count": N, "pcbs": [...]}`，每组含 `pcb`（名称、ID、序号）、`outline_size_mm`、`parser` 诊断和 `result`（原 stats/check 结构）。`pcb_count` 是本次选中的板数；未指定 `--pcb` 时就是全部板数。板框尺寸是本板所有 11 层板框路径的轴对齐包围盒，不是整份工程叠加的包围盒。没有板框时为 `null`。检查引擎每次只收到一块板，板间重叠不会误报间距违规。
+
+名称先精确匹配，否则解释为从 1 开始的序号。重复名称需用序号；错误名称/越界序号显示可选列表。顺序为 SQLite `sort_ticket, rowid`，旧表无 `sort_ticket` 时使用 `rowid`。优先使用 `display_title`，其次 `title`，最后文档 ID。选中某板时不解码其他板的损坏行。
+
+API：`from dfm_agent.parser import parse_all; boards = parse_all(path, pcb=None)`。返回各自独立的 `Board`，附带 `pcb_name/pcb_id/pcb_index/parser_info`。`parse(path, pcb=...)` 返回单板。为兼容现有调用方和旧基准测试，未指定选择器的旧 `parse()` 在多板时仍返回合并视图，并发出中文警告；**新 DFM 调用必须使用 parse_all()**。原 `python -m dfm_agent check/stats` 遇到多板会报错，引导使用上述新入口，避免把合并几何当成单板检查。原入口尚未增加 `--pcb` 参数。
+
+## 异常和只读行为
+
+- 非 SQLite 文件、零字节文件、缺失/不兼容表、空工程、仅有原理图的工程，均给出中文原因和重新导出/添加 PCB 等操作提示；不创建不存在的输入数据库。
+- 损坏 JSON 不再跳过：标明 PCB、原始行号；短记录、错误结构、无效数值、坏封装和坏铺铜缓存均失败，不输出看似成功的部分几何。空白行及官方 FPC 封装中的合法 `[]` 占位记录仍允许。未选中的 PCB 和未引用封装不解码。
+- 解析到但未支持的图元按类型计入 `parser.unknown_primitives`，封装内部用 `footprint:` 前缀，每个实例分别计数。API 的同一信息在 `board.parser_info`；所有入口还发出中文警告，避免旧 stats/check 调用静默遗漏。规则/画布等元数据单独计入 `ignored_metadata`。这些数量不是违规数量，也不代表已完成对应几何检查。
+- 原生坐标/尺寸必须为有限数，绝对值不超过 10⁹ mil；超大值、NaN、Infinity、布尔值均失败，提示检查单位/对应图元。这是防溢出的宽松上限，不是制造尺寸规范。
+- 路径使用 SQLite URI 编码，支持中文、空格及 `# ? %`。数据库以 `mode=ro` 和同一读取事务读取，及时关闭连接；只读文件/目录且无有效 WAL 时用 `immutable=1`，避免尝试生成 `-shm`。有未清空 WAL 时不启用 immutable，以免漏掉最新提交；若系统无法在只读目录访问 WAL 共享内存，提示连同 `-wal/-shm` 复制到可读目录。解析器不写工程内容。
+- CLI 运行时错误退出码为 2，默认只显示中文可操作错误信息；主入口和 parser 入口均仅在显式 `--debug` 时打印异常栈。参数语法错误仍由 argparse 处理。
+- EPRJ3 目录中的旧数组 PCB 文档共用同一严格解码器，保留旧的无 DOCTYPE 几何 JSON 兼容。新命名字段/`DOCHEAD || payload` 布局尚未支持，明确提示导出 EPRJ2；不能宣称完整支持现代 EPRJ3。没有本地封装库的元件也会明确失败，不假装焊盘数为零。
+
+## 五个官方示例黄金结果（2026-12-04）
+
+来源：`~/LCEDA-Pro/example-projects/`。冻结数据在 `tests/fixtures/parser_official_golden.json`，逐板测试在 `tests/test_parser_golden.py`；PCB 数另直接查 SQLite `docType=3` 交叉确认。尺寸单位 mm，显示到 4 位小数。丝印计数指可见 STRING/ATTR 文本，**不含图形丝印线、图片、填充**；走线遵循前述 LINE/ARC 口径。
+
+| 工程 | PCB 总数 | PCB 名称/序号 | 板框尺寸 mm | 走线 | 焊盘 | 过孔 | 可见丝印文字 | 板框路径 |
+|---|---:|---|---|---:|---:|---:|---:|---:|
+| 3D外壳设计 | 0 | — | — | — | — | — | — | — |
+| FPC补强设计 | 1 | 1 / PCB1 | 56.8960 × 13.5890 | 16 | 36 | 0 | 0 | 2 |
+| 彩色丝印设计 | 2 | 1 / 安排上了_V-CUT拼板 | 42.1640 × 42.2910 | 11 | 11 | 2 | 0 | 1 |
+| 彩色丝印设计 | 2 | 2 / 安排上了_邮票孔拼板 | 41.9999 × 41.9999 | 11 | 11 | 2 | 0 | 1 |
+| 快速入门 | 1 | 1 / PCB | 80.0000 × 60.0000 | 98 | 83 | 0 | 52 | 1 |
+| 面板打印设计 | 0 | — | — | — | — | — | — | — |
+
+旧表中的“彩色丝印 22/22/4”和两条板框，是两块板合计，不能当作一块板；新黄金测试固定每块板的 11/11/2。3D外壳工程 documents 表无行；面板打印有 6 个 docType=26 文档，无 PCB。二者解析错误，不当作 DFM 通过。FPC 中两条板框的包围盒一起计入上述尺寸。
+
+快速入门 83 个焊盘为 1 个独立 PAD 加 82 个实例焊盘，52 条丝印是 19 条 STRING 加 33 条显示的 ATTR；板框约 `(0,0)→(80,0)→(80,-60)→(0,-60)→(0,0)`。彩色丝印/FPC 的 STRING 在文档层 13，故可见丝印文本数为零，不表示没有丝印图形。
+
+尚未纳入几何的类型也固定在黄金结果中：FPC 有 `FPC_FILL:2`、`footprint:FILL:40`；彩色丝印每板 `OBJ:2`；快速入门有 `FILL:4`、`TEARDROP:84`、`IMAGE:2`、`footprint:FILL:181`。这些遗漏必须结合原生 DRC 复核，不能按零风险理解。
+
+## headless CLI 交叉核对与限制
+
+本机检测脚本未在常规安装路径找到客户端；根据现有 `scripts/with-session.sh` 的路径验证实际安装为大陆版 **JLCEDA Pro 4.1.126.e878aa07**，可执行文件 `/workspace/work/eda/client/lceda-pro/lceda-pro`。无 DISPLAY 直接启动失败，使用 `xvfb-run -a dbus-run-session` 后 `--help` 和本地 `doc api` 正常。实际查询了 `PCB_PrimitiveLine/Pad/Via.getAll`、`DMT_Project.waitForReady/openProject`、`DMT_Pcb`、`DMT_EditorControl.openDocument/waitForDocumentReady`、`PCB_PrimitiveString.getAll` 文档。
+
+先在一个 headless 会话尝试通过 `dmt_Project.openProject(绝对路径)` 切换五个工程，第一次调用整段脚本就在 180000 ms invoke 预算内未返回：`REQUEST_TIMEOUT`；会话随后按脚本关闭。又通过 `PROJECT_PATH=... scripts/with-session.sh ...` 为五个工程逐一创建会话，`waitForReady` 返回 false，没有得到可激活的 PCB。不能把这些情况当作 getAll() 返回 0。
+
+后续直接探测 `pcb_PrimitiveLine.getAll()`、`pcb_PrimitivePad.getAll()`、`pcb_PrimitiveVia.getAll()`，无活动 PCB 时三者均返回/抛出 `TypeError: Cannot read properties of null (reading 'map')`。**因此本轮没有取得有效的 CLI 图元计数，不宣称与解析器数值相等，也不把差值记为零。** 每工程的状态/错误保存在小型 JSON 证据夹具 `tests/fixtures/parser_cli_crosscheck.json`；未将几十 MB 的工程或 Electron 日志提交进仓库。
+
+| 工程 | SQLite PCB 数 | headless getAll 计数 | 可确认的差异 |
+|---|---:|---|---|
+| 3D外壳设计 | 0 | 未核对，无活动 PCB | 数值不可比；SQLite 明确无 PCB |
+| FPC补强设计 | 1 | 未核对，无活动 PCB | 不填造差值 |
+| 彩色丝印设计 | 2 | 未核对，无活动 PCB | 旧解析器合并两板；新结果分板 |
+| 快速入门 | 1 | 未核对，无活动 PCB | 不填造差值 |
+| 面板打印设计 | 0 | 未核对，无活动 PCB | 数值不可比；面板文档不是 PCB |
+
+结束时 `doctor` 返回 endpoint=`JLCEDAPro65e51dd2`、connected=false、bridgeVersion/versionMatch=null；`mode query` 为 HALF_OFFLINE，`session list` 为空。最终五个独立探测会话均确认 closed，未使用 Source API；没有遗留本次创建的会话。
+
+可复核命令（JS 可在 /tmp 创建，仓库脚本不改；从 /tmp 运行可避免现有包装脚本将 step 结果复制进仓库 samples）：
+
+```bash
+PROJECT_PATH="$HOME/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2"   /绝对仓库路径/scripts/with-session.sh /tmp/count-pcb.js
+```
+
+有效计数必须先 `await eda.dmt_Project.waitForReady(...)`、`await eda.dmt_Pcb.getAllPcbsInfo()`，对每板 `openDocument(uuid)` 和 `waitForDocumentReady(tabId)`；仅二者成功后才能比较 `await eda.pcb_PrimitiveLine.getAll()` 等数组长度。Line API 可能包含非铜层直线；Pad API 的独立焊盘与封装展开口径要另核对；String API 不保证包含显示的 ATTR。即使可调用也不能直接把任意返回值当作与本表相同口径。
+
+## 回归运行
+
+```bash
+python -m pytest -q
+DFM_EXAMPLE_PROJECTS="$HOME/LCEDA-Pro/example-projects" python -m pytest -q tests/test_parser*.py
+```
+
+没有安装官方工程时，仅逐工程黄金测试 skip；合成异常、多板、CLI、只读和 WAL 测试不依赖本机大样例，fixture 由代码在 pytest 临时目录生成。八类必测输入及额外的截断数据库、字段缺失、重名选择器、未选中坏板、缺失封装、EPRJ3 版本不支持都有回归覆盖。
+
+本轮最终验证：`python -m pytest -q` 为 **213 passed**；22 条 UserWarning 是未支持图元与旧多板兼容接口的显式诊断。`git diff --check` 通过。

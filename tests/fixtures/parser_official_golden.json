@@ -1,0 +1,110 @@
+{
+  "recorded_at": "2026-12-04",
+  "units": "mm",
+  "projects": [
+    {
+      "file": "示例工程_3D外壳设计.eprj2",
+      "pcb_count": 0,
+      "pcbs": []
+    },
+    {
+      "file": "示例工程_FPC补强设计.eprj2",
+      "pcb_count": 1,
+      "pcbs": [
+        {
+          "name": "PCB1",
+          "index": 1,
+          "outline_size_mm": [
+            56.896,
+            13.589
+          ],
+          "counts": {
+            "tracks": 16,
+            "pads": 36,
+            "vias": 0,
+            "texts": 0,
+            "board_outline": 2
+          },
+          "unknown_primitives": {
+            "FPC_FILL": 2,
+            "footprint:FILL": 40
+          }
+        }
+      ]
+    },
+    {
+      "file": "示例工程_彩色丝印设计.eprj2",
+      "pcb_count": 2,
+      "pcbs": [
+        {
+          "name": "安排上了_V-CUT拼板",
+          "index": 1,
+          "outline_size_mm": [
+            42.164,
+            42.291
+          ],
+          "counts": {
+            "tracks": 11,
+            "pads": 11,
+            "vias": 2,
+            "texts": 0,
+            "board_outline": 1
+          },
+          "unknown_primitives": {
+            "OBJ": 2
+          }
+        },
+        {
+          "name": "安排上了_邮票孔拼板",
+          "index": 2,
+          "outline_size_mm": [
+            41.999916,
+            41.999916
+          ],
+          "counts": {
+            "tracks": 11,
+            "pads": 11,
+            "vias": 2,
+            "texts": 0,
+            "board_outline": 1
+          },
+          "unknown_primitives": {
+            "OBJ": 2
+          }
+        }
+      ]
+    },
+    {
+      "file": "示例工程_快速入门.eprj2",
+      "pcb_count": 1,
+      "pcbs": [
+        {
+          "name": "PCB",
+          "index": 1,
+          "outline_size_mm": [
+            80.0,
+            59.999999
+          ],
+          "counts": {
+            "tracks": 98,
+            "pads": 83,
+            "vias": 0,
+            "texts": 52,
+            "board_outline": 1
+          },
+          "unknown_primitives": {
+            "FILL": 4,
+            "TEARDROP": 84,
+            "IMAGE": 2,
+            "footprint:FILL": 181
+          }
+        }
+      ]
+    },
+    {
+      "file": "示例工程_面板打印设计.eprj2",
+      "pcb_count": 0,
+      "pcbs": []
+    }
+  ]
+}

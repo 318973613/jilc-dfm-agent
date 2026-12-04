@@ -1,11 +1,20 @@
-"""Project parser dispatch."""
+"""Read-only project dispatch and independent PCB selection."""
 from pathlib import Path
+from dfm_agent.parser.common import ProjectError, legacy_board
 from dfm_agent.parser.eprj2 import parse as parse_eprj2
 from dfm_agent.parser.eprj3 import parse as parse_eprj3
 
-def parse(path):
-    p = Path(path)
-    if p.is_dir() or p.suffix.lower() == ".eprj3": return parse_eprj3(p)
-    if p.suffix.lower() == ".eprj2": return parse_eprj2(p)
-    if p.open("rb").read(16).startswith(b"SQLite format 3"): return parse_eprj2(p)
-    raise ValueError(f"unsupported project format: {p}")
+
+def parse_all(path, pcb=None):
+    p = Path(path).expanduser()
+    if not p.exists():
+        raise ProjectError(f'工程路径不存在：{p}；请检查文件名，中文或含空格的路径请用引号包围')
+    if p.is_dir() or p.suffix.lower() == '.eprj3':
+        from dfm_agent.parser.eprj3 import parse_all as reader
+    else:
+        from dfm_agent.parser.eprj2 import parse_all as reader
+    return reader(p, pcb)
+
+
+def parse(path, pcb=None):
+    return legacy_board(parse_all(path, pcb))

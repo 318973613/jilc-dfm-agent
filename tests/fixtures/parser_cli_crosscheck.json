@@ -1,0 +1,220 @@
+{
+  "recorded_at": "2026-12-04",
+  "client_version": "JLCEDA Pro 4.1.126.e878aa07",
+  "executable": "/workspace/work/eda/client/lceda-pro/lceda-pro",
+  "wrapper": "scripts/with-session.sh",
+  "single_session_attempt": {
+    "open_method": "eda.dmt_Project.openProject(absoluteEprj2Path)",
+    "ok": false,
+    "error_code": "REQUEST_TIMEOUT",
+    "budget_ms": 180000,
+    "session_closed": true
+  },
+  "projects": [
+    {
+      "file": "示例工程_3D外壳设计.eprj2",
+      "probe": {
+        "ok": true,
+        "value": {
+          "ready": false,
+          "counts_valid": false,
+          "pcbs": [],
+          "reason": "no active PCB; the following probes are NOT valid counts",
+          "Line": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Pad": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Via": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          }
+        },
+        "logs": [],
+        "durationMs": 1607
+      },
+      "pcb_listing_return": "undefined (JSON serialization omitted the property)",
+      "session_close": {
+        "ok": true,
+        "value": {
+          "sessionId": "71e04904-9ab3-403f-a204-26c3781cb68c",
+          "status": "closed",
+          "headless": true
+        },
+        "logs": [],
+        "durationMs": 3
+      }
+    },
+    {
+      "file": "示例工程_FPC补强设计.eprj2",
+      "probe": {
+        "ok": true,
+        "value": {
+          "ready": false,
+          "counts_valid": false,
+          "pcbs": [],
+          "reason": "no active PCB; the following probes are NOT valid counts",
+          "Line": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Pad": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Via": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          }
+        },
+        "logs": [],
+        "durationMs": 1462
+      },
+      "pcb_listing_return": "undefined (JSON serialization omitted the property)",
+      "session_close": {
+        "ok": true,
+        "value": {
+          "sessionId": "b1f2cd10-2a12-4ba4-a4cf-d57cf84c7866",
+          "status": "closed",
+          "headless": true
+        },
+        "logs": [],
+        "durationMs": 2
+      }
+    },
+    {
+      "file": "示例工程_彩色丝印设计.eprj2",
+      "probe": {
+        "ok": true,
+        "value": {
+          "ready": false,
+          "counts_valid": false,
+          "pcbs": [],
+          "reason": "no active PCB; the following probes are NOT valid counts",
+          "Line": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Pad": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Via": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          }
+        },
+        "logs": [],
+        "durationMs": 1516
+      },
+      "pcb_listing_return": "undefined (JSON serialization omitted the property)",
+      "session_close": {
+        "ok": true,
+        "value": {
+          "sessionId": "a95ddbf4-f331-4775-bebb-e21a992cabe7",
+          "status": "closed",
+          "headless": true
+        },
+        "logs": [],
+        "durationMs": 4
+      }
+    },
+    {
+      "file": "示例工程_快速入门.eprj2",
+      "probe": {
+        "ok": true,
+        "value": {
+          "ready": false,
+          "counts_valid": false,
+          "pcbs": [],
+          "reason": "no active PCB; the following probes are NOT valid counts",
+          "Line": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Pad": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Via": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          }
+        },
+        "logs": [],
+        "durationMs": 1312
+      },
+      "pcb_listing_return": "undefined (JSON serialization omitted the property)",
+      "session_close": {
+        "ok": true,
+        "value": {
+          "sessionId": "022b102a-699d-4fc2-8ac5-cd1a73d90c87",
+          "status": "closed",
+          "headless": true
+        },
+        "logs": [],
+        "durationMs": 1
+      }
+    },
+    {
+      "file": "示例工程_面板打印设计.eprj2",
+      "probe": {
+        "ok": true,
+        "value": {
+          "ready": false,
+          "counts_valid": false,
+          "pcbs": [],
+          "reason": "no active PCB; the following probes are NOT valid counts",
+          "Line": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Pad": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          },
+          "Via": {
+            "error": "TypeError: Cannot read properties of null (reading 'map')"
+          }
+        },
+        "logs": [],
+        "durationMs": 1807
+      },
+      "pcb_listing_return": "undefined (JSON serialization omitted the property)",
+      "session_close": {
+        "ok": true,
+        "value": {
+          "sessionId": "c76df383-0bfd-45a9-9d82-17a0e20e6c20",
+          "status": "closed",
+          "headless": true
+        },
+        "logs": [],
+        "durationMs": 1
+      }
+    }
+  ],
+  "note": "No valid canvas counts obtained. Errors/undefined are not zero counts. Each final probe used a separate session sequentially.",
+  "probe_js": "async function bounded(fn) {\n try { return await Promise.race([fn(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('probe timeout 5000ms')),5000))]); }\n catch(e) {return {error:String(e)};}\n}\nconst result={ready:await eda.dmt_Project.waitForReady(undefined,1000),counts_valid:false,pcbs:[]};\nconst pcbs=await bounded(()=>eda.dmt_Pcb.getAllPcbsInfo());\nresult.pcb_listing=pcbs;\nif (Array.isArray(pcbs) && pcbs.length) {\n for(const pcb of pcbs) {\n  const tab=await bounded(()=>eda.dmt_EditorControl.openDocument(pcb.uuid));\n  const ready=typeof tab==='string' && await eda.dmt_EditorControl.waitForDocumentReady(tab,5000);\n  const item={uuid:pcb.uuid,name:pcb.name,document_ready:ready};\n  if(ready) {\n   for(const kind of ['Line','Pad','Via','String']) {const v=await bounded(()=>eda['pcb_Primitive'+kind].getAll());item[kind]=Array.isArray(v)?v.length:v;}\n   result.counts_valid=['Line','Pad','Via'].every(k=>typeof item[k]==='number');\n  }\n  result.pcbs.push(item);\n }\n} else {\n result.reason='no active PCB; the following probes are NOT valid counts';\n for(const kind of ['Line','Pad','Via']) {const v=await bounded(()=>eda['pcb_Primitive'+kind].getAll());result[kind]=Array.isArray(v)?{unverified_count:v.length}:v;}\n}\nreturn result;\n",
+  "final_environment": {
+    "doctor": {
+      "ok": true,
+      "value": {
+        "endpoint": "JLCEDAPro65e51dd2",
+        "connected": false,
+        "bridgeVersion": null,
+        "versionMatch": null,
+        "resultChannel": null
+      },
+      "logs": [],
+      "durationMs": 3
+    },
+    "mode_query": {
+      "ok": true,
+      "value": {
+        "mode": "HALF_OFFLINE"
+      },
+      "logs": [],
+      "durationMs": 1
+    },
+    "session_list": {
+      "ok": true,
+      "value": [],
+      "logs": [],
+      "durationMs": 0
+    },
+    "source_apis_used": false,
+    "wait_barriers_attempted": [
+      "DMT_Project.waitForReady",
+      "DMT_EditorControl.waitForDocumentReady (only when a PCB is available)"
+    ]
+  }
+}
