@@ -29,6 +29,7 @@ HTML 报告已写入 /tmp/t/report.html
 ```
 
 ## 架构与双路径
+![当前代码中文架构图](docs/img/architecture.svg)
 
 ```mermaid
 flowchart TD
