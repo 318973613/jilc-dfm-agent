@@ -1,9 +1,341 @@
 {
   "schema_version": 1,
-  "source": null,
-  "is_sample": true,
-  "components": [],
-  "pcb_references": [],
+  "source": "/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2",
+  "is_sample": false,
+  "components": [
+    {
+      "reference": "DC1",
+      "value": "外径:6.3mm B级 全铜",
+      "package": "插件",
+      "lcsc_part": "C111567",
+      "manufacturer_part": "DC005-T20",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "D1",
+      "value": "100V 200mA 4ns",
+      "package": null,
+      "lcsc_part": "C84410",
+      "manufacturer_part": "1N4148TR",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "U1",
+      "value": "5mm 排数:1 每排P数:2 直针",
+      "package": "P=5mm",
+      "lcsc_part": "C430621",
+      "manufacturer_part": "DB301V-5.0-2P-BU-P",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R1",
+      "value": "1k",
+      "package": "轴向引线",
+      "lcsc_part": "C176465",
+      "manufacturer_part": "MFR-25JT-52-1K",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R2",
+      "value": "20k",
+      "package": "轴向引线",
+      "lcsc_part": "C58594",
+      "manufacturer_part": "MFR0W4F2002A50",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R3",
+      "value": "100k",
+      "package": "轴向引线",
+      "lcsc_part": "C58597",
+      "manufacturer_part": "MFR0W4F1003A50",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R6",
+      "value": "47k",
+      "package": "轴向引线",
+      "lcsc_part": "C173021",
+      "manufacturer_part": "MFR-25FTE52-47K",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R7",
+      "value": "16k",
+      "package": "轴向引线",
+      "lcsc_part": "C337151",
+      "manufacturer_part": "MF1/4W ±1% 16K STB5",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R8",
+      "value": "10k",
+      "package": "插件",
+      "lcsc_part": "C330432",
+      "manufacturer_part": "3296W-1-103",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R10",
+      "value": "100",
+      "package": "3296W",
+      "lcsc_part": "C83688",
+      "manufacturer_part": "3296W-1-101LF",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "LED1",
+      "value": "3MM  红发红光",
+      "package": null,
+      "lcsc_part": "C84774",
+      "manufacturer_part": "204-10SDRD/S530-A3-L",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P2",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P1",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P5",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P3",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P6",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "P4",
+      "value": "2.54mm",
+      "package": "插件,P=2.54mm",
+      "lcsc_part": "C49661",
+      "manufacturer_part": "2.54-1*2P母",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C4",
+      "value": "100nF",
+      "package": "径向引线,P=5mm",
+      "lcsc_part": "C2896063",
+      "manufacturer_part": "DCS104M26Y5UF6FJ5A0",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "D3",
+      "value": "100V 200mA 4ns",
+      "package": "DO-35",
+      "lcsc_part": "C84410",
+      "manufacturer_part": "1N4148TR",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R5",
+      "value": "10k",
+      "package": "插件",
+      "lcsc_part": "C330432",
+      "manufacturer_part": "3296W-1-103",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "D2",
+      "value": "100V 200mA 4ns",
+      "package": "DO-35",
+      "lcsc_part": "C84410",
+      "manufacturer_part": "1N4148TR",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R11",
+      "value": "8.2kΩ",
+      "package": "轴向引线",
+      "lcsc_part": "C714014",
+      "manufacturer_part": "MF1/4W-8.2KΩ±1%T52",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C3",
+      "value": "100nF",
+      "package": "径向引线,P=5mm",
+      "lcsc_part": "C2896063",
+      "manufacturer_part": "DCS104M26Y5UF6FJ5A0",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C7",
+      "value": "100nF",
+      "package": "径向引线,P=5mm",
+      "lcsc_part": "C2896063",
+      "manufacturer_part": "DCS104M26Y5UF6FJ5A0",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R4",
+      "value": "47k",
+      "package": "轴向引线",
+      "lcsc_part": "C173021",
+      "manufacturer_part": "MFR-25FTE52-47K",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "R9",
+      "value": "1k",
+      "package": "轴向引线",
+      "lcsc_part": "C176465",
+      "manufacturer_part": "MFR-25JT-52-1K",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "U3",
+      "value": "TL072CP",
+      "package": "DIP-8",
+      "lcsc_part": "C7236",
+      "manufacturer_part": "TL072CP",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C1",
+      "value": "47nF",
+      "package": null,
+      "lcsc_part": "C263197",
+      "manufacturer_part": "CD1H473KC9BER1E000",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C2",
+      "value": "10nF",
+      "package": null,
+      "lcsc_part": "C169112",
+      "manufacturer_part": "CT4-0805B103K500F1",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C5",
+      "value": "100uF",
+      "package": null,
+      "lcsc_part": "C516329",
+      "manufacturer_part": "RF063M101LO8*16TA-1A1E",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C6",
+      "value": "10uF",
+      "package": null,
+      "lcsc_part": "C2847239",
+      "manufacturer_part": "LW100M2501017PV4",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "C8",
+      "value": "10uF",
+      "package": null,
+      "lcsc_part": "C2847239",
+      "manufacturer_part": "LW100M2501017PV4",
+      "quantity": 1,
+      "source_table": "documents"
+    },
+    {
+      "reference": "U4",
+      "value": "100kHz",
+      "package": null,
+      "lcsc_part": "C7593",
+      "manufacturer_part": "NE555DR",
+      "quantity": 1,
+      "source_table": "documents"
+    }
+  ],
+  "pcb_references": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "D1",
+    "D2",
+    "D3",
+    "DC1",
+    "LED1",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "R1",
+    "R10",
+    "R11",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "U1",
+    "U3",
+    "U4"
+  ],
   "unmatched_pcb_references": [],
-  "extraction_note": "当前仓库未提供 .eprj2 示例工程；未虚构元件。用 python -m dfm_agent bom <工程.eprj2> 导出实际字段。"
+  "extraction_note": "Best-effort SQLite field mapping; null means field was absent or unsupported."
 }

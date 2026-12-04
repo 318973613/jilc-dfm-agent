@@ -15,30 +15,44 @@ def _row_objects(db, table):
     except sqlite3.Error: return []
 
 def extract_project(path):
-    """Best-effort extraction; unsupported project schemas are reported, not guessed."""
+    """Extract placed PCB instances, then enrich them from library device attributes."""
     with sqlite3.connect(str(path)) as db:
         tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        devices={}
+        if 'attributes' in tables:
+            for key,value,uuid in db.execute('SELECT key,value,device_uuid FROM attributes'):
+                devices.setdefault(str(uuid),{})[str(key)]=value
         comps=[]
-        for table in ('components','devices'):
-            for row in _row_objects(db,table) if table in tables else []:
-                ref=_value(row,'designator','reference','ref','device_name','name')
-                if not ref: continue
-                comps.append({'reference':str(ref),'value':_value(row,'value','comment','component_value'),
-                  'package':_value(row,'package','footprint','package_name'),
-                  'lcsc_part':_value(row,'lcsc_part','supplier_part','supplierPart','lcsc','lcscPart'),
-                  'quantity':1,'source_table':table})
         pcb_refs=[]
         if 'documents' in tables:
             for (data,) in db.execute('SELECT dataStr FROM documents WHERE docType=3'):
+                instances={}
                 for line in (data or '').splitlines():
                     try: rec=json.loads(line)
                     except (ValueError,TypeError): continue
-                    if isinstance(rec,list):
-                        s=' '.join(str(x) for x in rec)
-                        pcb_refs.extend(re.findall(r'(?<![A-Za-z0-9])(?:R|C|U|D|Q|L|J|Y|F|SW|LED)\d+(?![A-Za-z0-9])',s,re.I))
-    # De-duplicate schema overlaps while retaining the richest table row.
-    uniq={}
-    for c in comps: uniq[c['reference']]=c
+                    if not isinstance(rec,list) or not rec: continue
+                    if rec[0]=='COMPONENT' and len(rec)>7 and isinstance(rec[7],dict):
+                        instances[str(rec[1])]={'attrs':dict(rec[7])}
+                    elif rec[0]=='ATTR' and len(rec)>7:
+                        inst=instances.get(str(rec[3]))
+                        if inst is not None: inst['attrs'][str(rec[7])]=rec[8]
+                for inst in instances.values():
+                    attrs=inst['attrs']; ref=attrs.get('Designator')
+                    if not ref: continue
+                    pcb_refs.append(str(ref))
+                    lib=devices.get(str(attrs.get('Device','')), {})
+                    def pick(*keys):
+                        for source in (attrs,lib):
+                            val=_value(source,*keys)
+                            if val not in (None,''): return val
+                    package=pick('Supplier Footprint','Footprint')
+                    if package and re.fullmatch(r'[0-9a-fA-F]{32}',str(package)):
+                        package=None  # Library UUID is not a human-readable package name.
+                    comps.append({'reference':str(ref), 'value':pick('Value','LCSC Part Name','Manufacturer Part'),
+                        'package':package,
+                        'lcsc_part':pick('Supplier Part','LCSC Part','LCSC Part Number'),
+                        'manufacturer_part':pick('Manufacturer Part'), 'quantity':1,'source_table':'documents'})
+    uniq={c['reference']:c for c in comps}
     return {'schema_version':1,'source':str(path),'is_sample':False,'components':list(uniq.values()),
             'pcb_references':sorted(set(pcb_refs),key=str),'unmatched_pcb_references':sorted(set(pcb_refs)-set(uniq),key=str),
             'extraction_note':'Best-effort SQLite field mapping; null means field was absent or unsupported.'}

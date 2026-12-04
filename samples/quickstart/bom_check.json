@@ -1,0 +1,238 @@
+{
+  "units": "件",
+  "snapshot": "data/jlc_parts_snapshot.csv",
+  "is_sample": true,
+  "violations": [
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "DC1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C111567"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "D1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C84410"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "U1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C430621"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C176465"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R2",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C58594"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R3",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C58597"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R6",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C173021"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R7",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C337151"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R8",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C330432"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R10",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C83688"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "LED1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C84774"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P2",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P5",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P3",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P6",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "P4",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C49661"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C4",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C2896063"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "D3",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C84410"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R5",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C330432"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "D2",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C84410"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R11",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C714014"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C3",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C2896063"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C7",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C2896063"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R4",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C173021"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "R9",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C176465"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "U3",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C7236"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C1",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C263197"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C2",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C169112"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C5",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C516329"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C6",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C2847239"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "C8",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C2847239"
+    },
+    {
+      "rule_id": "bom_part_not_found",
+      "severity": "warning",
+      "object": "U4",
+      "message": "编号不在本地快照中",
+      "lcsc_part": "C7593"
+    }
+  ]
+}

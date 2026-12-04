@@ -11,12 +11,12 @@ python3 -m pip install -e .
 python3 -m dfm_agent stats tests/fixtures/bad_board.json
 python3 -m dfm_agent check tests/fixtures/bad_board.json
 python3 -m dfm_agent fix tests/fixtures/bad_board.json --dry-run
-python3 -m dfm_agent bom samples/quickstart/bom.json --snapshot data/jlc_parts_snapshot.csv
+python3 -m dfm_agent bom /home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2 --snapshot data/jlc_parts_snapshot.csv --output samples/quickstart/bom.json > samples/quickstart/bom_check.json
 ```
 
 命令输出 JSON。`stats` 给出对象数量及最小线宽/孔径；`check` 返回违规数组；`fix` 输出计划和逐项验证结果，安全动作状态为 `applied`，其他项目为 `manual_review` 或回滚。`fix` 当前只在内存副本上验证，不写回工程文件。Board JSON 可由 `Board.to_json()` 导出，或按 `tracks/vias/pads/texts/board_outline/layers` 字段读取。
 
-`bom` 支持 `.eprj2` SQLite 工程或 BOM JSON；工程提取可用 `--output samples/quickstart/bom.json` 保存原始提取结果。检查报告含 `bom_` 前缀违规。库存 CSV 是 10 行手工样本（`is_sample=true`），仅用于功能演示，**非实时库存/价格**；扩展件贴片费金额配置为 `null`，来源状态为“待核实”，不用于报价。当前仓库没有 `.eprj2` 示例，所以 quickstart BOM 为空并说明未提取到工程数据。
+`bom` 支持 `.eprj2` SQLite 工程或 BOM JSON。示例工程从 PCB 文档的 `COMPONENT`/`ATTR` 记录读取位号和值，并通过 `Device` UUID 关联 `attributes` 表的器件属性；提取结果保存在 `samples/quickstart/bom.json`，检查结果在 `samples/quickstart/bom_check.json`。检查报告含 `bom_` 前缀违规。库存 CSV 是 10 行手工样本（`is_sample=true`），仅用于功能演示，**非实时库存/价格**；扩展件贴片费金额配置为 `null`，来源状态为“待核实”，不用于报价。该示例工程在上述本机路径；其它环境可将命令中的工程路径替换为自己的 `.eprj2` 文件。
 
 ## 目标验收
 

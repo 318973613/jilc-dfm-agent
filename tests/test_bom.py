@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
-from dfm_agent.bom import check
+import pytest
+from dfm_agent.bom import check, extract_project
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -19,3 +20,11 @@ def test_package_mismatch_and_extended_fee_unknown():
     result=run()
     assert any(v['rule_id']=='bom_package_mismatch' and v['object']=='U1' for v in result['violations'])
     assert result['is_sample'] is True
+
+def test_real_example_project_bom():
+    project=Path('/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2')
+    if not project.is_file(): pytest.skip('本机 EasyEDA 示例工程不存在')
+    bom=extract_project(project)
+    assert len(bom['components']) > 0
+    assert all(c['reference'] and c['value'] and c['lcsc_part'] for c in bom['components'])
+    assert any(c['package'] for c in bom['components'])
