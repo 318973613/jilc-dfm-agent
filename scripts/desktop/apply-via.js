@@ -1,1 +1,4 @@
-throw new Error('dry-run placeholder: reviewed via modification requires an explicit primitive id and verified action payload');
+await eda.pcb_PrimitiveVia.modify(__PRIMITIVE_ID_JSON__, {
+  diameter: __VALUE_JSON__
+});
+return {callCompleted: true};

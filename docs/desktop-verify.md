@@ -1,35 +1,35 @@
-# 桌面路径 B 验证步骤
+# 桌面路径 B 验证
 
-当前实现提供流程草案与 dry-run；本仓库环境曾出现桌面 CLI 会话失效、DRC 返回 UNSUPPORTED，故修改对象 API 尚未确认，不能安全执行自动修复。脚本里的 DRC/Gerber 方法来自本机 `doc api` 查询记录；修改线宽/过孔外径及保存步骤仍待桌面验证。
+Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 在工程副本上运行流程：打开并激活 PCB、原生 DRC、应用安全修复计划、等待用户在客户端保存、再次 DRC、打开 Gerber 保存对话框，并生成 `desktop_verify_report.json`。真实结果只能从客户端响应、工作副本和输出目录读取；Linux 测试与 dry-run 不会声称桌面验证通过。
 
-1. 在 Windows 安装嘉立创EDA专业版（需内置 CLI 的版本），启动客户端并打开待测工程，确认 PCB 文档已打开且激活。
-2. 在项目 Python 环境运行 `python -m dfm_agent desktop "工程路径.eprj2" --dry-run`。预期输出 JSON 修复计划及 invoke 序列；dry-run 不会修改工程。
-3. CLI 查询本机 API：`lceda-pro doc api --search "PrimitiveLine width"`、`--search "PrimitiveVia diameter"`、`--search "save"`，并核对文档签名后再运行桌面脚本。请勿将当前草案脚本视作已验证的自动修复器。
-4. 运行 CLI invoke 时指定当前 session 和 `scripts/desktop/*.js`，保存前后 DRC JSON 与 Gerber 导出结果。
-5. 将 dry-run JSON、前后 DRC JSON、invoke 原始输出和 Gerber 文件清单发回，以便补齐验证和实现对象级改动。
+## API 签名核验
 
-预期：打开步骤返回 PCB UUID/tab；DRC 返回明细；保存后再次 DRC；Gerber 返回文件结果。未能得到这些结果时请保留原始错误输出。所有真实桌面修改步骤目前标记为“待桌面验证”。
+下表来自 2026-12-04 对 JLCEDA Pro 4.1.126.e878aa07 执行的 `doc api --class-name <类> --method-name <方法>` 记录。表中写“未核”的内容不作为 API 签名使用。客户端最低版本设为 4.1.118；运行时仍要求 `lceda-pro --help` 能提供可解析版本号。
 
-## 附录：本机 API 文档核验（JLCEDA Pro 4.1.126.e878aa07）
+| 调用 | 已核实签名 / 返回类型 | 运行方式及限制 |
+|---|---|---|
+| `DMT_Project.waitForReady` | `(projectUuid?: string, timeoutMs?: number): boolean` | 等待工程就绪；假值时停止。 |
+| `DMT_Pcb.getAllPcbsInfo` | `(): Array<IDMT_PcbItem>` | 只选返回的第一块 PCB；工程无 PCB 时停止。 |
+| `DMT_EditorControl.openDocument` | `(documentUuid: string, splitScreenId?: string): string \| undefined` | 需拿到 tab ID。 |
+| `DMT_EditorControl.activateDocument` | `(tabId: string): boolean` | 必须返回 `true`。 |
+| `DMT_EditorControl.waitForDocumentReady` | `(documentUuidOrTabId: string, timeoutMs?: number): boolean` | 打开并激活后等待 PCB 数据就绪；必须返回 `true`。 |
+| `PCB_PrimitiveLine.modify`（beta） | `(primitiveId: string \| IPCB_PrimitiveLine, property: IPCB_PrimitiveLineModifyOptions): IPCB_PrimitiveLine`；`lineWidth` 字段已核实 | 只对计划目标为 `LINE` 且有记录 ID 的对象调用。示例线宽用 `24`，工程记录按 0.0254 换算成 mm，因此脚本把计划 mm 值除以 0.0254 后传入。目标 ID 的 `.eprj2` 字段位置来自现有记录解析约定，尚未由 `doc format` 独立核实；缺 ID、ARC 或调用失败时跳过并写入原因。 |
+| `PCB_PrimitiveVia.modify`（beta） | `(primitiveId: string \| IPCB_PrimitiveVia, property: IPCB_PrimitiveViaModifyOptions): IPCB_PrimitiveVia`；`diameter` 字段已核实 | 示例尺寸以工程单位传入；脚本把计划 mm 值除以 0.0254 后传入。只对有 ID 的计划目标调用；调用错误时停止流程。 |
+| `PCB_Drc.checkDetailed`（beta） | `(options?: IPCB_DrcCheckDetailedOptions): IPCB_DrcResult`；异步 | 方法说明其返回展平明细，但具体违规列表字段**未核**。报告只在返回值本身是数组，或实际观察到 `violations` 字段为数组时计数；其他形状写 `null` 并停止修改。方法备注要求遇到 `INCOMPLETE_RESULT` 不得视为检查通过；此前有客户端返回 `UNSUPPORTED` 的实测记录。 |
+| `PCB_ManufactureData.getGerberFile`（beta） | `(fileName?: string, colorSilkscreen?: boolean, unit?: "mm" \| "inch", digitalFormat?: IPCB_ManufactureDataGerberDigitalFormat, other?: IPCB_ManufactureDataGerberOtherOptions, layers?: Array<IPCB_ManufactureDataGerberLayerConfig>, objects?: Array<...>): File \| undefined`；异步 | 只传可选文件名前缀；返回空值时不声称导出成功。参数类型、默认一键导出行为和文档示例见核验来源。 |
+| `SYS_FileSystem.saveFile` | `(fileData: File \| Blob, fileName?: string)`；文档未给返回类型 | 文档注明会打开保存对话框，不适合无人值守 CLI。启动器等待用户把文件保存到提示的 `gerber` 子目录，再从磁盘核对路径与大小。 |
 
-在 2026-12-04 使用 `/workspace/work/eda/client/lceda-pro/lceda-pro doc api` 核验。所有命令通过 `xvfb-run -a dbus-run-session --` 执行；方法详情均用 `doc api --class-name <类> --method-name <方法>`，类方法表用 `doc api --class-name <类>`。`doc api --search` 对复合词返回 0 项，不能作为存在性证据。返回类型“未核”表示方法表只列方法名，未把它当成签名。
+`DMT_Project` 没有已核实的工程保存/另存接口。工程保存步骤由用户在已打开的副本中按 Ctrl+S 完成；启动器比较副本与修改前备份的 SHA-256，未观察到变化时不继续修复后 DRC。启动器不会用未核实的保存 API，也不会直接写入原工程。
 
-| 调用/目标 | 存在 | 签名与返回类型（文档原值） | 来源命令 |
-|---|---|---|---|
-| `DMT_Project.waitForReady` | 是 | `(projectUuid?: string, timeoutMs?: number): boolean` | `doc api --class-name DMT_Project --method-name waitForReady` |
-| `DMT_Pcb.getAllPcbsInfo` | 是 | `(): Array<IDMT_PcbItem>` | `doc api --class-name DMT_Pcb --method-name getAllPcbsInfo` |
-| `DMT_EditorControl.openDocument` | 是 | `(documentUuid: string, splitScreenId?: string): string \| undefined` | `doc api --class-name DMT_EditorControl --method-name openDocument` |
-| `DMT_EditorControl.activateDocument` | 是 | `(tabId: string): boolean` | `doc api --class-name DMT_EditorControl --method-name activateDocument` |
-| `PCB_PrimitiveLine.modify` | 是（beta） | `(primitiveId: string \| IPCB_PrimitiveLine, property: IPCB_PrimitiveLineModifyOptions): IPCB_PrimitiveLine`；宽度字段为 `lineWidth` | `doc api --class-name PCB_PrimitiveLine --method-name modify` |
-| `PCB_PrimitiveVia.modify` | 是（beta） | `(primitiveId: string \| IPCB_PrimitiveVia, property: IPCB_PrimitiveViaModifyOptions): IPCB_PrimitiveVia`；外径字段为 `diameter` | `doc api --class-name PCB_PrimitiveVia --method-name modify` |
-| `PCB_Drc.checkDetailed` | 是（beta） | `(options?: IPCB_DrcCheckDetailedOptions): IPCB_DrcResult`；异步 | `doc api --class-name PCB_Drc --method-name checkDetailed` |
-| `PCB_ManufactureData.getGerberFile` | 是（beta） | 返回 `File \| undefined`；完整可选参数见该命令结果（含文件名、单位、格式、导出选项、层和对象） | `doc api --class-name PCB_ManufactureData --method-name getGerberFile` |
-| `SYS_FileSystem.saveFile` | 是 | `(fileData: File \| Blob, fileName?: string): 文档未给 returns`；备注明确会弹保存对话框，CLI 不推荐 | `doc api --class-name SYS_FileSystem --method-name saveFile` |
-| `DMT_Project` 导出/另存为 `.eprj3` | 否 | 类方法表无导出/另存方法 | `doc api --class-name DMT_Project` |
-| `SYS_FileSystem` 导出工程格式 | 否 | 类方法表无工程导出方法；`saveFile` 仅保存传入文件流 | `doc api --class-name SYS_FileSystem` |
+### 未核实项与降级行为
 
-已将误用的 `increase_track_width` 对应改为 planner 实际输出的 `widen_track`。`saveFile` 是导出文件流的下载接口，不是工程保存 API；CLI 文档又标记其会弹窗，因此当前不能声称脚本可无人值守保存或 Gerber 落盘。`getGerberFile` 返回文件对象，旧脚本只调用它而未保存文件。
+- `.eprj2` 中用 `LINE` / `VIA` 记录的第二项作为 primitive ID，是当前工程记录读取的约定，尚未由目标版本 `doc format` 验证。ID 缺失、目标对应弧线或 `modify` 报错时，不猜别的 ID；该动作标记为跳过/失败，报告保留原因。需要在客户端 API 文档核实记录格式后才能扩大自动覆盖面。
+- `IPCB_DrcResult` 的具体字段结构没有签名记录。计数器不递归猜字段、不使用“总数”之类未核字段；无法从列表实测计数就写 `null`。修复前 DRC 不能计数时，自动修复不会运行。
+- 工程另存、CLI 自动选择保存对话框路径、Gerber 内容格式与校验均未核实。保存操作需要用户确认；报告列出的 Gerber 仅说明输出目录中实际观察到的文件路径和字节数，不代表文件可生产。
+- CLI `open --path`、`invoke --session --code-file --timeout` 来自本仓库 CLI 运行记录，不是 EDA API 签名。脚本若因目标版本参数差异失败，会保留失败原因；请以本机 `lceda-pro --help` 为准，不要手动改成未经确认的参数。
 
-## `.eprj3` 导出探测
+## 本地 API 文档核验记录
 
-按要求检查 `DMT_Project` 与 `SYS_FileSystem` 的完整本机方法表：未发现工程导出或另存为 `.eprj3` 的方法；客户端 `doc api` 也没有可调用的“另存格式” API。因此没有伪造导出调用，也没有生成或声称生成真实 `.eprj3`。现有 `eprj3.py` 只遍历目录下 JSON 文件，与本机未发现的导出途径及实际 `.eprj3` 格式均未建立验证关系。解析器对比测试需待真实样本可得后补做。
+核验环境：2026-12-04，`/workspace/work/eda/client/lceda-pro/lceda-pro`，JLCEDA Pro 4.1.126.e878aa07；本轮调用使用 `xvfb-run -a dbus-run-session --`。方法详情由 `doc api --class-name <类> --method-name <方法>` 获取，类方法表用于确认缺失方法。`PCB_ManufactureData.getGerberFile` 文档示例明确展示文件名前缀字符串及 `File | undefined` 返回；`SYS_FileSystem.saveFile` 文档示例和备注明确写明保存对话框会在 CLI 中阻塞交互。`doc api --search` 对复合词曾返回 0 项，不能单独作为存在性证据。曾观察到 `DMT_Project.waitForReady` 返回 false、DRC 报 `UNSUPPORTED`、`getGerberFile` 返回 undefined；因此本文不把旧探针输出当作当前用户工程结果。
+
+`SYS_FileSystem.saveFile` 仅保存传入的 File/Blob 并弹出系统保存对话框，不是工程另存 API。没有核实的工程导出接口，也不会伪造工程导出调用。
