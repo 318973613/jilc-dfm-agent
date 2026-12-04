@@ -1,0 +1,18 @@
+{
+  "pcbUuid": "dfm-original-demo",
+  "parserTrackCount": 5,
+  "lineCount": 9,
+  "viaCount": 2,
+  "objects": [
+    {
+      "kind": "line",
+      "id": "thin",
+      "mm": 0.127
+    },
+    {
+      "kind": "via",
+      "id": "small-ring",
+      "mm": 0.5000000000000066
+    }
+  ]
+}

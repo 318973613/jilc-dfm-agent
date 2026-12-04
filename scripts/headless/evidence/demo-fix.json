@@ -1,0 +1,160 @@
+{
+  "plan": {
+    "actions": [
+      {
+        "target": "track:0",
+        "before": 0.08,
+        "after": 0.127,
+        "reason": "加宽至规则阈值，试算未增加间距违规",
+        "action": "widen_track"
+      },
+      {
+        "target": "track:3",
+        "before": 0.05,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review"
+      },
+      {
+        "target": "track:1/track:2",
+        "before": 0.05,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review"
+      },
+      {
+        "target": "via:0",
+        "before": 0.4,
+        "after": 0.5,
+        "reason": "增大至满足焊环阈值，试算未增加间距违规",
+        "action": "increase_via_diameter"
+      },
+      {
+        "target": "text:0",
+        "before": 0.08,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review"
+      },
+      {
+        "target": "text:0",
+        "before": 0.6,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review"
+      }
+    ]
+  },
+  "verification": {
+    "actions": [
+      {
+        "target": "track:0",
+        "before": 0.08,
+        "after": 0.127,
+        "reason": "加宽至规则阈值，试算未增加间距违规",
+        "action": "widen_track",
+        "status": "applied"
+      },
+      {
+        "target": "track:3",
+        "before": 0.05,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review",
+        "status": "manual_review"
+      },
+      {
+        "target": "track:1/track:2",
+        "before": 0.05,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review",
+        "status": "manual_review"
+      },
+      {
+        "target": "via:0",
+        "before": 0.4,
+        "after": 0.5,
+        "reason": "增大至满足焊环阈值，试算未增加间距违规",
+        "action": "increase_via_diameter",
+        "status": "applied"
+      },
+      {
+        "target": "text:0",
+        "before": 0.08,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review",
+        "status": "manual_review"
+      },
+      {
+        "target": "text:0",
+        "before": 0.6,
+        "after": null,
+        "reason": "该违规不在安全自动修复范围",
+        "action": "manual_review",
+        "status": "manual_review"
+      }
+    ],
+    "violations_before": 6,
+    "violations_after": 4,
+    "network_unchanged": true,
+    "remaining_violations": [
+      {
+        "rule_id": "copper_to_board_edge",
+        "severity": "warning",
+        "object": "track:3",
+        "measured_mm": 0.05,
+        "threshold_mm": 0.3,
+        "location": [
+          2.0,
+          0.15
+        ],
+        "source": "https://www.jlc.com/portal/1/serviceGuide"
+      },
+      {
+        "rule_id": "min_clearance",
+        "severity": "warning",
+        "object": "track:1/track:2",
+        "measured_mm": 0.05,
+        "threshold_mm": 0.127,
+        "location": [
+          2.0,
+          6.0
+        ],
+        "source": "https://www.jlc.com/portal/1/serviceGuide"
+      },
+      {
+        "rule_id": "min_silk_width",
+        "severity": "warning",
+        "object": "text:0",
+        "measured_mm": 0.08,
+        "threshold_mm": 0.15,
+        "location": [
+          2.0,
+          11.0
+        ],
+        "source": "https://www.jlc.com/portal/1/serviceGuide"
+      },
+      {
+        "rule_id": "min_silk_height",
+        "severity": "warning",
+        "object": "text:0",
+        "measured_mm": 0.6,
+        "threshold_mm": 1.0,
+        "location": [
+          2.0,
+          11.0
+        ],
+        "source": "https://www.jlc.com/portal/1/serviceGuide"
+      }
+    ]
+  },
+  "profile": "2layer",
+  "profile_source": "auto(检测到2层)",
+  "detected_copper_layer_count": 2,
+  "writeback": {
+    "output": "/tmp/dfm-headless-demo/demo_fixed.eprj2",
+    "manual_actions": []
+  }
+}

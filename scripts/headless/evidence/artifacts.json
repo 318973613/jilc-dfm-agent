@@ -1,0 +1,22 @@
+{
+  "/tmp/dfm-headless-demo/demo.eprj2": {
+    "sha256": "3e5961624f9735c45e8281358ddc391fbdfd8234f0652942db3789b6c239dac8",
+    "bytes": 12288
+  },
+  "/tmp/dfm-headless-demo/demo_fixed.eprj2": {
+    "sha256": "b50473a10cccd70a25d16ffc22f90803596223ecdead16dd980eb6a6d89fd0c3",
+    "bytes": 12288
+  },
+  "/home/sandbox/LCEDA-Pro/projects/wb_test.eprj2": {
+    "sha256": "9e761bf0b1bc6b9bc167cd6c5fe370bffcb2a85aed5d7cf2dce453dae6d34c51",
+    "bytes": 389120
+  },
+  "/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2": {
+    "sha256": "3fc3054577ad2c3d74b8e2365c636ea7f6f6418e59b74fee5ed0158df1625c80",
+    "bytes": 51348
+  },
+  "/home/sandbox/LCEDA-Pro/projects/wb_v3.epro2": {
+    "sha256": "3fc3054577ad2c3d74b8e2365c636ea7f6f6418e59b74fee5ed0158df1625c80",
+    "bytes": 51348
+  }
+}

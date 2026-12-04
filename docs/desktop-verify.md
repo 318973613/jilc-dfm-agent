@@ -1,5 +1,9 @@
 # 桌面路径 B 验证
 
+2026-12-04 本机 headless 实跑补充：已生成 `~/LCEDA-Pro/projects/wb_test.eprj2` 与 `wb_v3.epro2`，执行三轮打开/就绪等待探测。CLI 会话成功，但工程数据始终 `notLoaded`，`openDocument` 无 tab，LINE/VIA getAll 报 null.map，故图元计数及写回尺寸**未验证**。V3 路径被 open 接受仍不足以证明格式可读。完整命令、输出摘录、尺寸期望及限制见 [fix.md 的客户端打开验证](fix.md#客户端打开验证)，原始证据在 `scripts/headless/evidence/`。本次实跑不构成 Windows 原生 DRC/Gerber 流程通过的证据。
+
+探针入口：`PYTHONPATH=. xvfb-run -a dbus-run-session -- python scripts/headless/run.py`；先按上述文档生成两个副本。`verify_open.js` 是 CLI invoke 的异步函数体，不能直接用 Node 执行。探针只读取图元，但客户端可能迁移 SQLite 数据库，因此始终打开专用副本。runner 退出 0 仅代表执行完，须检查每个响应及 `value.status`。
+
 Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 支持 `-Mode offline|cli`，默认 `offline`（离线写回+桌面复验）。参数通过 PowerShell 数组传递，兼容 Windows PowerShell 5.1；脚本保留 UTF-8 BOM，中文和空格路径使用双引号。
 
 ## 默认离线写回+桌面复验
