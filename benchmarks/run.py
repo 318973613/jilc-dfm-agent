@@ -35,6 +35,8 @@ def code_hashes():
         "benchmarks/mutate.py",
         "benchmarks/run.py",
         "dfm_agent/rules/engine.py",
+        "dfm_agent/rules/keepout.py",
+        "dfm_agent/rules/manufacturing.py",
         "dfm_agent/rules/jlc_default.json",
         "dfm_agent/fix/planner.py",
         "dfm_agent/fix/apply.py",
@@ -195,6 +197,20 @@ def markdown(data):
         f"固定种子 {data['seed']}；每板每类 {data['n_per_class_per_board']} 个缺陷及同数合格对照。",
         "基底是官方 quickstart、color-silkscreen、fpc-reinforcement 解析后的 Board；仅追加对象，保留原工程。",
         "独立几何放置器拼接闭合板框、用奇偶法判断板内；选择原走线较少的铜层注入走线，在该层避开原铜对象，并为新增对象保留间隔。板边用平行线，其余用板内随机位置。",
+        (
+            "keepout_violation：追加 0.8×0.8mm 闭合禁止区域，交替使用走线和过孔；"
+            "缺陷铜位于区域内，配对对照位于区域外且铜边距至少 0.2mm。保留原区域与原生对象缓存。"
+            "标签尺寸为铜到区域的有符号几何间距（负值表示重叠）；检查器对重叠告警报告 0mm。"
+        ),
+        (
+            "solder_mask_bridge：同层异网、无孔的 0.5×0.6mm 矩形 SMD 焊盘，"
+            "铜边距为 0.06mm（缺陷）/0.18mm（对照），阈值 0.10mm；"
+            "此指标未计实际阻焊开窗扩展，不代表实际阻焊桥宽。"
+        ),
+        (
+            "silk_outside_board：合格尺寸的单字符丝印完整移至板框最右侧之外至少 0.5mm，"
+            "配对对照完整位于板内；标签为估算字形包围盒到板框的有符号间距，板外为负。"
+        ),
         "标签根据注入尺寸与默认双层/1oz/CNC阈值构造，不查询检查器。JSON 记录对象索引、规则、尺寸及阈值。",
         (
             "以规则 ID + 对象（对象对忽略顺序）精确匹配。TP/FP/FN/TN "
@@ -293,7 +309,14 @@ def markdown(data):
     if not errors:
         lines.append("本次标注范围内未观察到漏检或误报；这不证明真实工程上无漏检/误报。")
     for name, b in data["boards"].items():
-        lines.append(f"- {name}：标注范围外 {len(b['out_of_scope_violations'])} 条告警，未做人工真伪鉴定。")
+        counts = Counter(v["rule_id"] for v in b["out_of_scope_violations"])
+        detail = "、".join(f"`{rule}` {count} 条" for rule, count in sorted(counts.items())) or "无"
+        lines.append(f"- {name}：标注范围外 {len(b['out_of_scope_violations'])} 条告警（{detail}），未做人工真伪鉴定。")
+    lines += [
+        "",
+        "禁止区域使用的 0.6mm 短走线还可能触发 isolated_short_trace；这是注入的附带交互，"
+        "未纳入该规则的缺陷/对照标注，单列为范围外告警。原板丝印越界告警同样未经人工审定。",
+    ]
     fpc = data["boards"].get("fpc-reinforcement")
     if fpc:
         warnings = fpc["out_of_scope_violations"]
@@ -357,7 +380,7 @@ def markdown(data):
             "及规则/修复代码 SHA256 见 JSON。"
         ),
         (
-            "变异基准≠真实工程缺陷分布。这里评价的是七类明确几何条件及配对对照上的条件 P/R，"
+            f"变异基准≠真实工程缺陷分布。这里评价的是 {len(RULES)} 类明确几何条件及配对对照上的条件 P/R，"
             "不能代表全板准确率或真实部署召回率。对照数量有限，且没有盲审真实工程；"
             "板内空闲位置的缺陷通常比密集布线容易修复。"
         ),

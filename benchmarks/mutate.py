@@ -27,6 +27,9 @@ RULES = (
     "min_silk_height",
     "min_silk_width",
     "min_pth_annular_ring",
+    "keepout_violation",
+    "solder_mask_bridge",
+    "silk_outside_board",
 )
 AUTO_RULES = ("min_track_width", "min_via_annular_ring", "min_pth_annular_ring")
 
@@ -139,7 +142,7 @@ def mutate(base, seed=20261204, n=3):
         raise ValueError(f"no free fixture location (seed={seed}, n={n}); reduce n")
 
     # Reserve scarce edge locations first.
-    for rule in (RULES[3], *RULES[:3], *RULES[4:]):
+    for rule in (RULES[3], *RULES[:3], *RULES[4:7]):
         for defective in (True, False):
             for _ in range(n):
                 p, ends = place(rule == "copper_to_board_edge", defective)
@@ -183,6 +186,105 @@ def mutate(base, seed=20261204, n=3):
                     measured, threshold = (width, 0.15) if rule == "min_silk_width" else (height, 1.0)
                 labels.append(
                     dict(object=obj, rule_id=rule, defective=defective, measured_mm=measured, threshold_mm=threshold)
+                )
+
+    # Keep each positive/control pair geometrically identical except for the
+    # intended gap or position. Never derive ground truth from check().
+    info = getattr(board, "parser_info", {})
+    board.parser_info = info
+    for rule in RULES[7:]:
+        for case in range(n):
+            if rule == "keepout_violation":
+                (x, y), _ = place()
+                region_id = f"BENCH_{seed}_REGION_{case}"
+                ring = [
+                    (x - 0.75, y - 0.4),
+                    (x + 0.05, y - 0.4),
+                    (x + 0.05, y + 0.4),
+                    (x - 0.75, y + 0.4),
+                    (x - 0.75, y - 0.4),
+                ]
+                info.setdefault("regions", []).append(
+                    dict(
+                        id=region_id,
+                        layer=fixture_layer,
+                        region_type="PROHIBIT",
+                        prohibit_types=["TRACK", "VIA"],
+                        rings=[ring],
+                    )
+                )
+            for defective in (True, False):
+                net = f"BENCH_{seed}_{len(labels)}"
+                extra = {}
+                if rule == "keepout_violation":
+                    q = (x - 0.35 if defective else x + 0.65, y)
+                    if case % 2:
+                        kind, index = "via", len(board.vias)
+                        board.vias.append(Via(0.3, 0.65, net, q))
+                        points, radius = [q], 0.325
+                        measured = -0.725 if defective else 0.275
+                    else:
+                        kind, index = "track", len(board.tracks)
+                        points, radius = [(q[0] - 0.3, y), (q[0] + 0.3, y)], 0.1
+                        board.tracks.append(Track(0.2, fixture_layer, net, points))
+                        measured = -0.2 if defective else 0.2
+                    object_id = f"{kind}:{index}"
+                    # Parsed boards may carry a native-ID object cache. Extend
+                    # it without dropping those original objects or IDs.
+                    if info.get("keepout_objects"):
+                        info["keepout_objects"].append(
+                            dict(
+                                id=object_id,
+                                kind=kind.upper(),
+                                layer=fixture_layer,
+                                points=points,
+                                radius=radius,
+                            )
+                        )
+                    obj = f"{kind}:{object_id}/region:{region_id}"
+                    threshold = 0
+                    extra = dict(region_id=region_id, object_id=object_id, geometry="signed copper/region gap")
+                elif rule == "solder_mask_bridge":
+                    (px, py), _ = place()
+                    gap = 0.06 if defective else 0.18
+                    i = len(board.pads)
+                    pitch = 0.5 + gap
+                    board.pads.extend(
+                        [
+                            Pad(net, fixture_layer, (px - pitch / 2, py), "RECT", 0.5, 0.6),
+                            Pad(net + "_OTHER", fixture_layer, (px + pitch / 2, py), "RECT", 0.5, 0.6),
+                        ]
+                    )
+                    obj = f"pad:{i}/pad:{i + 1}"
+                    measured, threshold = gap, 0.1
+                else:
+                    (px, py), _ = place()
+                    # Move the entire estimated .92 x 1.4 mm glyph envelope
+                    # beyond the board's rightmost extent, with a .5 mm gap.
+                    if defective:
+                        px = max(xs) + 0.6
+                    box = (px - 0.1, py - 0.1, px + 0.82, py + 1.3)
+                    corners = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]), (box[0], box[1])]
+                    # Independent rectangle/outline distance (all edges are
+                    # disjoint here). The sign distinguishes outside/inside.
+                    gap = min(
+                        min(distance(a, c, d), distance(b, c, d), distance(c, a, b), distance(d, a, b))
+                        for a, b in zip(corners, corners[1:], strict=False)
+                        for c, d in edges
+                    )
+                    obj = f"text:{len(board.texts)}"
+                    board.texts.append(Text(fixture_layer + 2, (px, py), "B", 0.2, 1.2))
+                    measured, threshold = (-gap if defective else gap), 0
+                    extra = dict(bbox_mm=box, geometry="signed estimated glyph bbox/outline gap")
+                labels.append(
+                    dict(
+                        object=obj,
+                        rule_id=rule,
+                        defective=defective,
+                        measured_mm=measured,
+                        threshold_mm=threshold,
+                        **extra,
+                    )
                 )
     return board, labels
 

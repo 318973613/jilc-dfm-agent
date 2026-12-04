@@ -8,7 +8,7 @@
     "edge": "cnc"
   },
   "environment": {
-    "python": "3.12.16 (main, Nov  5 2026, 08:06:14) [GCC 14.2.0]",
+    "python": "3.12.16 (main, Nov 24 2026, 05:07:37) [GCC 14.2.0]",
     "platform": "Linux-6.12.110+-aarch64-with-glibc2.41",
     "processor": ""
   },
@@ -91,18 +91,45 @@
           "precision": 1.0,
           "recall": 1.0,
           "f1": 1.0
+        },
+        "keepout_violation": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "solder_mask_bridge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "silk_outside_board": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
         }
       },
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.08140156500030571,
-          0.0796346139995876,
-          0.07923746999949799,
-          0.07877027100039413,
-          0.07939425300082803
+          0.06715459499991994,
+          0.06641910999951506,
+          0.06622929100012698,
+          0.06609526499960339,
+          0.06623247700008505
         ],
-        "median_seconds": 0.07939425300082803
+        "median_seconds": 0.06623247700008505
       },
       "labels": [
         {
@@ -398,6 +425,192 @@
           "defective": false,
           "measured_mm": 0.3,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:122/region:BENCH_20261204_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_0",
+          "object_id": "track:122",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:123/region:BENCH_20261204_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_0",
+          "object_id": "track:123",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:6/region:BENCH_20261204_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_1",
+          "object_id": "via:6",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:7/region:BENCH_20261204_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.275,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_1",
+          "object_id": "via:7",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:124/region:BENCH_20261204_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_2",
+          "object_id": "track:124",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:125/region:BENCH_20261204_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_2",
+          "object_id": "track:125",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:89/pad:90",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:91/pad:92",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:93/pad:94",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:95/pad:96",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:97/pad:98",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:99/pad:100",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:64",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -14.443400292835902,
+            81.42000001999999,
+            -13.043400292835901
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:65",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 28.19254196863041,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            45.55246390086039,
+            -31.80745741136958,
+            46.47246390086039,
+            -30.407457411369577
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:66",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -57.64885187904287,
+            81.42000001999999,
+            -56.248851879042874
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:67",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 6.620472102736841,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            72.45952791726317,
+            -14.638611696486704,
+            73.37952791726316,
+            -13.238611696486704
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:68",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -47.56721167483388,
+            81.42000001999999,
+            -46.16721167483388
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:69",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 10.21364866335339,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            10.21364866335339,
+            -39.60953265543949,
+            11.133648663353389,
+            -38.20953265543949
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "ground_truth": [
@@ -547,6 +760,99 @@
           "defective": true,
           "measured_mm": 0.04999999999999999,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:122/region:BENCH_20261204_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_0",
+          "object_id": "track:122",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:6/region:BENCH_20261204_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_1",
+          "object_id": "via:6",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:124/region:BENCH_20261204_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261204_REGION_2",
+          "object_id": "track:124",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:89/pad:90",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:93/pad:94",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:97/pad:98",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:64",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -14.443400292835902,
+            81.42000001999999,
+            -13.043400292835901
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:66",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -57.64885187904287,
+            81.42000001999999,
+            -56.248851879042874
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:68",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            80.50000002,
+            -47.56721167483388,
+            81.42000001999999,
+            -46.16721167483388
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "false_negatives": [],
@@ -563,7 +869,7 @@
             -11.00000086
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
         },
         {
           "rule_id": "min_pth_annular_ring",
@@ -576,7 +882,7 @@
             -8.99848086
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
         },
         {
           "rule_id": "min_pth_annular_ring",
@@ -589,7 +895,7 @@
             -16.7484806
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
         },
         {
           "rule_id": "min_pth_annular_ring",
@@ -602,7 +908,7 @@
             -18.7500006
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
         },
         {
           "rule_id": "min_pth_annular_ring",
@@ -615,7 +921,7 @@
             -38.50000174
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
         },
         {
           "rule_id": "min_pth_annular_ring",
@@ -628,7 +934,335 @@
             -38.50000174
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
-          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+          "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:122",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            41.087603835689535,
+            -44.66035631087508
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:123",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            42.087603835689535,
+            -44.66035631087508
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:124",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            4.552041891033918,
+            -56.814295594930556
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:125",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            5.552041891033918,
+            -56.814295594930556
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:5",
+          "measured_mm": -5.725,
+          "threshold_mm": 0,
+          "location": [
+            85.85199999999999,
+            -48.768
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            85.725,
+            -48.895,
+            129.0574,
+            -42.544999999999995
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:6",
+          "measured_mm": -5.873003,
+          "threshold_mm": 0,
+          "location": [
+            86.00000326,
+            -56.00000229999999
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            85.87300326,
+            -56.127002299999994,
+            125.95420326,
+            -53.84100229999999
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:7",
+          "measured_mm": -6.123003,
+          "threshold_mm": 0,
+          "location": [
+            86.25000276,
+            -58.50000238
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            86.12300276,
+            -58.62700238,
+            116.04420276,
+            -56.34100238
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:8",
+          "measured_mm": -6.123003,
+          "threshold_mm": 0,
+          "location": [
+            86.25000276,
+            -17.000001559999998
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            86.12300276,
+            -17.127001559999997,
+            124.98500276,
+            -10.777001559999997
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:9",
+          "measured_mm": -5.873003,
+          "threshold_mm": 0,
+          "location": [
+            86.00000326,
+            -7.25000074
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            85.87300326,
+            -7.37700074,
+            125.54780326,
+            -1.0270007399999999
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:10",
+          "measured_mm": -6.123003,
+          "threshold_mm": 0,
+          "location": [
+            86.25000276,
+            -29.000000419999996
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            86.12300276,
+            -29.127000419999995,
+            133.51940276000002,
+            -20.745000419999997
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:11",
+          "measured_mm": -6.123003,
+          "threshold_mm": 0,
+          "location": [
+            86.25000276,
+            -38.0000002
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            86.12300276,
+            -38.127000200000005,
+            111.98020276,
+            -33.8090002
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:12",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -21.843999999999998
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -21.970999999999997,
+            180.8734,
+            -15.620999999999997
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:13",
+          "measured_mm": -64.145,
+          "threshold_mm": 0,
+          "location": [
+            144.272,
+            -5.588
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            144.14499999999998,
+            -5.715,
+            175.598997036,
+            -1.4610003800000004
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:14",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -13.716
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -13.843,
+            181.27980000000002,
+            -7.492999999999999
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:15",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -33.528
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -33.655,
+            184.531,
+            -23.241
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:16",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -54.864
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -54.991,
+            184.93740000000003,
+            -48.641
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:17",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -41.147999999999996
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -41.275,
+            184.12460000000002,
+            -34.92499999999999
+          ]
+        },
+        {
+          "rule_id": "silk_outside_board",
+          "severity": "warning",
+          "object": "text:18",
+          "measured_mm": -57.541,
+          "threshold_mm": 0,
+          "location": [
+            137.668,
+            -46.736
+          ],
+          "source": "board_outline",
+          "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+          "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+          "bbox_mm": [
+            137.541,
+            -46.863,
+            172.339,
+            -42.544999999999995
+          ]
         }
       ],
       "repair": {
@@ -748,14 +1382,14 @@
       ],
       "repair_regressions": [],
       "network_unchanged": true,
-      "violations_before": 27,
-      "violations_after": 21,
+      "violations_before": 54,
+      "violations_after": 48,
       "seed": 20261204,
       "objects": {
-        "tracks": 122,
-        "vias": 6,
-        "pads": 89,
-        "texts": 64
+        "tracks": 126,
+        "vias": 8,
+        "pads": 101,
+        "texts": 70
       }
     },
     "color-silkscreen": {
@@ -822,18 +1456,45 @@
           "precision": 1.0,
           "recall": 1.0,
           "f1": 1.0
+        },
+        "keepout_violation": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "solder_mask_bridge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "silk_outside_board": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
         }
       },
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.09077695299947663,
-          0.09030059299948334,
-          0.09040114999970683,
-          0.09044537600038893,
-          0.09028010400015773
+          0.15795068099942,
+          0.1571055329995943,
+          0.15732231099991623,
+          0.15751796000040486,
+          0.15732010299961985
         ],
-        "median_seconds": 0.09040114999970683
+        "median_seconds": 0.15732231099991623
       },
       "labels": [
         {
@@ -1129,6 +1790,192 @@
           "defective": false,
           "measured_mm": 0.3,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:46/region:BENCH_20261205_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_0",
+          "object_id": "track:46",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:47/region:BENCH_20261205_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_0",
+          "object_id": "track:47",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:10/region:BENCH_20261205_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_1",
+          "object_id": "via:10",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:11/region:BENCH_20261205_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.275,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_1",
+          "object_id": "via:11",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:48/region:BENCH_20261205_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_2",
+          "object_id": "track:48",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:49/region:BENCH_20261205_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_2",
+          "object_id": "track:49",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:28/pad:29",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:30/pad:31",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:32/pad:33",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:34/pad:35",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:36/pad:37",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:38/pad:39",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:12",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -12.831310451052069,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            -2.7549736895694346,
+            42.358958,
+            -1.3549736895694344
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:13",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 11.103957546730179,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            14.496979656691552,
+            29.52646225792318,
+            15.416979656691552,
+            30.92646225792318
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:14",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -1.0597035801507466,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            18.42810883664353,
+            42.358958,
+            19.828108836643533
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:15",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 6.983094261717163,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            -28.449905738282837,
+            11.747099650813114,
+            -27.529905738282835,
+            13.147099650813114
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:16",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -19.796718593052546,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            -11.306311429879104,
+            42.358958,
+            -9.906311429879104
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:17",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 1.709094505720018,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            0.7407840885481264,
+            25.245445839238435,
+            1.6607840885481262,
+            26.645445839238437
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "ground_truth": [
@@ -1278,11 +2125,153 @@
           "defective": true,
           "measured_mm": 0.04999999999999999,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:46/region:BENCH_20261205_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_0",
+          "object_id": "track:46",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:10/region:BENCH_20261205_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_1",
+          "object_id": "via:10",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:48/region:BENCH_20261205_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261205_REGION_2",
+          "object_id": "track:48",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:28/pad:29",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:32/pad:33",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:36/pad:37",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:12",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -12.831310451052069,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            -2.7549736895694346,
+            42.358958,
+            -1.3549736895694344
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:14",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -1.0597035801507466,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            18.42810883664353,
+            42.358958,
+            19.828108836643533
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:16",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -19.796718593052546,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            41.438958,
+            -11.306311429879104,
+            42.358958,
+            -9.906311429879104
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "false_negatives": [],
       "false_positives": [],
-      "out_of_scope_violations": [],
+      "out_of_scope_violations": [
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:46",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            22.41656562460925,
+            23.136277222304024
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:47",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            23.41656562460925,
+            23.136277222304024
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:48",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            13.401462401150786,
+            37.19283333529907
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:49",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            14.401462401150786,
+            37.19283333529907
+          ],
+          "source": "unverified"
+        }
+      ],
       "repair": {
         "min_track_width": {
           "eligible": 3,
@@ -1397,14 +2386,14 @@
       ],
       "repair_regressions": [],
       "network_unchanged": true,
-      "violations_before": 21,
-      "violations_after": 12,
+      "violations_before": 34,
+      "violations_after": 25,
       "seed": 20261205,
       "objects": {
-        "tracks": 46,
-        "vias": 10,
-        "pads": 28,
-        "texts": 12
+        "tracks": 50,
+        "vias": 12,
+        "pads": 40,
+        "texts": 18
       }
     },
     "fpc-reinforcement": {
@@ -1471,18 +2460,45 @@
           "precision": 1.0,
           "recall": 1.0,
           "f1": 1.0
+        },
+        "keepout_violation": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "solder_mask_bridge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "silk_outside_board": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
         }
       },
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.008581389000028139,
-          0.008459669000330905,
-          0.008422724999945785,
-          0.008336464999956661,
-          0.008298462999846379
+          0.018401764999907755,
+          0.01853519399992365,
+          0.0184223229998679,
+          0.018307469000319543,
+          0.01845929699993576
         ],
-        "median_seconds": 0.008422724999945785
+        "median_seconds": 0.0184223229998679
       },
       "labels": [
         {
@@ -1778,6 +2794,192 @@
           "defective": false,
           "measured_mm": 0.3,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:40/region:BENCH_20261206_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_0",
+          "object_id": "track:40",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:41/region:BENCH_20261206_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_0",
+          "object_id": "track:41",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:6/region:BENCH_20261206_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_1",
+          "object_id": "via:6",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:7/region:BENCH_20261206_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.275,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_1",
+          "object_id": "via:7",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:42/region:BENCH_20261206_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_2",
+          "object_id": "track:42",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:43/region:BENCH_20261206_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_2",
+          "object_id": "track:43",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:42/pad:43",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:44/pad:45",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:46/pad:47",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:48/pad:49",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:50/pad:51",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:52/pad:53",
+          "rule_id": "solder_mask_bridge",
+          "defective": false,
+          "measured_mm": 0.18,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:12",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            8.201785871587202,
+            59.332,
+            9.601785871587202
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:13",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 0.49088399220026907,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            6.758324847889335,
+            10.928460352789195,
+            7.678324847889335,
+            12.328460352789195
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:14",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            5.896323939086407,
+            59.332,
+            7.296323939086406
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:15",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 1.2890212886691899,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            12.591601839034348,
+            9.248978711330809,
+            13.511601839034348,
+            10.648978711330809
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:16",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            6.141757908432292,
+            59.332,
+            7.541757908432292
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:17",
+          "rule_id": "silk_outside_board",
+          "defective": false,
+          "measured_mm": 2.798247738039663,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            5.096907576514467,
+            9.326772521470005,
+            6.016907576514467,
+            10.726772521470005
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "ground_truth": [
@@ -1927,6 +3129,99 @@
           "defective": true,
           "measured_mm": 0.04999999999999999,
           "threshold_mm": 0.25
+        },
+        {
+          "object": "track:track:40/region:BENCH_20261206_REGION_0",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_0",
+          "object_id": "track:40",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "via:via:6/region:BENCH_20261206_REGION_1",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.725,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_1",
+          "object_id": "via:6",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "track:track:42/region:BENCH_20261206_REGION_2",
+          "rule_id": "keepout_violation",
+          "defective": true,
+          "measured_mm": -0.2,
+          "threshold_mm": 0,
+          "region_id": "BENCH_20261206_REGION_2",
+          "object_id": "track:42",
+          "geometry": "signed copper/region gap"
+        },
+        {
+          "object": "pad:42/pad:43",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:46/pad:47",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "pad:50/pad:51",
+          "rule_id": "solder_mask_bridge",
+          "defective": true,
+          "measured_mm": 0.06,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:12",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            8.201785871587202,
+            59.332,
+            9.601785871587202
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:14",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            5.896323939086407,
+            59.332,
+            7.296323939086406
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
+        },
+        {
+          "object": "text:16",
+          "rule_id": "silk_outside_board",
+          "defective": true,
+          "measured_mm": -0.5,
+          "threshold_mm": 0,
+          "bbox_mm": [
+            58.412,
+            6.141757908432292,
+            59.332,
+            7.541757908432292
+          ],
+          "geometry": "signed estimated glyph bbox/outline gap"
         }
       ],
       "false_negatives": [],
@@ -2139,6 +3434,54 @@
           ],
           "source": "https://www.jlc.com/portal/1/serviceGuide",
           "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:40",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            42.430579427919525,
+            10.361576214187211
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:41",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            43.430579427919525,
+            10.361576214187211
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:42",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            16.49201512928145,
+            9.03725649001594
+          ],
+          "source": "unverified"
+        },
+        {
+          "rule_id": "isolated_short_trace",
+          "severity": "warning",
+          "object": "track:43",
+          "measured_mm": 0.6,
+          "threshold_mm": 1,
+          "location": [
+            17.49201512928145,
+            9.03725649001594
+          ],
+          "source": "unverified"
         }
       ],
       "repair": {
@@ -2165,7 +3508,7 @@
         {
           "target": "track:22",
           "before": 0.08,
-          "after": 0.127,
+          "after": 0.09,
           "reason": "加宽至规则阈值，试算未增加间距违规",
           "action": "widen_track",
           "status": "applied"
@@ -2173,7 +3516,7 @@
         {
           "target": "track:23",
           "before": 0.08,
-          "after": 0.127,
+          "after": 0.09,
           "reason": "加宽至规则阈值，试算未增加间距违规",
           "action": "widen_track",
           "status": "applied"
@@ -2181,7 +3524,7 @@
         {
           "target": "track:24",
           "before": 0.08,
-          "after": 0.127,
+          "after": 0.09,
           "reason": "加宽至规则阈值，试算未增加间距违规",
           "action": "widen_track",
           "status": "applied"
@@ -2189,7 +3532,7 @@
         {
           "target": "via:0",
           "before": 0.4,
-          "after": 0.5,
+          "after": 0.45,
           "reason": "增大至满足焊环阈值，试算未增加间距违规",
           "action": "increase_via_diameter",
           "status": "applied"
@@ -2197,7 +3540,7 @@
         {
           "target": "via:1",
           "before": 0.4,
-          "after": 0.5,
+          "after": 0.45,
           "reason": "增大至满足焊环阈值，试算未增加间距违规",
           "action": "increase_via_diameter",
           "status": "applied"
@@ -2205,7 +3548,7 @@
         {
           "target": "via:2",
           "before": 0.4,
-          "after": 0.5,
+          "after": 0.45,
           "reason": "增大至满足焊环阈值，试算未增加间距违规",
           "action": "increase_via_diameter",
           "status": "applied"
@@ -2258,14 +3601,14 @@
       ],
       "repair_regressions": [],
       "network_unchanged": true,
-      "violations_before": 37,
-      "violations_after": 31,
+      "violations_before": 50,
+      "violations_after": 44,
       "seed": 20261206,
       "objects": {
-        "tracks": 40,
-        "vias": 6,
-        "pads": 42,
-        "texts": 12
+        "tracks": 44,
+        "vias": 8,
+        "pads": 54,
+        "texts": 18
       }
     }
   },
@@ -2274,13 +3617,13 @@
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.07640365000042948,
-          0.08064371599994047,
-          0.07640271400032361,
-          0.07584307299930515,
-          0.08116560500002379
+          0.05695673300033377,
+          0.056673791999855894,
+          0.050194427999485924,
+          0.05443324699990626,
+          0.054089954999653855
         ],
-        "median_seconds": 0.07640365000042948
+        "median_seconds": 0.05443324699990626
       },
       "violations": 0
     },
@@ -2288,13 +3631,13 @@
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.4084750689999055,
-          0.4211992030004694,
-          0.4171303050006827,
-          0.40812454400020215,
-          0.4226872049994199
+          0.2881105690003096,
+          0.2737721829998918,
+          0.2820962720006719,
+          0.27144513800067216,
+          0.2880556270001762
         ],
-        "median_seconds": 0.4171303050006827
+        "median_seconds": 0.2820962720006719
       },
       "violations": 0
     }
@@ -2377,30 +3720,59 @@
         "passed": 3,
         "success_rate": 0.3333333333333333
       }
+    },
+    "keepout_violation": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "solder_mask_bridge": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "silk_outside_board": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
     }
   },
   "code_sha256": {
-    "benchmarks/mutate.py": "c08f278d19b7cfed40188440a713cb6c320180aa0a9738b49569d1c28da261a1",
-    "benchmarks/run.py": "ca53ef79c7ec8a84058e0ed34f8438f926b3facb1bc53976b99ac7399cbdf70f",
-    "dfm_agent/rules/engine.py": "83f5a448fe5c039fd4129cd7b6f442b665d36c292ca4c209479f887b33b4f142",
-    "dfm_agent/rules/jlc_default.json": "18103a38bee38b6b79eb5239ecc903c11ed94666c56de55caeddeed5909087b0",
-    "dfm_agent/fix/planner.py": "5d8b06f25f96dfa91e440a80f14a36f942d864998bdff4b453886343b76ffed9",
-    "dfm_agent/fix/apply.py": "4518a2a645d8dc92a943fb40c7050d8f7cfc12057085a3d0d37a8429691d9397",
-    "dfm_agent/models.py": "6abc04533b377aced4000eabaa1f41656da8a14d6922e4b6370f0d0440987e2c",
-    "dfm_agent/parser/eprj2.py": "b4ded917303414243cc47a59106c4b829abd4f7fd58fe44547ec5c7281444d8c"
+    "benchmarks/mutate.py": "b7fdff14f367a28701fa326f7ac9971569c8347560bc4e634a976b6a8f38d1d6",
+    "benchmarks/run.py": "a489e6684e175847b92a931566138ef1073aae18c9a9a4e499778124f884e9b6",
+    "dfm_agent/rules/engine.py": "c420ef688e1106ea9a3e8cb6a0be0d3c4356f730bd12644959f8c0f0512f22b9",
+    "dfm_agent/rules/keepout.py": "a84fbbdfd82ff47f400784e4f73dda89695d8dfadd28293ac136f79293812e12",
+    "dfm_agent/rules/manufacturing.py": "d747c85abde2691488bc3e08b1134b56cc07fec63e5a57b99a9b21889f6e9218",
+    "dfm_agent/rules/jlc_default.json": "d6065967c12affc7dd3516ebba13bb71c8671beb2e64ff7889b45b9f0d13ae67",
+    "dfm_agent/fix/planner.py": "3930f601eb57071ff58040c109c27ed1ba00c616af5ccac7b1f41573d9074dae",
+    "dfm_agent/fix/apply.py": "bb59d9ed0c3e4782a04eda94e7c2809e3433eb2f284cab0fe001843c40a5221b",
+    "dfm_agent/models.py": "ced0daf98179a185d790a04dc8b88ea9945a5d8e84b2df8815c49b6f959bbe4d",
+    "dfm_agent/parser/eprj2.py": "74b138969e446eaa7680414ff1dc35e5e2e8f484a11a4ee00084593dd3b78f9f"
   },
   "synthetic_dense": {
     "2000": {
       "timing": {
         "repeats": 5,
         "seconds": [
-          0.4719516670002122,
-          0.47389575299985154,
-          0.4635542890000579,
-          0.46749747400008346,
-          0.46419025199975295
+          0.43762631899971893,
+          0.44204407099914533,
+          0.438562584000465,
+          0.4425973330007764,
+          0.440489814999637
         ],
-        "median_seconds": 0.46749747400008346
+        "median_seconds": 0.440489814999637
       },
       "violations": 0
     },
@@ -2408,13 +3780,13 @@
       "timing": {
         "repeats": 5,
         "seconds": [
-          2.986511523000445,
-          2.982766563000041,
-          2.987941201000467,
-          2.9771840889998202,
-          3.0202699430001303
+          2.783383638000487,
+          2.8015299039998354,
+          2.795673973999328,
+          2.8086737399999038,
+          2.8303432579996297
         ],
-        "median_seconds": 2.986511523000445
+        "median_seconds": 2.8015299039998354
       },
       "violations": 0
     }

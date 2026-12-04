@@ -7,7 +7,9 @@ import pytest
 
 from benchmarks.mutate import EXAMPLE_ROOT, EXAMPLES, RULES, distance, inside, mutate, outline, synthetic_board
 from benchmarks.run import evaluate, markdown, score
+from dfm_agent.models import Board
 from dfm_agent.parser.eprj2 import parse
+from dfm_agent.rules.engine import check
 
 
 @pytest.mark.parametrize("name", EXAMPLES)
@@ -21,6 +23,7 @@ def test_official_mutation_benchmark(name):
     other, other_labels = mutate(base, seed=917, n=1)
     assert board.to_dict() == other.to_dict()
     assert labels == other_labels
+    assert board.parser_info == other.parser_info
     assert base.to_dict() == original
     assert len(labels) == 2 * len(RULES)
     assert len({(v["object"], v["rule_id"]) for v in labels}) == len(labels)
@@ -52,6 +55,53 @@ def test_official_mutation_benchmark(name):
         assert 0 <= repair["passed"] <= repair["applied"] <= repair["eligible"]
     assert isinstance(result["out_of_scope_violations"], list)
     assert result["network_unchanged"]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_new_mutations_geometry_controls_and_native_cache(cached):
+    base = Board(board_outline=[[(0, 0), (80, 0), (80, 80), (0, 80), (0, 0)]])
+    base.parser_info = dict(
+        regions=[],
+        keepout_objects=[
+            dict(
+                id="original",
+                kind="TRACK",
+                layer=1,
+                points=[(1, 1), (2, 1)],
+                radius=0.1,
+            )
+        ]
+        if cached
+        else [],
+    )
+    original_info = deepcopy(base.parser_info)
+    board, labels = mutate(base, seed=20261204, n=2)
+    assert base.parser_info == original_info
+    if cached:
+        assert board.parser_info["keepout_objects"][0] == original_info["keepout_objects"][0]
+    predictions = check(board)["violations"]
+    result = score(labels, predictions)
+    for rule in ("keepout_violation", "solder_mask_bridge", "silk_outside_board"):
+        assert result[rule] == dict(tp=2, fp=0, fn=0, tn=2, precision=1, recall=1, f1=1)
+    keepouts = [v for v in labels if v["rule_id"] == "keepout_violation"]
+    assert {v["object_id"].split(":")[0] for v in keepouts} == {"track", "via"}
+    regions = {r["id"]: r for r in board.parser_info["regions"]}
+    for v in keepouts:
+        kind, index = v["object_id"].split(":")
+        obj = getattr(board, "tracks" if kind == "track" else "vias")[int(index)]
+        points = obj.points if kind == "track" else [obj.xy]
+        ring = regions[v["region_id"]]["rings"]
+        assert all(inside(p, ring) == v["defective"] for p in points)
+        assert (v["measured_mm"] < 0) == v["defective"]
+    for v in labels:
+        if v["rule_id"] == "solder_mask_bridge":
+            a, b = [board.pads[int(p.split(":")[1])] for p in v["object"].split("/")]
+            assert a.net != b.net and a.layer == b.layer and not a.hole and not b.hole
+            assert b.xy[0] - a.xy[0] - (a.width + b.width) / 2 == pytest.approx(v["measured_mm"])
+        elif v["rule_id"] == "silk_outside_board":
+            x0, y0, x1, y1 = v["bbox_mm"]
+            assert all(inside(p, outline(base)) != v["defective"] for p in [(x0, y0), (x1, y1)])
+            assert (x0 > 80) == v["defective"]
 
 
 def test_score_uses_object_and_rule_and_valid_controls():
