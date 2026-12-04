@@ -176,6 +176,7 @@ def _main():
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project"); p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz"); p_check.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true", help="仅试算，不写回（默认）"); p_fix.add_argument("--apply",action="store_true", help="将通过安全闸门的动作写入工程副本"); p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用"); p_fix.add_argument("--force",action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
+    p_fix.description = '离线试算；--apply 可写回 SQLite .eprj2 或 V3 .epro2 副本（V3 仅 LINE 线宽、VIA 外径，待桌面验证）'
     p_fix.add_argument("--max-auto-actions", type=int, default=None, help="每板候选试算上限，默认不限")
     for p in (p_check, p_fix):
         p.add_argument("--format", choices=["json", "text"], default="json",

@@ -20,11 +20,34 @@
 dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 ```
 
-只把状态为 `applied` 且能映射到 PCB 原生图元的线宽、过孔外径和原生 PCB 焊盘尺寸写进新的 SQLite 副本；输入工程始终只读。输出路径与输入相同会拒绝，覆盖现存输出必须加 `--force`，且 `--force` 也不能覆盖输入。没有通过安全闸门的动作不会写入。封装内焊盘无法在 PCB 文档中修改，会跳过并在 JSON/中文摘要列为“需人工（封装内焊盘，需在封装编辑器修改）”；其他不能映射的已应用动作也会单独列入人工处理清单。若所有已应用动作都无法映射，则不生成副本，并在结果中说明原因。当前仅支持 SQLite `.eprj2`；`.epro`、`.epro2` 和 Board `.json` 暂不支持写回，会给出中文提示。
+只把状态为 `applied` 且能映射到 PCB 原生图元的线宽、过孔外径和原生 PCB 焊盘尺寸写进新的 SQLite 副本；输入工程始终只读。输出路径与输入相同会拒绝，覆盖现存输出必须加 `--force`，且 `--force` 也不能覆盖输入。没有通过安全闸门的动作不会写入。封装内焊盘无法在 PCB 文档中修改，会跳过并在 JSON/中文摘要列为“需人工（封装内焊盘，需在封装编辑器修改）”；其他不能映射的已应用动作也会单独列入人工处理清单。若所有已应用动作都无法映射，则不生成副本，并在结果中说明原因。另支持下述 V3 `.epro2`；旧版 `.epro` 和 Board `.json` 暂不支持写回，会给出中文提示。
 
 写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径或 `PAD` 尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
 
 Headless 客户端验证通过：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
+
+## V3 EPRO2 离线副本（待桌面验证）
+
+```bash
+python -m dfm_agent fix 工程.epro2 --apply -o 修复后.epro2
+```
+
+支持包含 `project2.json` 和唯一 `.epru` 文本日志的 V3 ZIP。按 PCB 文档顺序及图元顺序定位，只替换通过安全闸门的 `LINE.width`、`VIA.viaDiameter` 数值 token（mil）；板框、封装库、其他 PCB 和其他行保持原样，包括 BOM、空白、行尾、ticket 和属性顺序。焊盘尺寸等其他动作列为人工写回。ZIP 未修改条目的本地头和压缩数据逐字节复制；保留条目列表、顺序、压缩方式、注释与属性，仅更新目标条目及中央目录中的必要偏移。当前不支持 ZIP64。无可应用动作时生成字节完全相同的副本；所有已应用动作均无法映射时不生成副本。
+
+写回先暂存，再重新解析并检查目标违规已消失、对象数不变，成功后才发布新文件。已有输出需 `--force`，输入及指向输入的符号链接均不可作为输出。V3 文件可能由编辑器校验；上述离线检查不能证明编辑器接受更改后的日志，**待桌面验证**，尚未用桌面打开 V3 写回副本。
+
+2026-12-04 实跑样本 `/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2`：
+
+```bash
+python -m dfm_agent fix '/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2' --apply -o /tmp/x.epro2 --force
+python -m dfm_agent check /tmp/x.epro2
+```
+
+两命令均退出 0。该样本没有可自动应用的 LINE/VIA 动作，违规仍为 4 条：2 条焊盘走线间距、丝印线宽和丝印高度各 1 条。因此本次实地运行生成未修改副本，未宣称消除这 4 条违规。输入 SHA-256 不变，ZIP 条目列表及压缩方式一致，日志仍为 1721 行、改变 0 行，其他条目内容不变。完整结果保存在 `/tmp/v3-field-fix.json`、`/tmp/v3-field-check.json`。该 V3 副本**待桌面验证**。
+
+`tests/test_writer_epro2.py` 使用合成 `.epro2` 验证实际 LINE/VIA 修改后目标违规消失、其他行不变、未修改 ZIP 条目原始字节不变，并覆盖四种压缩方式、多板选择、拒绝覆盖输入、已有输出保护及复检失败不发布。
+
+本次验证：`bash scripts/ci_local.sh` 退出 0（337 passed、23 skipped，跳过项为脚本主动隔离的外部样本）；`pytest` 退出 0（360 passed）。
 
 ## 增量复检与可选预算
 

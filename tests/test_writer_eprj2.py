@@ -121,7 +121,7 @@ def test_target_updates_preserve_every_non_target_row_and_format():
     assert updated_lines[1].endswith("\n") and updated_lines[2].endswith("\r\n")
 
 
-@pytest.mark.parametrize("suffix", [".epro", ".epro2", ".json"])
+@pytest.mark.parametrize("suffix", [".epro", ".json"])
 def test_output_path_guards_and_unsupported_suffix(tmp_path, suffix):
     source = make_project(tmp_path / "input.eprj2", '["DOCTYPE","PCB"]\n')
     with pytest.raises(ValueError, match="不能与输入工程相同"):

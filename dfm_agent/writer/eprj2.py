@@ -198,6 +198,11 @@ def write_applied_actions(source, output, board_results, *, rules=None, layers=2
     """
     source = Path(source).expanduser().resolve()
     output = Path(output).expanduser().absolute()
+    if source.suffix.lower() == ".epro2":
+        from .epro2 import write_applied_actions as write_v3
+        return write_v3(source, output, board_results, rules=rules, layers=layers,
+                        copper=copper, profile=profile, edge=edge, process=process,
+                        force=force)
     if source.suffix.lower() != ".eprj2":
         suffix = source.suffix.lower()
         if suffix in (".epro", ".epro2", ".json"):
