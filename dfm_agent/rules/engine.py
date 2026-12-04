@@ -88,6 +88,11 @@ def _box_distance(a, b):
 _COPPER_LAYERS = {1, 2, 12, *range(15, 47)}
 
 
+def _has_pad_drill(pad):
+    hole = getattr(pad, "hole", None)
+    return hole is not None and hole > 0
+
+
 def _layers_overlap(a, b):
     if a == b:
         return a in _COPPER_LAYERS
@@ -359,7 +364,7 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
                 add(rules["clearance"],f"{b_name}/{a_name}",d,_polygon_anchor(a_rings))
     # Drill-to-drill uses center distance less radii; via and through-hole pads have separate thresholds.
     holes=[(v.xy,v.hole/2,"via",i) for i,v in enumerate(board.vias)]
-    holes += [(p.xy,p.hole/2,"pad",i) for i,p in enumerate(board.pads) if getattr(p,"hole",None)]
+    holes += [(p.xy,p.hole/2,"pad",i) for i,p in enumerate(board.pads) if _has_pad_drill(p)]
     for i,v in enumerate(board.vias):
         if "via_hole" in rules:add(rules["via_hole"],f"via:{i}",v.hole,v.xy)
         if "via_ring" in rules:
@@ -375,9 +380,9 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
                     math.dist(xy, other_xy)-rad-other_rad, xy)
     if "pth_ring" in rules:
         for i, p in enumerate(board.pads):
-            if p.hole and p.width and p.height and getattr(p, "plated", True) is not False:
+            if _has_pad_drill(p) and p.width and p.height and getattr(p, "plated", True) is not False:
                 add(rules["pth_ring"], f"pad:{i}", (min(p.width,p.height)-p.hole)/2, p.xy,
-                    "unrotated pad dimensions; hole plating and slot shape unavailable")
+                    "minimum pad dimension approximation; slot orientation unavailable")
     if "pad_track" in rules:
         for pi,p in enumerate(board.pads):
             for ti,t in enumerate(board.tracks):

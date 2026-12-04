@@ -75,6 +75,24 @@ def test_pth_ring_and_silk_proximity():
     assert 'min_pth_annular_ring' in {v['rule_id'] for v in check(b)['violations']}
 
 
+def test_zero_diameter_pad_hole_is_not_a_drill():
+    # The parser normalizes format-specific empty-hole markers to zero.
+    board = Board(pads=[
+        Pad('', 1, (0, 0), 'RECT', .2, .2, 0),
+        Pad('', 1, (.1, 0), 'RECT', .2, .2, 0),
+    ])
+    ids = {v['rule_id'] for v in check(board)['violations']}
+    assert 'pth_hole_spacing' not in ids
+    assert 'min_pth_annular_ring' not in ids
+
+
+def test_npth_pad_does_not_use_plated_annular_ring_rule():
+    pad = Pad('', 1, (0, 0), 'RECT', .3, .3, .2)
+    pad.plated = False
+    ids = {v['rule_id'] for v in check(Board(pads=[pad]))['violations']}
+    assert 'min_pth_annular_ring' not in ids
+
+
 def test_cli_profile_and_edge():
     p = subprocess.run([sys.executable, '-m', 'dfm_agent', 'check',
                         'tests/fixtures/bad_board.json', '--profile', '6layer', '--edge', 'vcut'],

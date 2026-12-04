@@ -113,6 +113,20 @@ def test_v3_archive_decodes_outline_tracks_vias_pads_and_component_transform(tmp
     assert len(board.vias) == 1
     assert (board.vias[0].hole, board.vias[0].diameter) == pytest.approx((.2032, .4064))
     assert len(board.pads) == 2
+    assert board.pads[0].xy == pytest.approx((7.62, 10.16))
+    assert board.pads[0].net == 'GND'
+    # Bottom-side mirror, then 90-degree rotation and board placement.
+    assert board.pads[1].xy == pytest.approx((26.67, 53.34))
+    assert board.pads[1].layer == 2
+    assert board.pads[1].net == 'SIG'
+    summary = stats(board)
+    assert summary['copper_layer_count'] == 4
+    assert summary['layer_notice'] == '检测到4层，建议 --profile 4layer'
+    checked = subprocess.run([sys.executable, '-m', 'dfm_agent.parser', 'check', str(path)],
+                             capture_output=True, text=True, check=True)
+    check_result = json.loads(checked.stdout)['pcbs'][0]['result']
+    assert check_result['detected_copper_layer_count'] == 4
+    assert check_result['layer_notice'] == summary['layer_notice']
 
 
 def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted():
@@ -128,28 +142,22 @@ def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted():
         'defaultPad': {'padType': 'RECT', 'width': 31.496, 'height': 11.811},
         'plated': True,
     })
+    nearby_pad = _record('PAD', 'smt-neighbor', {
+        'layerId': 1, 'num': '2', 'centerX': 101, 'centerY': 200, 'padAngle': 0,
+        'hole': {'holeType': 'ROUND', 'width': .03937, 'height': .03937},
+        'defaultPad': {'padType': 'RECT', 'width': 31.496, 'height': 11.811},
+        'plated': True,
+    })
     board = decode_text('\n'.join([
-        _line('DOCHEAD', {'docType': 'PCB', 'uuid': 'four-layer'}), *layers, pad,
+        _line('DOCHEAD', {'docType': 'PCB', 'uuid': 'four-layer'}), *layers, pad, nearby_pad,
     ]))[0]
 
     assert board.parser_info['copper_layer_count'] == 4
     assert board.parser_info['copper_layer_ids'] == [1, 2, 15, 16]
     assert (board.pads[0].hole, board.pads[0].width, board.pads[0].height) == pytest.approx(
-        (.001, .8, .3), abs=3e-6)
+        (0, .8, .3), abs=3e-6)
     assert board.pads[0].plated is True
     ids = {v['rule_id'] for v in check(board, profile='4layer')['violations']}
     assert 'min_pth_annular_ring' not in ids
-    assert board.pads[0].xy == pytest.approx((7.62, 10.16))
-    assert board.pads[0].net == 'GND'
-    # Bottom-side mirror, then 90-degree rotation and board placement.
-    assert board.pads[1].xy == pytest.approx((26.67, 53.34))
-    assert board.pads[1].layer == 2
-    assert board.pads[1].net == 'SIG'
-    summary = stats(board)
-    assert summary['copper_layer_count'] == 4
-    assert summary['layer_notice'] == '检测到4层，建议 --profile 4layer'
-    checked = subprocess.run([sys.executable, '-m', 'dfm_agent.parser', 'check', str(path)],
-                             capture_output=True, text=True, check=True)
-    check_result = json.loads(checked.stdout)['pcbs'][0]['result']
-    assert check_result['detected_copper_layer_count'] == 4
-    assert check_result['layer_notice'] == summary['layer_notice']
+    assert board.pads[1].hole == 0
+    assert 'pth_hole_spacing' not in ids

@@ -144,3 +144,13 @@ done
 重叠告警 **65→7**；其余规则计数不变（min_clearance=180、pad_track_clearance=23、min_pth_annular_ring=8、via_board_edge=4、isolated_short_trace=3）。移除的58条是错误线宽引入的锚点模型告警，不能据此声称这58处真实字形全部合格；剩余7条也不是7处已证实的实体交叠，仍需原生字体轮廓或编辑器DRC确认。未将这种近似筛查包装成实际字形手工测量。
 
 新增合成回归覆盖 V3/旧数组字体映射一致性、45 mil字号通过1 mm阈值、6 mil线宽及对应净距、STRING真实小字、隐藏Designator、装配/文档层排除，以及名称/值显示开关四种组合。执行 `pytest -q tests/test_rules* tests/test_parser*`：**123 passed in 4.47s**。本次未写回工程、未修改 writer/cli.py/docs/fix.md，未 git commit。
+
+## 01 PCB(2) 钻孔字段与告警复核（2026-12-04）
+
+复核 `16e28971deac77734f94f90e75daf9e1`（第二块 PCB）的原始 `.epru` 对象。启用铜层 ID 为 1、2、15、16，检测为 4 层。VIA 的 `holeDiameter`、`viaDiameter` 和 PAD 的孔/焊盘尺寸均按 mil 导出，换算为 mm 时乘 0.0254。234 条 `min_via_annular_ring` 不是本次误报：首、中、末 VIA `e456`、`e1755`、`c6cbcba16cf558ba` 分别记录孔径约 11.811 mil（0.3 mm）、外径约 15.748 mil（0.4 mm），实测环宽约 0.05 mm；4 层规则按最小外径 0.45 mm 得到 0.075 mm 阈值，三条手算均确实低于阈值。
+
+此前 27 条 `pth_hole_spacing` 和 68 条 `min_pth_annular_ring` 都来自实心焊盘的空孔占位值，而非真实钻孔。抽查的 3 组孔间距为：`pad:260/pad:90` 两侧 raw PAD `e225/e49`、`e9/e75`，中心距 0.0240284 mm，错误按两个 0.03937 mil 孔径扣半径后算得 0.0230284 mm；`pad:261/pad:89`（`e225/e50`、`e9/e74`）中心距 0.0237744 mm、错误净距 0.0227744 mm；`pad:262/pad:88`（`e225/e51`、`e9/e73`）与第一组相同。六个孔字段都为 ROUND、宽高各 0.03937 mil，换算约 0.001 mm，V3 在该字段用它表示无钻孔，因此这些距离不应进入钻孔间距判断。
+
+焊环抽样 `pad:64`、`pad:65`、`pad:66`（raw PAD `e9/e49`、`e9/e50`、`e9/e51`）均是 31.496 × 11.811 mil（约 0.8 × 0.3 mm）的矩形焊盘，孔字段同为 0.03937 mil。旧计算 `(0.3−0.001)/2 = 0.1495 mm`，低于 0.25 mm 限值；但空孔没有可判定的 PTH 焊环。该 PCB 的 561 个 PAD 中，491 个孔为零、64 个为此占位值、4 个实际圆孔为 78.7402 mil（约 2 mm），另有 2 个缺孔字段；原始 PAD 未见槽孔或 NPTH，记录的 plating 均为 true。4 个实际大孔仍有 4 条焊环告警：其原始外形约 2 mm、孔径约 2 mm，计算焊环为 0 mm。引擎继续排除显式 `plated=false` 的焊盘焊环检查。
+
+修复在 V3 解析处只把 ROUND 且宽、高均精确匹配 0.03937 mil 的字段归一为零，保留其它钻孔尺寸；回归同时确认两个相邻占位焊盘不会触发孔间距/焊环规则。修复后 PCB(2) 的 4 层 profile 仍报告 234 条过孔焊环、4 条真实 PTH 焊环及 1 条丝印高度告警，共 **239 条 warning**；误报的孔间距 27 条和焊环 64 条已消失。实跑命令：`python -m dfm_agent.cli check /workspace/work/fieldtest/01-OpenEMG_v0.01_DualBoard.epro2 --pcb 2 --profile 4layer --format text`。`pytest -q tests/test_rules* tests/test_parser*`：**126 passed**。

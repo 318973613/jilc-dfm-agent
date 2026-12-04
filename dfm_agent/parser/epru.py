@@ -59,12 +59,21 @@ def _record_id(head):
 def _pad_row(head, value):
     hole = value.get('hole') or {}
     copper = value.get('defaultPad') or {}
+    hole_type = str(hole.get('holeType', 'ROUND'))
+    hole_width, hole_height = hole.get('width', 0), hole.get('height', 0)
+    # Observed V3 exports use this exact 1 um value as the empty/default
+    # diameter on solid SMT pads. Normalize it at the format boundary so the
+    # shared rules engine sees no drill; real drill dimensions remain in mil.
+    if (hole_type.upper() == 'ROUND' and
+            isinstance(hole_width, (int, float)) and isinstance(hole_height, (int, float)) and
+            abs(hole_width - 0.03937) <= 1e-6 and abs(hole_height - 0.03937) <= 1e-6):
+        hole_width = hole_height = 0
     return [
         'PAD', _record_id(head), 0, str(value.get('netName') or ''),
         int(value.get('layerId', 12)), str(value.get('num') or ''),
         value.get('centerX', 0), value.get('centerY', 0),
         value.get('padAngle', 0),
-        [str(hole.get('holeType', 'ROUND')), hole.get('width', 0), hole.get('height', 0)],
+        [hole_type, hole_width, hole_height],
         [str(copper.get('padType', 'RECT')), copper.get('width', 0), copper.get('height', 0)],
         {'__v3_plated__': value.get('plated')},
     ]
