@@ -3,6 +3,7 @@ import json, os, urllib.request
 TOOLS = [
  {"type":"function","function":{"name":"stats","description":"工程对象统计","parameters":{"type":"object","properties":{},"additionalProperties":False}}},
  {"type":"function","function":{"name":"check","description":"执行确定性 DFM 规则检查","parameters":{"type":"object","properties":{},"additionalProperties":False}}},
+ {"type":"function","function":{"name":"bom_check","description":"根据本地库存快照检查BOM可采购性","parameters":{"type":"object","properties":{"source":{"type":"string"}},"required":["source"],"additionalProperties":False}}},
  {"type":"function","function":{"name":"fix_dry_run","description":"生成并验证修复试算计划","parameters":{"type":"object","properties":{},"additionalProperties":False}}},
  {"type":"function","function":{"name":"explain_rule","description":"解释规则阈值及来源","parameters":{"type":"object","properties":{"rule_id":{"type":"string"}},"required":["rule_id"],"additionalProperties":False}}}
 ]

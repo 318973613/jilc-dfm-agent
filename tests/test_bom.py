@@ -1,0 +1,21 @@
+import json
+from pathlib import Path
+from dfm_agent.bom import check
+
+ROOT=Path(__file__).resolve().parents[1]
+
+def run():
+    return check(ROOT/'tests/fixtures/bom_bad.json', ROOT/'data/jlc_parts_snapshot.csv')
+
+def test_missing_part_number():
+    result=run()
+    assert any(v['rule_id']=='bom_missing_part_number' and v['object']=='R1' for v in result['violations'])
+
+def test_zero_stock():
+    result=run()
+    assert any(v['rule_id']=='bom_zero_stock' and v['object']=='C1' for v in result['violations'])
+
+def test_package_mismatch_and_extended_fee_unknown():
+    result=run()
+    assert any(v['rule_id']=='bom_package_mismatch' and v['object']=='U1' for v in result['violations'])
+    assert result['is_sample'] is True

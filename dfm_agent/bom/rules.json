@@ -1,0 +1,5 @@
+{
+  "extended_smt_fee_cny": null,
+  "fee_source": "待核实：费用随嘉立创 SMT 订单规则变化；当前不填金额，仅提示可能附加费用。",
+  "note": "金额为 null 表示未核实，不作为报价。"
+}

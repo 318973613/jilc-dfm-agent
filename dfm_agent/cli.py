@@ -25,6 +25,7 @@ def main():
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz")
     p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
+    p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
     args = parser.parse_args()
     if args.command == "agent":
         from dfm_agent.agent.runner import run
@@ -33,6 +34,14 @@ def main():
         path, _ = run(board,args.request,args.project,OpenAIClient(api=args.api))
         print(f"报告已写入 {path}")
         return
+    if args.command == "bom":
+        from dfm_agent.bom import check as bom_check, extract_project
+        from pathlib import Path
+        source=Path(args.source)
+        result=extract_project(source) if source.suffix.lower() not in ('.json',) else json.loads(source.read_text(encoding='utf-8'))
+        if args.output: Path(args.output).write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        result=bom_check(result,args.snapshot)
+        print(json.dumps(result,ensure_ascii=False,indent=2)); return
     board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
     if args.command == "stats": result = stats(board)
     elif args.command == "check": result = check(board,args.rules,args.layers,args.copper)

@@ -1,0 +1,1 @@
+{"schema_version":1,"is_sample":true,"components":[{"reference":"R1","value":"10k","package":"0603","lcsc_part":null,"quantity":1},{"reference":"C1","value":"100nF","package":"0603","lcsc_part":"C_SAMPLE_002","quantity":1},{"reference":"U1","value":"IC","package":"TSSOP-8","lcsc_part":"C_SAMPLE_004","quantity":1}]}

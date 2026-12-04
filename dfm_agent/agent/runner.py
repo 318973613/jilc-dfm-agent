@@ -14,6 +14,9 @@ def run(board, request, project, client=None, output_dir='reports'):
  def tool(name,args):
   if name=='stats':return data['stats']
   if name=='check':return data['check']
+  if name=='bom_check':
+   from dfm_agent.bom import check as bom_check
+   return bom_check(args.get('source'), 'data/jlc_parts_snapshot.csv')
   if name=='fix_dry_run':return data['fix_dry_run']
   rules=json.loads((Path(rules_file).parent/'jlc_default.json').read_text()); return next((r for r in rules['rules'] if r['id']==args.get('rule_id')),{'error':'unknown rule'})
  text=None

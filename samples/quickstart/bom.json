@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "source": null,
+  "is_sample": true,
+  "components": [],
+  "pcb_references": [],
+  "unmatched_pcb_references": [],
+  "extraction_note": "当前仓库未提供 .eprj2 示例工程；未虚构元件。用 python -m dfm_agent bom <工程.eprj2> 导出实际字段。"
+}
