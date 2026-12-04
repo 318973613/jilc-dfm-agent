@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a silent, subtitled 90-second DFM demo draft from the local samples."""
+"""Build a silent, subtitled 100–120-second DFM demo draft from local samples."""
 from __future__ import annotations
 
 import argparse
@@ -7,8 +7,10 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 
@@ -378,6 +380,71 @@ def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
     return target
 
 
+def make_field_test_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
+                          font_mono: ImageFont.FreeTypeFont, frame_no: int) -> Path:
+    """Build field-test claims from the published report, not duplicated constants."""
+    report = source.read_text(encoding="utf-8")
+    sample_section = report.split("## 来源与样本身份", 1)[1].split("## 内部结构实查", 1)[0]
+    project_count = sum(bool(re.match(r"^\| 0[1-8] \|", row)) for row in sample_section.splitlines())
+    crash_free = bool(re.search(r"本轮真实样本重跑未出现需新增修复的崩溃", report))
+    parser_fixes = sum(bool(re.search(pattern, report)) for pattern in (
+        r"完成 ZIP 分派与 archive\.py",
+        r"根因在 `epru\._array_record\(\)` 的 ATTR 转换",
+        r"修复在 V3 解析处只把 ROUND",
+    ))
+    if project_count != 8 or parser_fixes == 0:
+        raise RuntimeError("docs/field-test.md is missing the expected sample table or parser-fix records")
+
+    image = Image.new("RGB", SIZE, "#0c1220")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 1919, 12), fill="#53d6b2")
+    draw_text(draw, (100, 70), "真实工程实地测试", font=load_font(find_font(), 52), fill="#f4f7fb")
+    draw_text(draw, (104, 148), "来源：docs/field-test.md · 公开样本与解析器回归记录",
+              font=font_cjk, fill="#aebed2")
+    metrics = [(f"{project_count} 个", "公开开源工程"),
+               ("0 个" if crash_free else "待核对", "崩溃"),
+               (f"{parser_fixes} 个", "发现并修复的解析问题")]
+    x_positions = [105, 690, 1275]
+    for x, (value, label) in zip(x_positions, metrics):
+        draw.rounded_rectangle((x, 300, x + 500, 610), radius=22,
+                               fill="#111c2c", outline="#2b4058", width=2)
+        draw_text(draw, (x + 42, 360), value, font=load_font(find_font(), 66), fill="#53d6b2")
+        draw_text(draw, (x + 42, 485), label, font=load_font(find_font(), 31), fill="#d7e0ed")
+    draw_text(draw, (106, 720), "样本身份与修复细节可在 field-test.md 复核；真实样本本轮只读。",
+              font=font_cjk, fill="#aebed2")
+    draw.rectangle((0, 958, 1920, 1080), fill="#07101d")
+    draw_text(draw, (78, 980), "统计直接读取实地测试记录；工程本体未复制进仓库。",
+              font=font_cjk, fill="#fff3c4")
+    target = OUT / "frames" / f"{frame_no:03d}.png"
+    image.save(target)
+    return target
+
+
+def make_synthetic_eprj2(path: Path) -> None:
+    """Create a minimal, intentionally narrow-line SQLite EPRJ2 demo fixture."""
+    rows = [
+        ["DOCTYPE", "PCB"],
+        ["LINE", "line-1", 0, "N1", 1, 0, 0, 500, 0, 1, 0],
+    ]
+    data = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows)
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE documents (uuid TEXT, docType INTEGER, dataStr TEXT)")
+        db.execute("INSERT INTO documents VALUES ('pcb-1', 3, ?)", (data,))
+        db.execute("INSERT INTO documents VALUES ('other', 1, ?)", ('["SCH","untouched"]\n',))
+
+
+def mcp_demo_excerpt(source: Path) -> str:
+    text = source.read_text(encoding="utf-8")
+    match = re.search(r"```text\s*\n(.*?)\n```", text, flags=re.S)
+    if not match:
+        raise RuntimeError(f"No text transcript found in {source}")
+    lines = match.group(1).splitlines()
+    start = lines.index("user")
+    end = next(i for i in range(start, len(lines))
+               if "mcp: dfm/dfm_check (completed)" in lines[i])
+    return "\n".join(lines[start:end + 1]) + "\n"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -473,6 +540,43 @@ def main() -> int:
     entries.append((benchmark_frame, 6))
     frame_no += 1
 
+    synthetic_folder = OUT / "work" / "synthetic_writeback"
+    synthetic_folder.mkdir(parents=True, exist_ok=True)
+    synthetic_source = synthetic_folder / "demo_synthetic.eprj2"
+    synthetic_output = synthetic_folder / "demo_synthetic_fixed.eprj2"
+    make_synthetic_eprj2(synthetic_source)
+    synthetic_steps = [
+        ("check", ["check", synthetic_source.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
+         synthetic_folder / "check_before.txt", "寫回前檢查", "先检查合成板上的窄线问题；本镜头使用演示用合成工程。"),
+        ("fix", ["fix", synthetic_source.name, "--apply", "-o", synthetic_output.name, "--format", "text"],
+         synthetic_folder / "fix_apply.txt", "写回到工程副本", "执行 fix --apply -o 副本；源工程保留，画面注明演示用合成工程。"),
+        ("check", ["check", synthetic_output.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
+         synthetic_folder / "check_after.txt", "副本写回后复检", "再检查输出副本，对比修复前后的离线规则结果。"),
+    ]
+    for step, arguments, output_path, title, subtitle in synthetic_steps:
+        shown = f"cd demo/out/work/synthetic_writeback && dfm-agent {shlex.join(arguments)}"
+        stdout = run_cli([*cli, *arguments], shown, output_path, synthetic_folder, synthetic_source)
+        entries.extend(terminal_frames(
+            f"合成工程 / {title}", shown, stdout, subtitle, 4.3,
+            font_cjk, font_mono, frame_no,
+        ))
+        frame_no += 1
+
+    field_path = ROOT / "docs" / "field-test.md"
+    field_frame = make_field_test_frame(field_path, font_cjk, font_mono, frame_no)
+    entries.append((field_frame, 5.5))
+    frame_no += 1
+
+    mcp_path = ROOT / "samples" / "mcp_e2e" / "codex_gpt-6.1-sol.md"
+    mcp_command = "读取 samples/mcp_e2e/codex_gpt-6.1-sol.md · Codex → MCP dfm_check"
+    mcp_frame_entries = terminal_frames(
+        "真实模型端到端 / MCP 调用片段", mcp_command, mcp_demo_excerpt(mcp_path),
+        "展示记录中的 Codex 请求与 MCP dfm_check 调用回执。", 5.5,
+        font_cjk, font_mono, frame_no,
+    )
+    entries.extend(mcp_frame_entries)
+    frame_no += 1
+
     desktop_segments = [
         ("Windows 桌面实录占位：DRC 修复前", "请录制真实工程打开状态与 DRC 修复前结果；画面和计数以实测为准。"),
         ("Windows 桌面实录占位：修复后 DRC 复验", "展示修复操作、保存工程，再运行原生 DRC；不要用离线规则结果代替。"),
@@ -498,8 +602,8 @@ def main() -> int:
     entries.append((ending_path, 5))
 
     total_duration = sum(seconds for _, seconds in entries)
-    if not 90 <= total_duration <= 100:
-        raise RuntimeError(f"Expected a 90–100-second timeline, got {total_duration:g}s")
+    if not 100 <= total_duration <= 120:
+        raise RuntimeError(f"Expected a 100–120-second timeline, got {total_duration:g}s")
     concat_file = OUT / "frames.txt"
     lines = []
     for path, seconds in entries:
