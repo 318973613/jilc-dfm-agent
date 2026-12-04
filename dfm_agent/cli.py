@@ -28,6 +28,12 @@ def main():
     p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
     p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
     p_render = sub.add_parser("render", help="生成 SVG 几何预览"); p_render.add_argument("project"); p_render.add_argument("--check"); p_render.add_argument("-o", "--output", required=True); p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
+    p_report = sub.add_parser("report", help="生成单文件中文 HTML DFM 报告")
+    p_report.add_argument("source", help="工程路径或 Board JSON")
+    p_report.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
+    p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
+    p_report.add_argument("--agent", action="store_true", help="加入 Agent 中文解读；无密钥时使用离线模板")
+    p_report.add_argument("-o", "--output", required=True, help="HTML 输出路径")
     for p in (p_check, p_agent):
         p.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
@@ -50,6 +56,14 @@ def main():
     if args.command == "desktop":
         from dfm_agent.desktop import main as desktop_main
         desktop_main(args.project); return
+    if args.command == "report":
+        from dfm_agent.parser import parse as parse_project
+        from dfm_agent.report_html import create_report
+        board = Board.from_json(args.source) if str(args.source).lower().endswith(".json") else parse_project(args.source)
+        output = create_report(board, args.source, args.output, profile=args.profile,
+                               edge=args.edge, agent=args.agent)
+        print(f"HTML 报告已写入 {output}")
+        return
     if args.command == "agent":
         from dfm_agent.agent.runner import run
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)

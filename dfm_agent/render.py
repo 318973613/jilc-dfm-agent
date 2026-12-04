@@ -24,7 +24,7 @@ RULE_NAMES = {
     "via_hole_spacing": "过孔孔间距不足", "pth_hole_spacing": "焊盘孔间距不足",
     "pad_track_clearance": "焊盘与走线间距不足", "silk_pad_overlap": "丝印与焊盘重叠",
     "via_board_edge": "过孔到板边距离不足", "acute_trace_angle": "走线锐角",
-    "isolated_short_trace": "孤立短走线",
+    "isolated_short_trace": "孤立短走线", "min_pth_annular_ring": "插件孔焊环不足",
 }
 
 

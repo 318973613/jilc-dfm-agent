@@ -61,6 +61,8 @@ python -m pytest -q -rs
 
 `stats/check/fix/bom` 输出 JSON；`agent` 输出报告路径，并写入 `reports/bad_board_agent_report.md`。当前即使发现违规，成功完成检查的命令也返回 **0**；不能将退出码 0 理解为“可生产”，应检查 `violations`。
 
+需要可分享的单文件中文报告时运行 `dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc -o report.html`；报告内嵌响应式样式和 SVG 板图，并列出检查结果与修复闸门。追加 `--agent` 可加入中文解读，无密钥时使用明确标记的离线模板。详见 [HTML 报告说明](docs/report.md)。
+
 `fix --dry-run` 输出 `plan` 和 `verification`：`applied` 表示在内存副本中通过现有规则闸门，`manual_review` 表示需人工复核，`rolled_back` 表示候选变更未通过验证。当前 `fix` 不带 `--dry-run` 也只在内存中运行；尚无工程写回功能。
 
 BOM 快照 `data/jlc_parts_snapshot.csv` 是 10 行手工演示数据，`is_sample=true`，**不是实时库存或报价**。扩展件贴片费配置为 `null`、来源待核实；不会自动替换器件。支持 BOM JSON 或从 `.eprj2` 提取 PCB 元件属性。

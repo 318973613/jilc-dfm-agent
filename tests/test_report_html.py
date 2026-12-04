@@ -1,0 +1,62 @@
+from html.parser import HTMLParser
+from pathlib import Path
+import subprocess
+import sys
+
+from dfm_agent.models import Board
+from dfm_agent.report_html import create_report
+from dfm_agent.rules.engine import check
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ReportParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.findings = 0
+        self.inline_svg = 0
+        self.offline_label = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "tr" and (attrs.get("id") or "").startswith("finding-"):
+            self.findings += 1
+        if tag == "svg":
+            self.inline_svg += 1
+
+    def handle_data(self, data):
+        if "离线模板" in data:
+            self.offline_label = True
+
+
+def test_report_html_has_inline_svg_and_one_row_per_check_finding(tmp_path):
+    source = ROOT / "tests/fixtures/bad_board.json"
+    board = Board.from_json(source)
+    destination = create_report(board, source, tmp_path / "report.html")
+    parser = ReportParser()
+    parser.feed(destination.read_text(encoding="utf-8"))
+    assert parser.inline_svg == 1
+    assert parser.findings == len(check(board)["violations"])
+
+
+def test_report_agent_without_key_uses_marked_offline_template(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    source = ROOT / "tests/fixtures/bad_board.json"
+    board = Board.from_json(source)
+    destination = create_report(board, source, tmp_path / "agent.html", agent=True)
+    parser = ReportParser()
+    parser.feed(destination.read_text(encoding="utf-8"))
+    assert parser.offline_label
+    assert "尚未配置 API 密钥" not in destination.read_text(encoding="utf-8")
+    assert "当前未配置 API 密钥" in destination.read_text(encoding="utf-8")
+
+
+def test_report_cli_writes_html(tmp_path):
+    source = ROOT / "tests/fixtures/bad_board.json"
+    output = tmp_path / "cli-report.html"
+    result = subprocess.run([sys.executable, "-m", "dfm_agent", "report", str(source),
+                             "--profile", "2layer", "--edge", "cnc", "-o", str(output)],
+                            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True)
+    assert "HTML 报告已写入" in result.stdout
+    assert "<!doctype html>" in output.read_text(encoding="utf-8")

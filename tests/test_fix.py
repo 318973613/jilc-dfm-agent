@@ -1,5 +1,5 @@
 from pathlib import Path
-from dfm_agent.models import Board, Track, Via
+from dfm_agent.models import Board, Pad, Track, Via
 from dfm_agent.fix import plan, apply_plan
 from dfm_agent.rules.engine import check
 
@@ -31,3 +31,29 @@ def test_bad_fixture_has_auto_and_manual_findings():
     _,r=apply_plan(b,plan(b))
     assert r["violations_after"] < r["violations_before"]
     assert any(a["status"] == "manual_review" for a in r["actions"])
+
+
+def test_pth_ring_proposes_pad_resize_when_clearance_gate_passes():
+    b = Board(pads=[Pad("PTH", 12, (0, 0), "RECT", .9, .9, .5)])
+    action = plan(b)["actions"][0]
+    assert action["action"] == "increase_pad_size"
+    assert action["after"] == (.1 + .9, .1 + .9)
+    fixed, result = apply_plan(b, {"actions": [action]})
+    assert fixed.pads[0].width == 1.0
+    assert result["actions"][0]["status"] == "applied"
+    assert not check(fixed)["violations"]
+
+
+def test_pth_ring_nearby_copper_fails_gate_and_keeps_manual_suggestion():
+    b = Board(pads=[Pad("PTH", 1, (0, 0), "RECT", .9, .9, .5)],
+              tracks=[Track(.2, 1, "OTHER", [(.8, -1), (.8, 1)])])
+    action = plan(b)["actions"][0]
+    assert action["action"] == "manual_review"
+    assert action["suggested_action"] == "increase_pad_size"
+    assert "间距闸门未通过" in action["reason"]
+
+
+def test_pth_ring_with_unverified_nearby_pour_stays_manual():
+    b = Board(pads=[Pad("PTH", 12, (0, 0), "RECT", .9, .9, .5)],
+              pours=[{"layer": 1, "net": "OTHER", "points": [[-2, -2], [2, -2], [2, 2], [-2, 2]]}])
+    assert plan(b)["actions"][0]["action"] == "manual_review"
