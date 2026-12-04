@@ -17,6 +17,10 @@ python scripts/demo/make_demo.py
 
 如果系统没有 FFmpeg，可安装 `python -m pip install imageio-ffmpeg`；脚本会自动使用其 FFmpeg。中文字体可由 `DEMO_FONT` 指向系统已安装字体文件。缺少 Playwright/Chromium 或字体时，脚本会停止并提示安装方式。Playwright 的 390 px 截图只是响应式浏览器视口，不是手机实机验证。
 
+终端正文优先使用系统的 **Noto Sans Mono CJK SC**（通过 fontconfig 读取 TTC 字体集合的正确索引），不可用时使用中文正文字体。每帧绘字前，Pillow 会逐字符比较实际字形与缺字字形，发现缺字立即停止；校验记录写入 `demo/out/glyph_audit.json`。不会再使用缺少中文的 DejaVu Sans Mono 单独绘制中文。
+
+演示中的检查与修复步骤分别运行 `check --format text` 和 `fix --dry-run --format text`，展示中文摘要、毫米值、试算状态与原因；每次最多展示六条，剩余数量明确标出。完整检查 JSON 仍保存为各样例目录中的 `check.json`，供板图渲染使用；中文摘要保存在 `check.txt`、`fix.txt`。CLI 默认仍输出完整 JSON。`stats`、`check`、`fix` 的毫米浮点数仅在输出层四舍五入到四位小数，JSON 保持数值类型（省略末尾零），文本格式固定四位小数，内部计算精度不变。
+
 命令运行时清除 API 密钥和模型端点相关环境变量，避免素材生成意外访问模型服务。每次运行会重建 `demo/out/`。所有生成物都在该目录，已加入 `.gitignore`，包括 `demo_draft.mp4`、分步 CLI 输出、HTML、SVG、PNG 帧和桌面/手机截图。脚本默认读取 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`；其他机器可传入本地工程路径或设置 `DFM_DEMO_QUICKSTART`：
 
 ```bash

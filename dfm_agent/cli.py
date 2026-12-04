@@ -7,6 +7,52 @@ from dfm_agent.models import Board
 from dfm_agent.fix import plan, apply_plan
 
 
+def _display_values(value):
+    """Copy CLI geometry output, rounding mm values without changing calculations."""
+    if isinstance(value, float):
+        return round(value, 4) or 0.0
+    if isinstance(value, dict):
+        return {key: _display_values(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_display_values(item) for item in value]
+    return value
+
+
+def _mm_text(value):
+    if value is None:
+        return "待人工确定"
+    if isinstance(value, (list, tuple)):
+        return " × ".join(f"{v:.4f}" for v in value) + " mm"
+    return f"{value:.4f} mm"
+
+
+def _text_summary(command, result):
+    limit = 6
+    if command == "check":
+        findings = result["violations"]
+        lines = ["DFM 检查摘要", f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
+                 f"发现违规：{len(findings)} 条（离线规则结果）"]
+        for item in findings[:limit]:
+            lines += [f"- {item['object']}：{item['rule_id']}",
+                      f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}"]
+    else:
+        verification = result["verification"]
+        findings = verification["actions"]
+        statuses = {"applied": "试算通过", "manual_review": "人工复核", "rolled_back": "已回滚"}
+        counts = {key: sum(a['status'] == key for a in findings) for key in statuses}
+        lines = ["修复试算摘要（dry-run，未写回工程）",
+                 f"违规：{verification['violations_before']} → {verification['violations_after']} 条",
+                 "；".join(f"{label}：{counts[key]}" for key, label in statuses.items()),
+                 f"网络连接保持不变：{'是' if verification['network_unchanged'] else '否'}"]
+        for item in findings[:limit]:
+            lines += [f"- {item['target']}：{statuses.get(item['status'], item['status'])}；"
+                      f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
+                      f"  原因：{item['reason']}"]
+    if len(findings) > limit:
+        lines.append(f"另有 {len(findings) - limit} 条；完整明细请使用 --format json。")
+    return "\n".join(lines)
+
+
 def stats(board):
     return {
         "counts": {"tracks": len(board.tracks), "vias": len(board.vias), "pads": len(board.pads), "texts": len(board.texts), "board_outline": len(board.board_outline)},
@@ -24,6 +70,9 @@ def main():
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz")
+    for p in (p_check, p_fix):
+        p.add_argument("--format", choices=["json", "text"], default="json",
+                       help="输出格式；text 为中文摘要，json 保留完整明细（默认）")
     p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
     p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
     p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
@@ -96,7 +145,11 @@ def main():
         fix_plan = plan(board,args.rules,args.layers,args.copper)
         _, verification = apply_plan(board,fix_plan,args.rules,args.layers,args.copper)
         result = {"plan":fix_plan,"verification":verification}
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    result = _display_values(result)
+    if getattr(args, "format", "json") == "text":
+        print(_text_summary(args.command, result))
+    else:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

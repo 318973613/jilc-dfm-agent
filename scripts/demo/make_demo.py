@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
+import json
 import os
 from pathlib import Path
 import shlex
@@ -17,6 +19,25 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "demo" / "out"
 SIZE = (1920, 1080)
 TAG = "#嘉立创EDA AI生态热身赛"
+GLYPH_AUDIT: dict[str, set[str]] = {}
+
+
+@lru_cache(maxsize=None)
+def glyph_supported(path: str, index: int, char: str) -> bool:
+    font = ImageFont.truetype(path, size=24, index=index)
+    mask = font.getmask(char)
+    missing = font.getmask("\U0010ffff")
+    return mask.size != missing.size or bytes(mask) != bytes(missing)
+
+
+def draw_text(draw, position, text, *, font, **kwargs):
+    """Check every rendered character with Pillow before writing any frame."""
+    path, index = str(font.path), font.index
+    for char in set(text):
+        if not char.isspace() and not glyph_supported(path, index, char):
+            raise RuntimeError(f"Missing glyph {char!r} (U+{ord(char):04X}) in {path}, face {index}")
+    GLYPH_AUDIT.setdefault(f"{path}#{index}", set()).update(text)
+    return draw.text(position, text, font=font, **kwargs)
 
 
 def find_font() -> Path:
@@ -61,23 +82,20 @@ def load_font(path: Path, size: int) -> ImageFont.FreeTypeFont:
         return ImageFont.truetype(str(path), size=size)
 
 
-def find_mono_font() -> Path:
-    candidates = [
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
-        Path("C:/Windows/Fonts/consola.ttf"),
-        Path("/System/Library/Fonts/Menlo.ttc"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
+def find_mono_font() -> ImageFont.FreeTypeFont:
+    # Fontconfig supplies the collection face index: Noto's SC mono face is
+    # different from its proportional SC face, even in the same TTC file.
     fc_match = shutil.which("fc-match")
     if fc_match:
-        result = subprocess.run([fc_match, "-f", "%{file}", "monospace"],
+        result = subprocess.run([fc_match, "-f", "%{file}|%{index}|%{family}", "Noto Sans Mono CJK SC"],
                                 capture_output=True, text=True, check=False)
-        path = Path(result.stdout.strip())
-        if path.is_file():
-            return path
-    raise SystemExit("No monospace font found for terminal frames.")
+        filename, _, rest = result.stdout.partition("|")
+        index, _, family = rest.partition("|")
+        if "Noto Sans Mono CJK" in family and Path(filename).is_file():
+            return ImageFont.truetype(filename, size=20, index=int(index))
+    # Use the Chinese font for the whole line on systems without Noto Mono.
+    # DejaVu/Consolas/Menlo alone cannot render Chinese reason strings.
+    return load_font(find_font(), 20)
 
 
 def ffmpeg_path() -> str:
@@ -147,28 +165,28 @@ def terminal_base(title: str, command: str, subtitle: str,
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 116), fill="#121c2e")
-    draw.text((64, 24), "DFM AGENT  /  DEMO", font=font_mono, fill="#53d6b2")
-    draw.text((64, 61), title, font=font_cjk, fill="#f4f7fb")
-    draw.text((1470, 42), f"1920 × 1080  |  {page}/{pages}", font=font_mono, fill="#9aa9bd")
+    draw_text(draw, (64, 24), "DFM AGENT  /  DEMO", font=font_mono, fill="#53d6b2")
+    draw_text(draw, (64, 61), title, font=font_cjk, fill="#f4f7fb")
+    draw_text(draw, (1470, 42), f"1920 × 1080  |  {page}/{pages}", font=font_mono, fill="#9aa9bd")
     draw.rounded_rectangle((48, 140, 1872, 972), radius=18, fill="#111827", outline="#263449", width=2)
     draw.ellipse((78, 164, 96, 182), fill="#ff6159")
     draw.ellipse((108, 164, 126, 182), fill="#ffbd2e")
     draw.ellipse((138, 164, 156, 182), fill="#28c840")
     command_font = load_font(font_cjk.path if hasattr(font_cjk, "path") else find_font(), 21)
-    draw.text((184, 155), command, font=command_font, fill="#9eb0c9")
+    draw_text(draw, (184, 155), command, font=command_font, fill="#9eb0c9")
     y = 205
     line_height = 29
     for line in lines:
         if y + line_height > 943:
             break
-        draw.text((82, y), line, font=font_mono, fill="#d7e0ed")
+        draw_text(draw, (82, y), line, font=font_mono, fill="#d7e0ed")
         y += line_height
     draw.rectangle((0, 982, 1920, 1080), fill="#07101d")
     subtitle_lines = text_wrap_pixels(draw, subtitle, font_cjk, 1750)
     subtitle_lines = subtitle_lines[:2]
     y = 995 if len(subtitle_lines) == 1 else 990
     for line in subtitle_lines:
-        draw.text((84, y), line, font=font_cjk, fill="#fff3c4", stroke_width=0)
+        draw_text(draw, (84, y), line, font=font_cjk, fill="#fff3c4", stroke_width=0)
         y += 38
     return image
 
@@ -178,14 +196,14 @@ def card(title: str, subtitle: str, body: list[str], font_cjk: ImageFont.FreeTyp
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 12), fill=accent)
-    draw.text((100, 90), "DFM AGENT  /  OFFLINE DEMO", font=font_mono, fill="#93a6bd")
-    draw.text((100, 158), title, font=load_font(find_font(), 48), fill="#f4f7fb")
+    draw_text(draw, (100, 90), "DFM AGENT  /  OFFLINE DEMO", font=font_mono, fill="#93a6bd")
+    draw_text(draw, (100, 158), title, font=load_font(find_font(), 48), fill="#f4f7fb")
     y = 270
     for line in body:
-        draw.text((120, y), line, font=load_font(find_font(), 34), fill="#c6d3e3")
+        draw_text(draw, (120, y), line, font=load_font(find_font(), 34), fill="#c6d3e3")
         y += 66
     draw.rectangle((0, 952, 1920, 1080), fill="#07101d")
-    draw.text((78, 980), subtitle, font=font_cjk, fill="#fff3c4")
+    draw_text(draw, (78, 980), subtitle, font=font_cjk, fill="#fff3c4")
     return image
 
 
@@ -222,7 +240,7 @@ def make_report_frame(source: Path, title: str, subtitle: str, mobile: bool,
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 76), fill="#121c2e")
-    draw.text((64, 19), title, font=font_cjk, fill="#f4f7fb")
+    draw_text(draw, (64, 19), title, font=font_cjk, fill="#f4f7fb")
     screenshot = Image.open(source).convert("RGB")
     if mobile:
         scale = min(0.94, 820 / screenshot.height)
@@ -232,7 +250,7 @@ def make_report_frame(source: Path, title: str, subtitle: str, mobile: bool,
         draw.rounded_rectangle((x - 16, y - 20, x + rendered.width + 16, y + rendered.height + 20),
                                radius=20, fill="#18263a", outline="#71809a", width=2)
         image.paste(rendered, (x, y))
-        draw.text((x, 85), "390 px viewport", font=font_mono, fill="#a9bad0")
+        draw_text(draw, (x, 85), "390 px viewport", font=font_mono, fill="#a9bad0")
     else:
         # Captured at a 1920 px browser viewport; leave room below for video subtitles.
         rendered = screenshot.resize((1920, 862))
@@ -241,7 +259,7 @@ def make_report_frame(source: Path, title: str, subtitle: str, mobile: bool,
     subtitle_lines = text_wrap_pixels(draw, subtitle, font_cjk, 1760)[:2]
     y = 980 if len(subtitle_lines) == 1 else 970
     for line in subtitle_lines:
-        draw.text((78, y), line, font=font_cjk, fill="#fff3c4")
+        draw_text(draw, (78, y), line, font=font_cjk, fill="#fff3c4")
         y += 38
     target = OUT / "frames" / f"{frame_no:03d}.png"
     image.save(target)
@@ -262,6 +280,7 @@ def browser_screenshots(html: Path, stem: str) -> tuple[Path, Path]:
         browser = playwright.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
         page = browser.new_page(viewport={"width": 1920, "height": 900}, device_scale_factor=1)
         page.goto(html.resolve().as_uri(), wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
         page.screenshot(path=str(desktop))
         page.set_viewport_size({"width": 390, "height": 844})
         page.screenshot(path=str(mobile), full_page=False)
@@ -287,7 +306,7 @@ def main() -> int:
 
     chinese_font = find_font()
     font_cjk = load_font(chinese_font, 30)
-    font_mono = ImageFont.truetype(str(find_mono_font()), 20)
+    font_mono = find_mono_font()
     cli = cli_executable()
     cli_label = "dfm-agent" if shutil.which("dfm-agent") else f"{Path(sys.executable).name} -m dfm_agent"
     entries: list[tuple[Path, float]] = []
@@ -326,7 +345,7 @@ def main() -> int:
         steps = [
             ("stats", ["stats", str(source)], folder / "stats.txt", "统计板级对象"),
             ("check", ["check", str(source), "--profile", "2layer", "--edge", "cnc"], check_path, "运行 DFM 检查"),
-            ("fix", ["fix", str(source), "--dry-run"], folder / "fix.json", "修复计划 dry-run"),
+            ("fix", ["fix", str(source), "--dry-run", "--format", "text"], folder / "fix.txt", "修复计划 dry-run"),
             ("render", ["render", str(source), "--check", str(check_path), "-o", str(render_path)], folder / "render.txt", "生成 SVG 板图预览"),
             ("report", ["report", str(source), "--profile", "2layer", "--edge", "cnc", "-o", str(report_path)], folder / "report.txt", "生成单文件 HTML 报告"),
         ]
@@ -334,6 +353,12 @@ def main() -> int:
             shown_args = ["dfm-agent", *arguments] if cli_label == "dfm-agent" else [cli_label, *arguments]
             shown = shlex.join(shown_args)
             stdout = run_cli([*cli, *arguments], shown, output_path)
+            if step == "check":
+                # Keep the full machine-readable evidence for SVG rendering;
+                # show the real CLI's concise Chinese output in the video.
+                arguments = [*arguments, "--format", "text"]
+                shown = shlex.join([cli_label, *arguments])
+                stdout = run_cli([*cli, *arguments], shown, folder / "check.txt")
             entries.extend(terminal_frames(
                 f"{sample_name} / {title}", shown, stdout,
                 scene_subtitles[step], 4.5, font_cjk, font_mono, frame_no,
@@ -383,10 +408,13 @@ def main() -> int:
     lines.append(f"file '{entries[-1][0].resolve()}" + "'")
     concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     video = OUT / "demo_draft.mp4"
+    audit = {"frames": len(entries), "missing_glyphs": [],
+             "fonts": {key: "".join(sorted(chars)) for key, chars in GLYPH_AUDIT.items()}}
+    (OUT / "glyph_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     result = subprocess.run(
         [ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0",
          "-i", str(concat_file), "-vf", "fps=30,format=yuv420p", "-t", "90", "-an",
-         "-c:v", "libx264", "-preset", "medium", "-crf", "22", "-movflags", "+faststart", str(video)],
+         "-c:v", "libx264", "-threads", "2", "-preset", "medium", "-crf", "22", "-movflags", "+faststart", str(video)],
         cwd=ROOT, capture_output=True, text=True,
     )
     if result.returncode:

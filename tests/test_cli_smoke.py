@@ -88,6 +88,51 @@ def test_cli_fix_dry_run(cli):
     assert BOARD.read_bytes() == original
 
 
+def test_cli_chinese_summaries(cli):
+    original = BOARD.read_bytes()
+    checked = cli("check", BOARD, "--format", "text")
+    assert "DFM 检查摘要" in checked and "发现违规：" in checked
+    assert "测量 0.0800 mm；阈值 0.1270 mm" in checked
+    fixed = cli("fix", BOARD, "--dry-run", "--format", "text")
+    assert "修复试算摘要（dry-run，未写回工程）" in fixed
+    assert "试算通过：" in fixed and "人工复核：" in fixed
+    assert "原因：" in fixed and "网络连接保持不变：是" in fixed
+    assert "0.4600 mm → 0.5000 mm" in fixed
+    assert BOARD.read_bytes() == original
+
+
+@pytest.mark.parametrize("command", ["stats", "check", "fix"])
+def test_cli_rounds_output_only(monkeypatch, capsys, command):
+    from copy import deepcopy
+    from dfm_agent import cli as module
+
+    precise = 1.0998199999999998
+    action = {"target": "pad:0", "before": (precise, 0.123456), "after": None}
+    plan = {"actions": [action]}
+    report = {"measured_mm": precise, "threshold_mm": 0.123456,
+              "location": [precise, -0.00000001], "count": 2, "ok": True}
+    snapshot = deepcopy((plan, report))
+    monkeypatch.setattr(module, "plan", lambda *a: plan)
+    def apply(board, received, *args):
+        assert received is plan
+        assert received["actions"][0]["before"][0] == precise
+        return board, report
+    monkeypatch.setattr(module, "apply_plan", apply)
+    monkeypatch.setattr(module, "check", lambda *a, **k: report)
+    monkeypatch.setattr(module, "stats", lambda *a: report)
+    monkeypatch.setattr(sys, "argv", ["dfm-agent", command, str(BOARD)])
+    module.main()
+    stdout = capsys.readouterr().out
+    result = json.loads(stdout)
+    displayed = result["verification"] if command == "fix" else result
+    assert displayed == {"measured_mm": 1.0998, "threshold_mm": 0.1235,
+                         "location": [1.0998, 0.0], "count": 2, "ok": True}
+    assert "1.0998199999999998" not in stdout and "-0.0" not in stdout
+    if command == "fix":
+        assert result["plan"]["actions"][0]["before"] == [1.0998, 0.1235]
+    assert (plan, report) == snapshot
+
+
 def test_cli_bom(cli, tmp_path):
     extracted = tmp_path / "bom.json"
     result = json.loads(cli("bom", BOM, "--snapshot", SNAPSHOT, "--output", extracted))
