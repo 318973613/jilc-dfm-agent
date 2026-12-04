@@ -1,0 +1,175 @@
+{
+  "units": "mm",
+  "layers": 2,
+  "copper": "1oz",
+  "violations": [
+    {
+      "rule_id": "copper_to_board_edge",
+      "severity": "warning",
+      "object": "track:15",
+      "measured_mm": 0.00856,
+      "threshold_mm": 0.4,
+      "location": [
+        21.6044272,
+        22.877500599999998
+      ],
+      "source": "https://www.jlc.com/portal/vtechnology.html"
+    },
+    {
+      "rule_id": "copper_to_board_edge",
+      "severity": "warning",
+      "object": "track:16",
+      "measured_mm": 0.0091,
+      "threshold_mm": 0.4,
+      "location": [
+        21.3504272,
+        21.607500599999998
+      ],
+      "source": "https://www.jlc.com/portal/vtechnology.html"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:3",
+      "measured_mm": 0.397688,
+      "threshold_mm": 1,
+      "location": [
+        -13.447014,
+        -1.142746
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:5",
+      "measured_mm": 0.6604,
+      "threshold_mm": 1,
+      "location": [
+        -12.8125728,
+        -2.9034994
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:7",
+      "measured_mm": 0.6604,
+      "threshold_mm": 1,
+      "location": [
+        -15.352572799999999,
+        -2.9034994
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:14",
+      "measured_mm": 0.397688,
+      "threshold_mm": 1,
+      "location": [
+        20.715986,
+        23.368254
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:16",
+      "measured_mm": 0.6604,
+      "threshold_mm": 1,
+      "location": [
+        21.3504272,
+        21.607500599999998
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "isolated_short_trace",
+      "severity": "warning",
+      "object": "track:18",
+      "measured_mm": 0.6604,
+      "threshold_mm": 1,
+      "location": [
+        18.8104272,
+        21.607500599999998
+      ],
+      "source": "unverified"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:0",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        46.228,
+        48.768
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:1",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        46.355,
+        42.672
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:2",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        46.355,
+        -4.318
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:3",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        46.355,
+        35.940999999999995
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:4",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        45.592999999999996,
+        17.145
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:5",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        46.482,
+        28.956
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    }
+  ]
+}

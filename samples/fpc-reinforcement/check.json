@@ -1,0 +1,103 @@
+{
+  "units": "mm",
+  "layers": 2,
+  "copper": "1oz",
+  "violations": [
+    {
+      "rule_id": "copper_to_board_edge",
+      "severity": "warning",
+      "object": "track:0",
+      "measured_mm": 0.314198,
+      "threshold_mm": 0.4,
+      "location": [
+        1.8120105999999998,
+        11.496801999999999
+      ],
+      "source": "https://www.jlc.com/portal/vtechnology.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:0",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        68.326,
+        13.716
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:1",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        68.834,
+        8.889999999999999
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:2",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        9.779,
+        -10.668
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:3",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        68.707,
+        3.81
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:4",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        10.033,
+        -14.732
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:5",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        10.033,
+        -18.923
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    },
+    {
+      "rule_id": "min_silk_height",
+      "severity": "warning",
+      "object": "text:6",
+      "measured_mm": 0.0,
+      "threshold_mm": 0.8128,
+      "location": [
+        9.905999999999999,
+        -29.718
+      ],
+      "source": "https://www.jlc.com/portal/q33i38752.html"
+    }
+  ]
+}
