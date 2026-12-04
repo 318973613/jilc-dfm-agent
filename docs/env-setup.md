@@ -1,0 +1,109 @@
+# 嘉立创EDA专业版 CLI 环境安装记录
+
+## 环境与文件
+
+- 系统：Debian GNU/Linux 13 (trixie)，aarch64；内核 `6.12.110+`；无可用图形桌面。
+- 客户端输入：`/workspace/work/eda/lceda.zip`（任务提供，标注为 lceda-pro Linux ARM64 4.1.126）。
+- 解压目录：`/workspace/work/eda/client`；可执行文件：`/workspace/work/eda/client/lceda-pro/lceda-pro`。
+- CLI 技能仓库：`/workspace/work/eda/easyeda-cli-skill`，Git 提交 `0b00b83`；已复制到 `~/.codex/skills/easyeda-cli`。
+
+## 执行过程和结果
+
+1. 解包并确认二进制架构：
+
+   ```sh
+   mkdir -p /workspace/work/eda/client /workspace/work/eda/easyeda-cli-skill "$HOME/.codex/skills" docs
+   unzip -q /workspace/work/eda/lceda.zip -d /workspace/work/eda/client
+   file /workspace/work/eda/client/lceda-pro/lceda-pro
+   chmod +x /workspace/work/eda/client/lceda-pro/lceda-pro
+   ```
+
+   `file` 报告：`ELF 64-bit LSB pie executable, ARM aarch64`。已设置可执行权限。
+
+2. 获取并安装技能文件：
+
+   ```sh
+   git clone --depth 1 https://github.com/easyeda/easyeda-cli-skill /workspace/work/eda/easyeda-cli-skill
+   cp -a /workspace/work/eda/easyeda-cli-skill "$HOME/.codex/skills/easyeda-cli"
+   chmod +x /workspace/work/eda/easyeda-cli-skill/scripts/detect-easyeda-cli.sh
+   chmod +x "$HOME/.codex/skills/easyeda-cli/scripts/detect-easyeda-cli.sh"
+   ```
+
+   首次执行脚本时因仓库脚本没有执行位而得到 `Permission denied`，加执行位后正常。
+
+3. 依赖检查：
+
+   ```sh
+   ldd /workspace/work/eda/client/lceda-pro/lceda-pro
+   ```
+
+   初次发现缺少 `libatk-1.0.so.0`、`libatk-bridge-2.0.so.0`、`libgtk-3.so.0`、`libXcomposite.so.1`、`libXdamage.so.1`、`libatspi.so.0`。系统已有 `libnss3`、`libgbm`、`libasound` 等。`sudo -n apt-get update` 成功（有 `sudo: unable to resolve host (none)` 主机名告警）；随后以下安装成功：
+
+   ```sh
+   sudo -n apt-get install -y libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libxcomposite1 libxdamage1 libatspi2.0-0 xvfb
+   ```
+
+   APT 安装了上述缺库和 Xvfb（以及系统依赖）；未使用本地 `.deb` 解包方案。再次 `ldd` 并筛选 `not found` 无输出。
+
+4. 检测与 CLI 验证：
+
+   ```sh
+   export PATH="/workspace/work/eda/client/lceda-pro:$PATH"
+   /workspace/work/eda/easyeda-cli-skill/scripts/detect-easyeda-cli.sh --text
+   xvfb-run -a lceda-pro --help
+   xvfb-run -a lceda-pro doctor
+   xvfb-run -a lceda-pro open --headless true
+   xvfb-run -a lceda-pro doc api --search PCB_
+   ```
+
+   检测器找到 1 个安装，`on PATH: true`，显示 `buildId: 36.3.1`；其版本字段为 `unknown`（检测器解析值），CLI 自身 `--help` 明确输出 **JLCEDA Pro 4.1.126.e878aa07**，以客户端输出为准。必须将安装目录加入 `PATH`。
+
+   `xvfb-run -a lceda-pro --help` 退出码 0，成功输出帮助和上述版本。启动时有 D-Bus 缺少系统总线及 GPU 初始化错误日志，但不阻止帮助/CLI操作。
+
+   `xvfb-run -a lceda-pro doctor` 退出码 0，原样返回：
+
+   ```json
+   {"ok":true,"value":{"endpoint":"JLCEDAPro65e51dd2","connected":false,"bridgeVersion":null,"versionMatch":null,"resultChannel":null},"logs":[],"durationMs":3}
+   ```
+
+   `doctor` 命令能运行，但由于当时没有连接中的编辑器桥接会话，`connected` 为 `false`，不代表桥接已连通。
+
+   尝试 `xvfb-run -a lceda-pro --no-sandbox doctor` 时退出码 2，返回 `UNKNOWN_COMMAND: Unknown command: --no-sandbox`。本版本不接受这种位置上的 Electron 参数；正确方式无需 `--no-sandbox`，以 `xvfb-run` 提供虚拟显示即可。
+
+   `xvfb-run -a lceda-pro open --headless true` 成功并返回：`{"ok":true,"value":{"sessionId":"cfcb4801-11d9-461b-b7b0-b498327ac273","renderId":1,"path":"","headless":true},...}`。这打开了空白编辑器会话，没有示例工程可供使用；后续独立 CLI 进程执行 `session list` 返回空列表。此运行可确认 headless `open` 子命令正常，但本次未建立持续会话来验证桥接操作。
+
+5. API 文档查询：
+
+   ```sh
+   xvfb-run -a lceda-pro doc api --search PCB_
+   ```
+
+   命令退出码 0，结果 `total: 185`。它是按“PCB_”关键词匹配的前 50 条结果（并非全量列出 185 个名称）。返回示例：`EPCB_AutoRoutingCornerStyle`（自动布线拐角风格）、`EPCB_LayerId`（图层 ID）、`EPCB_PrimitivePadShapeType`（焊盘外形种类）、`IPCB_BBox`（包围盒）、`IPCB_DfmCheckOptions`（DFM 检查入参）。
+
+## 结论
+
+CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统库和 Xvfb。`--help`、`open --headless true` 与 `doc api` 查询成功。主要限制是无 D-Bus 系统总线，`doctor` 虽返回成功但桥接未连接；未进行真实工程操作。每次无桌面运行可用 `xvfb-run -a`，并将客户端目录加入 `PATH`。
+
+## CLI闭环验证
+
+本次继续验证使用已解压客户端 `/workspace/work/eda/client/lceda-pro/lceda-pro`（JLCEDA Pro 4.1.126.e878aa07）。全程 CLI 调用需通过 Xvfb；`dbus-run-session` 可用，不需要安装 `dbus-x11`。`scripts/start-session.sh` 用 `xvfb-run -a dbus-run-session` 启动 `open --headless true`，并保持包装进程存活。该脚本启动后，独立 CLI 命令曾真实返回 session `875cd3af-d86f-43fd-b7f6-87673ae87df4`（origin=cli、alive、headless=true），`doctor` 返回 `connected:true`、bridgeVersion `4.1.126.e878aa07`、`versionMatch:true`；`mode query` 为 `HALF_OFFLINE`。
+
+后续尝试调用该 session 时返回 `SESSION_NOT_FOUND`，说明该后台会话没有跨越当前命令执行环境持续存活，尽管此前 `session list`/`doctor` 已短暂确认连接。因无法获得可持续可调用的会话，本次没有实际创建或保存工程；`/workspace/work/eda/samples` 中没有生成 `.eprj3` 工程，`/workspace/work/eda/out` 没有 Gerber。`scripts/make-sample.js` 记录了工程创建调用探针，但当前运行方式下 invoke 未能执行。
+
+本地 `doc api` 查询确认存在 `PCB_Drc`，其 `checkDetailed(options?)` 返回 DRC 明细；`PCB_PrimitivePolyline.create(net, layer, polygon, lineWidth?, primitiveLock?)`、`PCB_PrimitiveVia.create(net, x, y, holeDiameter, diameter, ...)` 可查到签名。`DMT_Project.createProject` 文档说明创建工程不会初始化任何文档，需显式创建 schematic/pcb/board；DMT_SourcePcb/Board 方法虽存在但被标记 alpha，help 不提供签名。板框、文字及 Source wait 栅栏的完整调用未能在本次执行环境中验证，因此没有声称完成 DRC 或导出。
+
+复现脚本：`scripts/start-session.sh`、`scripts/make-sample.js`。Xvfb 期间客户端有 GPU 初始化错误日志，但启动时 session list 和 doctor 均成功；独立 invoke 失败码为 `SESSION_NOT_FOUND`。下一步需让 Xvfb/dbus 包装进程在同一持久 shell/service 中常驻，再运行 invoke；确认 session 稳定后再补建板、Source 等待、DRC 和 Gerber 导出。
+
+### 第二次尝试
+
+按评审要求新增 `scripts/with-session.sh`，在一个 `xvfb-run -a dbus-run-session` 前台进程内启动 headless 客户端、轮询 session、执行传入 JS 并在退出时关闭会话。该封装当前仍未完成闭环：第一次实际运行发现会话 `f73f70e2-cb9b-4f80-832c-1f64f990017a`，但 invoke 返回 `CONNECTION_CLOSED`；原因是首版封装的每个 CLI 命令各自启动了 Xvfb/D-Bus。改为单一外层环境后，第二次输出会话 `a56446f6-4979-420d-bc8e-af431a14a512` 并关闭成功，但没有出现 `STEP=` 或 invoke 结果，因此不能认定工程脚本已运行。
+
+本轮真实文档查询确认 `DMT_Project.createProject` 参数及“不初始化任何文档”的说明；`DMT_Board.createBoard()` 无参可自动创建关联原理图/PCB，`PCB_PrimitivePolyline.create(net, layer, polygon, lineWidth?, primitiveLock?)` 可用于走线，`PCB_Drc` 提供 `checkDetailed`。尝试通过 `scripts/second-attempt.js` 在会话中建工程并创建板，但没有得到该 JS 的执行结果，因此未确认工程/PCB创建，更没有板框、两条不同网络走线（0.08mm/0.2mm）、过孔、丝印、Source/持久化屏障、保存或 DRC JSON。Gerber 导出也未实际执行；`/workspace/work/eda/out` 和工程输出均未被本轮验证。无真实产物结果可报告，后续需先修正单进程包装的参数传递/执行流程，再继续设计步骤。
+
+### 第三次尝试
+
+修复 `scripts/with-session.sh`：删除 `bash -s -- "$@"` 后、循环前的 `shift`，否则首个脚本路径被移除。用 `scripts/probe.js` 实测包装器现会打印 `STEP=scripts/probe.js`，invoke 返回 `{"ok":true,"value":{"version":"4.1.126"}}`；JS 校验版本为非空字符串。开始查询时误用 `sys_Environment` 作为文档类型，CLI 返回 `DOC_QUERY_FAILED` 并提示 `SYS_Environment`；改查正确类型后确认 `getEditorCurrentVersion()` 确实存在。另以 `scripts/roots.js` 读取到允许工程目录为 `/home/sandbox/LCEDA-Pro/projects` 和 `/home/sandbox/LCEDA-Pro/example-projects`。
+
+工程创建探针 `scripts/create-project.js` 使用已查到的 `DMT_Project.createProject` 签名创建 `DFM-Agent-Third-Attempt`，但整体 invoke 在 120 秒后返回 `REQUEST_TIMEOUT`（`executionState: UNKNOWN_OR_STILL_RUNNING`，结果被丢弃）。随后 `scripts/check-project.js` 回读工程列表，未找到该名称。因此工程创建没有得到成功确认，后续建板、板框、两条不同网络走线（0.08mm/0.2mm）、过孔、丝印、保存、`PCB_Drc.checkDetailed` JSON 与 Gerber 导出均未执行，也没有声称产生这些结果。
+
+本次只读 API 调用和包装器参数传递验证成功。目标 `/workspace/work/eda/out` 不属于上述允许工程根目录；依照 CLI 技能“Write only inside the allowed project roots”的要求，没有向该目录导出。当前未确认任何工程或 Gerber 产物；未执行 git commit。
