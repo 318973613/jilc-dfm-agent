@@ -1,5 +1,5 @@
 import pytest
-from dfm_agent.rules.engine import check
+from dfm_agent.rules.engine import _grid_cell_size, check
 from tests.fixtures.boards import width_board, ring_board, clearance_board
 from dfm_agent.models import Board, Track
 
@@ -32,3 +32,24 @@ def test_track_beyond_outline_is_labeled_outside_board():
     violations = check(board)['violations']
     assert violations[0]['rule_id'] == 'outside_board'
     assert violations[0]['measured_mm'] < 0
+
+
+def test_spatial_grid_cell_size_ignores_angle_threshold():
+    rules = {
+        "clearance": {"kind": "clearance", "threshold_mm": 0.127},
+        "acute_angle": {"kind": "acute_angle", "threshold_mm": 90},
+    }
+    board = Board(tracks=[Track(.2, 1, "A", [(0, 0), (1, 0)])])
+    assert _grid_cell_size(rules, board.tracks) == pytest.approx(.5)
+
+
+def test_clearance_candidate_survives_grid_boundary_expansion():
+    # The traces sit on opposite sides of a spatial-grid boundary while their
+    # copper gap is below the rule limit.
+    board = Board(tracks=[
+        Track(.2, 1, "A", [(0, 1.05), (1, 1.05)]),
+        Track(.2, 1, "B", [(0, 1.35), (1, 1.35)]),
+    ])
+    violations = [v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]
+    assert len(violations) == 1
+    assert violations[0]["measured_mm"] == pytest.approx(.1)

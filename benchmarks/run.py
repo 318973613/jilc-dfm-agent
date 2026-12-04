@@ -12,7 +12,9 @@ from time import perf_counter
 from dfm_agent.rules.engine import check
 from dfm_agent.fix.planner import plan
 from dfm_agent.fix.apply import apply_plan, board_connectivity
-from benchmarks.mutate import AUTO_RULES, EXAMPLE_ROOT, EXAMPLES, RULES, load_examples, mutate, synthetic_board
+from benchmarks.mutate import (AUTO_RULES, EXAMPLE_ROOT, EXAMPLES, RULES,
+                               dense_synthetic_board, load_examples, mutate,
+                               synthetic_board)
 
 
 def key(v):
@@ -121,6 +123,10 @@ def run(root=EXAMPLE_ROOT, seed=20261204, n=3, repeats=5, sizes=(2000, 10000)):
         print(f'synthetic {size}: measuring...', flush=True)
         report, timing = timed_check(synthetic_board(size), repeats)
         results['synthetic'][str(size)] = dict(timing=timing, violations=len(report['violations']))
+        print(f'dense synthetic {size}: measuring...', flush=True)
+        report, timing = timed_check(dense_synthetic_board(size), repeats)
+        results.setdefault('synthetic_dense', {})[str(size)] = dict(
+            timing=timing, violations=len(report['violations']))
     if hashes != code_hashes():
         raise RuntimeError('benchmark source changed during measurement; rerun on stable code')
     return results
@@ -148,11 +154,15 @@ def markdown(data):
         lines.append(f"| {rule} | {m['tp']} | {m['fp']} | {m['fn']} | {m['tn']} | {pct(m['precision'])} | {pct(m['recall'])} | {pct(m['f1'])} | {rate} |")
     lines += ['', '修复率分母为全部已注入的可自动修复缺陷（含未检出或被拒绝项）；分子要求规划器动作经 apply_plan 安全闸门应用、目标告警消失、连通关系不变，且全板没有新增或恶化告警。仅将注入对象的规划动作送入闸门。原板其他告警仍可能存在，因此此率不是全板零告警率。', '',
               '## 性能', '', '| 板 | 检查中位数（秒） | 次数 |', '|---|---:|---:|']
-    for name, item in [*data['boards'].items(), *[(f'合成 {n} 条走线', b) for n, b in data['synthetic'].items()]]:
+    performance_items = [*data['boards'].items()]
+    performance_items.extend((f'稀疏合成 {n} 条走线', b) for n, b in data['synthetic'].items())
+    performance_items.extend((f'密集合成 {n} 条走线', b)
+                             for n, b in data.get('synthetic_dense', {}).items())
+    for name, item in performance_items:
         timing = item['timing']
         lines.append(f"| {name} | {timing['median_seconds']:.6f} | {timing['repeats']} |")
-    lines += ['', '计时使用 perf_counter，预热一次后多次取中位数，仅计完整 check；不含解析、变异及修复。合成板为每线异网、1.2mm直线、100mm间距，无焊盘/过孔/铺铜的稀疏模型。',
-              '性能观察：当前引擎网格 cell 取所有规则 threshold_mm 的最大值，其中急角规则数值为 90（角度），也参与了空间网格计算。为避免 2000/10000 条走线在宽泛网格内形成巨量候选对，合成数据用 100mm 间距；这些数值主要反映稀疏板检查成本，不能外推至常规密集布线。本任务未修改规则引擎。',
+    lines += ['', '计时使用 perf_counter，预热一次后多次取中位数，仅计完整 check；不含解析、变异及修复。稀疏合成板为每线异网、1.2mm直线、100mm间距；密集合成板为 0.2mm 宽平行走线，横纵方向铜间距均为 0.2mm。两者都没有焊盘/过孔/铺铜，密集板只测空间索引及检查成本，不代表复杂板的完整性能。',
+              '网格尺寸只依据距离阈值计算，角度规则不参与；线段包围盒按铜宽和距离范围扩张，避免临近走线跨网格边界时漏掉候选。密集数据可以观察这一网格在 2000/10000 条走线、0.2mm 铜间距下的实测时间；实际运行仍受几何分布和硬件影响。',
               f"运行环境：`{data['environment']['platform']}`，Python `{data['environment']['python'].split()[0]}`。性能取决于硬件及负载。", '',
               '修复逐板明细（通过数/全部可修复注入数）：', '',
               '| 板 | 线宽 | 过孔焊环 | 插件孔焊环 | 闸门动作状态计数 |',
@@ -174,6 +184,29 @@ def markdown(data):
         lines.append('本次标注范围内未观察到漏检或误报；这不证明真实工程上无漏检/误报。')
     for name, b in data['boards'].items():
         lines.append(f"- {name}：标注范围外 {len(b['out_of_scope_violations'])} 条告警，未做人工真伪鉴定。")
+    fpc = data['boards'].get('fpc-reinforcement')
+    if fpc:
+        warnings = fpc['out_of_scope_violations']
+        pth_targets = {v['object'] for v in fpc['labels'] if v['rule_id'] == 'min_pth_annular_ring'}
+        width_tracks = [int(v['object'].split(':')[1]) for v in fpc['labels']
+                        if v['rule_id'] == 'min_track_width']
+        base_track_count = min(width_tracks) if width_tracks else 0
+        involved_pads, involved_tracks = set(), set()
+        for v in warnings:
+            for part in v['object'].split('/'):
+                if part.startswith('pad:'):
+                    involved_pads.add(part)
+                elif part.startswith('track:'):
+                    involved_tracks.add(int(part.split(':')[1]))
+        if (warnings and all(v['rule_id'] == 'pad_track_clearance' for v in warnings) and
+                all(any(v['object'].startswith(f'{pad}/') for pad in pth_targets) for v in warnings) and
+                all(i < base_track_count for i in involved_tracks)):
+            negative = sum(v['measured_mm'] < 0 for v in warnings)
+            positive = sum(0 <= v['measured_mm'] < v['threshold_mm'] for v in warnings)
+            pad_ids = sorted(int(p.split(':')[1]) for p in involved_pads)
+            track_ids = sorted(involved_tracks)
+            lines += ['', '范围外告警抽样定性：', '',
+                      f"本次 FPC 的 {len(warnings)} 条范围外告警全部是 `pad_track_clearance`，涉及注入的多层插件孔 pad:{min(pad_ids)}–{max(pad_ids)} 与原板 track:{min(track_ids)}–{max(track_ids)}。按焊盘形状和线段投影的检查近似，{negative} 条测得负间距（铜形状相交），另 {positive} 条为正间距但低于 0.127 mm 阈值。该 FPC 基底的注入器选择了走线较少的层 2，而这些既有走线在层 1；插件孔跨层，所以注入位置仍与它们发生间距交互。这些告警由新增 PTH 测例引起，不代表对原板告警的完整人工审定。", '']
     lines += ['', '## 复现与局限', '',
               '在仓库根目录执行：', '', '```sh', f"python -m benchmarks.run --seed {data['seed']} --n {data['n_per_class_per_board']} --repeats {next(iter(data['boards'].values()))['timing']['repeats']}", 'python -m pytest -q', '```', '',
               '可用 `--examples-root` 指定官方示例目录，`--output` 和 `--doc` 改变输出路径。缺失示例时命令报错，不伪造数据；相应 pytest 测试跳过。种子和输入相同时几何与标签一致，计时不保证一致。输入 SHA256 及规则/修复代码 SHA256 见 JSON。',

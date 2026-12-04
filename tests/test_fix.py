@@ -44,6 +44,17 @@ def test_pth_ring_proposes_pad_resize_when_clearance_gate_passes():
     assert not check(fixed)["violations"]
 
 
+def test_pth_ring_same_net_track_does_not_block_resize():
+    b = Board(pads=[Pad("GND", 12, (0, 0), "ROUND", .7, .7, .6)],
+              tracks=[Track(.2, 1, "GND", [(-1, 0), (1, 0)])])
+    action = plan(b)["actions"][0]
+    assert action["action"] == "increase_pad_size"
+    fixed, result = apply_plan(b, {"actions": [action]})
+    assert result["actions"][0]["status"] == "applied"
+    assert fixed.pads[0].net == "GND"
+    assert not [v for v in check(fixed)["violations"] if v["rule_id"] == "min_pth_annular_ring"]
+
+
 def test_pth_ring_nearby_copper_fails_gate_and_keeps_manual_suggestion():
     b = Board(pads=[Pad("PTH", 1, (0, 0), "RECT", .9, .9, .5)],
               tracks=[Track(.2, 1, "OTHER", [(.8, -1), (.8, 1)])])

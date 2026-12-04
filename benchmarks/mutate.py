@@ -184,5 +184,23 @@ def synthetic_board(count):
                                  (0, pitch*side+4), (0, 0)]])
 
 
+def dense_synthetic_board(count, clearance_gap=0.2):
+    """Parallel short tracks with a fixed copper gap and no other objects.
+
+    Each 0.2 mm-wide trace is 0.2 mm from its neighbours, both along and
+    between rows. This exercises the broad-phase grid at routing-like density
+    without making a quadratic all-pairs fixture.
+    """
+    side = math.ceil(math.sqrt(count))
+    width = 0.2
+    pitch_x = 1.2 + width + clearance_gap
+    pitch_y = width + clearance_gap
+    return Board(tracks=[Track(width, 1, f'N{i}', [(2+pitch_x*(i % side), 2+pitch_y*(i // side)),
+                                                    (3.2+pitch_x*(i % side), 2+pitch_y*(i // side))])
+                         for i in range(count)],
+                 board_outline=[[(0, 0), (pitch_x*side+4, 0), (pitch_x*side+4, pitch_y*side+4),
+                                 (0, pitch_y*side+4), (0, 0)]])
+
+
 def load_examples(root=EXAMPLE_ROOT):
     return {name: parse(Path(root)/filename) for name, filename in EXAMPLES.items()}

@@ -85,6 +85,38 @@ def _same_net(a,b):
     return bool(a) and a==b
 
 
+# The rule file historically stores every limit in ``threshold_mm``, including
+# the acute-angle heuristic whose value is degrees.  Keep the spatial index
+# tied to limits that are actually expressed as a distance.  Unknown rules
+# continue to default to millimetres for backwards compatibility; a rule can
+# explicitly set ``unit``/``threshold_unit`` when it uses another unit.
+_NON_DISTANCE_UNITS = {"deg", "degree", "degrees", "angle", "rad", "radian", "radians", "°"}
+
+
+def _is_distance_rule(rule):
+    kind = str(rule.get("kind", "")).lower()
+    unit = str(rule.get("unit", rule.get("threshold_unit", "mm"))).lower()
+    return kind not in {"acute_angle", "angle"} and unit not in _NON_DISTANCE_UNITS
+
+
+def _grid_cell_size(rules, tracks=()):
+    """Return a bounded spatial-index cell size in millimetres.
+
+    The grid is used for track proximity and connectivity.  A distance limit
+    plus the largest track width gives enough room for the object envelopes;
+    the angle heuristic is deliberately excluded because its numeric value is
+    measured in degrees, not millimetres.
+    """
+    distance_limit = _grid_distance_limit(rules)
+    max_width = max((float(t.width or 0.0) for t in tracks), default=0.0)
+    return max(0.5, distance_limit + max_width)
+
+
+def _grid_distance_limit(rules):
+    return max((float(r.get("threshold_mm", 0.0)) for r in rules.values()
+                if _is_distance_rule(r)), default=0.0)
+
+
 def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"):
     if profile is not None:
         if profile not in ("2layer", "4layer", "6layer"):
@@ -117,8 +149,13 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             item={"rule_id":rule["id"],"severity":rule["severity"],"object":obj,"measured_mm":round(measured,6),"threshold_mm":rule["threshold_mm"],"location":location,"source":rule["source_url"]}
             if approximation: item["approximation"]=approximation
             violations.append(item)
-    # Uniform grid limits pairwise geometry work to nearby objects.
-    cell=max(.5,max((r["threshold_mm"] for r in rules.values()),default=.5)+.5)
+    # Uniform grid limits pairwise geometry work to nearby objects.  Do not let
+    # the acute-angle value (90 degrees) determine a millimetre cell size.
+    # Expand indexed envelopes by the distance limit so objects straddling a
+    # cell boundary are still considered; the cell itself also reflects the
+    # largest track width.
+    grid_margin = _grid_distance_limit(rules)
+    cell = _grid_cell_size(rules, board.tracks)
     def cells(box):
         x0,y0,x1,y1=box
         for x in range(math.floor(x0/cell),math.floor(x1/cell)+1):
@@ -129,7 +166,10 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
     for i,t in enumerate(board.tracks):
         segs=list(zip(t.points,t.points[1:])); tracks.append(segs)
         if len(t.points)>=2 and t.width:
-            box=(min(p[0] for p in t.points)-t.width/2,min(p[1] for p in t.points)-t.width/2,max(p[0] for p in t.points)+t.width/2,max(p[1] for p in t.points)+t.width/2)
+            box=(min(p[0] for p in t.points)-t.width/2-grid_margin,
+                 min(p[1] for p in t.points)-t.width/2-grid_margin,
+                 max(p[0] for p in t.points)+t.width/2+grid_margin,
+                 max(p[1] for p in t.points)+t.width/2+grid_margin)
             for c in cells(box): grid[c].append(i)
         if "track_width" in rules: add(rules["track_width"],f"track:{i}",t.width,t.points[0] if t.points else None)
         if "edge_clearance" in rules and t.layer in (1,2,*range(15,47)):
