@@ -24,7 +24,15 @@ def main():
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz")
+    p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
     args = parser.parse_args()
+    if args.command == "agent":
+        from dfm_agent.agent.runner import run
+        board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
+        from dfm_agent.agent.client import OpenAIClient
+        path, _ = run(board,args.request,args.project,OpenAIClient(api=args.api))
+        print(f"报告已写入 {path}")
+        return
     board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
     if args.command == "stats": result = stats(board)
     elif args.command == "check": result = check(board,args.rules,args.layers,args.copper)

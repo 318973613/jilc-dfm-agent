@@ -25,3 +25,10 @@ def test_shared_endpoint_with_unknown_net_is_not_reported():
         Track(.2, 2, "N1", [(1, 0), (1, 1)]),
     ])
     assert not [v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]
+
+
+def test_track_beyond_outline_is_labeled_outside_board():
+    board = Board(tracks=[Track(.2, 1, 'N', [(0, 0), (1, 0)])], board_outline=[[(0, .05), (1, .05), (1, 1), (0, 1), (0, .05)]])
+    violations = check(board)['violations']
+    assert violations[0]['rule_id'] == 'outside_board'
+    assert violations[0]['measured_mm'] < 0

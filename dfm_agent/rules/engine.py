@@ -36,7 +36,9 @@ def check(board, rules_path=None, layers=2, copper="1oz"):
         for poly in board.board_outline:
             for p,q in zip(poly,poly[1:]):
                 dist=min((_segment_distance(a,b,p,q) for a,b in zip(t.points,t.points[1:])),default=float("inf"))-t.width/2
-                if "edge_clearance" in rules: add(rules["edge_clearance"],f"track:{i}",dist,t.points[0] if t.points else None)
+                if "edge_clearance" in rules and dist < 0:
+                    violations.append({"rule_id":"outside_board","severity":"error","object":f"track:{i}","measured_mm":round(dist,6),"threshold_mm":0,"location":t.points[0] if t.points else None,"source":"board_outline"})
+                elif "edge_clearance" in rules: add(rules["edge_clearance"],f"track:{i}",dist,t.points[0] if t.points else None)
     if "clearance" in rules:
         for i,a in enumerate(board.tracks):
             for j,b in enumerate(board.tracks[i+1:],i+1):
