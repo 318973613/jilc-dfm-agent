@@ -2,15 +2,14 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import sysconfig
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = ROOT / "tests/fixtures/bad_board.json"
@@ -46,8 +45,13 @@ def cli(request, tmp_path):
 
     def invoke(*args):
         result = subprocess.run(
-            [*prefix, *map(str, args)], cwd=tmp_path, env=env,
-            capture_output=True, text=True, encoding="utf-8", timeout=30,
+            [*prefix, *map(str, args)],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
         )
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout
@@ -59,7 +63,11 @@ def test_cli_stats(cli):
     result = json.loads(cli("stats", BOARD))
     assert result["units"] == "mm"
     assert result["counts"] == {
-        "tracks": 3, "vias": 1, "pads": 0, "texts": 1, "board_outline": 1,
+        "tracks": 3,
+        "vias": 1,
+        "pads": 0,
+        "texts": 1,
+        "board_outline": 1,
     }
     assert result["min_track_width_mm"] == pytest.approx(0.08)
     assert result["min_via_hole_mm"] == pytest.approx(0.3)
@@ -104,19 +112,27 @@ def test_cli_chinese_summaries(cli):
 @pytest.mark.parametrize("command", ["stats", "check", "fix"])
 def test_cli_rounds_output_only(monkeypatch, capsys, command):
     from copy import deepcopy
+
     from dfm_agent import cli as module
 
     precise = 1.0998199999999998
     action = {"target": "pad:0", "before": (precise, 0.123456), "after": None}
     plan = {"actions": [action]}
-    report = {"measured_mm": precise, "threshold_mm": 0.123456,
-              "location": [precise, -0.00000001], "count": 2, "ok": True}
+    report = {
+        "measured_mm": precise,
+        "threshold_mm": 0.123456,
+        "location": [precise, -0.00000001],
+        "count": 2,
+        "ok": True,
+    }
     snapshot = deepcopy((plan, report))
     monkeypatch.setattr(module, "plan", lambda *a, **k: plan)
+
     def apply(board, received, *args, **kwargs):
         assert received is plan
         assert received["actions"][0]["before"][0] == precise
         return board, report
+
     monkeypatch.setattr(module, "apply_plan", apply)
     monkeypatch.setattr(module, "check", lambda *a, **k: report)
     monkeypatch.setattr(module, "stats", lambda *a: report)
@@ -125,8 +141,13 @@ def test_cli_rounds_output_only(monkeypatch, capsys, command):
     stdout = capsys.readouterr().out
     result = json.loads(stdout)
     displayed = result["verification"] if command == "fix" else result
-    assert displayed == {"measured_mm": 1.0998, "threshold_mm": 0.1235,
-                         "location": [1.0998, 0.0], "count": 2, "ok": True}
+    assert displayed == {
+        "measured_mm": 1.0998,
+        "threshold_mm": 0.1235,
+        "location": [1.0998, 0.0],
+        "count": 2,
+        "ok": True,
+    }
     assert "1.0998199999999998" not in stdout and "-0.0" not in stdout
     if command == "fix":
         assert result["plan"]["actions"][0]["before"] == [1.0998, 0.1235]
@@ -140,7 +161,8 @@ def test_cli_bom(cli, tmp_path):
     assert result["units"] == "件"
     assert result["snapshot"] == str(SNAPSHOT)
     assert {(v["rule_id"], v["object"]) for v in result["violations"]} >= {
-        ("bom_missing_part_number", "R1"), ("bom_zero_stock", "C1"),
+        ("bom_missing_part_number", "R1"),
+        ("bom_zero_stock", "C1"),
         ("bom_package_mismatch", "U1"),
     }
     assert json.loads(extracted.read_text(encoding="utf-8")) == json.loads(BOM.read_text(encoding="utf-8"))
@@ -159,16 +181,16 @@ def test_cli_agent_offline(cli, tmp_path):
     assert "模型调用失败" not in text
 
 
-@pytest.mark.parametrize('vendor', ['openai', 'deepseek', 'dashscope', 'glm', 'kimi'])
+@pytest.mark.parametrize("vendor", ["openai", "deepseek", "dashscope", "glm", "kimi"])
 def test_cli_vendor_offline(cli, tmp_path, vendor):
-    stdout = cli('agent', BOARD, '检查', '--vendor', vendor)
-    assert '报告已写入' in stdout
-    text = (tmp_path / 'reports/bad_board_agent_report.md').read_text(encoding='utf-8')
-    assert '离线模板' in text and 'status=offline' in text and 'HTTP 请求=0' in text
-    output = tmp_path / 'report.html'
-    stdout = cli('report', BOARD, '--agent', '--vendor', vendor, '-o', output)
-    assert 'HTML 报告已写入' in stdout
-    assert '未调用模型；当前未配置 API 密钥' in output.read_text(encoding='utf-8')
+    stdout = cli("agent", BOARD, "检查", "--vendor", vendor)
+    assert "报告已写入" in stdout
+    text = (tmp_path / "reports/bad_board_agent_report.md").read_text(encoding="utf-8")
+    assert "离线模板" in text and "status=offline" in text and "HTTP 请求=0" in text
+    output = tmp_path / "report.html"
+    stdout = cli("report", BOARD, "--agent", "--vendor", vendor, "-o", output)
+    assert "HTML 报告已写入" in stdout
+    assert "未调用模型；当前未配置 API 密钥" in output.read_text(encoding="utf-8")
 
 
 def test_cli_render(cli, tmp_path):
@@ -202,11 +224,15 @@ def test_console_fixture_falls_back_to_scripts(monkeypatch, tmp_path):
     executable.chmod(0o755)
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.setattr(sysconfig, "get_preferred_scheme", lambda _: "test_user")
-    monkeypatch.setattr(sysconfig, "get_path", lambda name, scheme=None: str(user_scripts if scheme else default_scripts))
+    monkeypatch.setattr(
+        sysconfig, "get_path", lambda name, scheme=None: str(user_scripts if scheme else default_scripts)
+    )
     calls = []
+
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
     monkeypatch.setattr(subprocess, "run", run)
     invoke = cli.__wrapped__(SimpleNamespace(param="console"), tmp_path)
     assert invoke("--help") == "ok"

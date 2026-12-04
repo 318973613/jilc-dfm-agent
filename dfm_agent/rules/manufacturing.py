@@ -1,34 +1,45 @@
 """Mask bridge and estimated text envelope screening (all dimensions in mm)."""
-from .engine import (_box_distance, _inside, _outline_rings,
-                     _ring_segments, _segment_distance)
+
+from .engine import _box_distance, _inside, _outline_rings, _ring_segments, _segment_distance
 
 
 def _pad_core(pad):
     """Represent axis-aligned rectangles/capsules as a core plus radius."""
     x, y = pad.xy
     w, h = pad.width, pad.height
-    shape = (pad.shape or '').upper()
-    if shape in ('RECT', 'RECTANGLE'):
-        return [(x-w/2, y-h/2), (x+w/2, y-h/2),
-                (x+w/2, y+h/2), (x-w/2, y+h/2), (x-w/2, y-h/2)], 0
-    if shape in ('OVAL', 'OBLONG', 'ROUND', 'ELLIPSE', 'CIRCLE') or not shape:
-        if abs(w-h) < 1e-9:
-            return [(x, y), (x, y)], w/2
-        if shape in ('OVAL', 'OBLONG', 'ROUND'):
-            dx, dy = max(0, (w-h)/2), max(0, (h-w)/2)
-            return [(x-dx, y-dy), (x+dx, y+dy)], min(w, h)/2
+    shape = (pad.shape or "").upper()
+    if shape in ("RECT", "RECTANGLE"):
+        return [
+            (x - w / 2, y - h / 2),
+            (x + w / 2, y - h / 2),
+            (x + w / 2, y + h / 2),
+            (x - w / 2, y + h / 2),
+            (x - w / 2, y - h / 2),
+        ], 0
+    if shape in ("OVAL", "OBLONG", "ROUND", "ELLIPSE", "CIRCLE") or not shape:
+        if abs(w - h) < 1e-9:
+            return [(x, y), (x, y)], w / 2
+        if shape in ("OVAL", "OBLONG", "ROUND"):
+            dx, dy = max(0, (w - h) / 2), max(0, (h - w) / 2)
+            return [(x - dx, y - dy), (x + dx, y + dy)], min(w, h) / 2
     return None  # Do not invent copper geometry for custom pads/ellipses.
 
 
 def _pad_gap(a, b):
     ac, ar = _pad_core(a)
     bc, br = _pad_core(b)
-    if (len(ac) > 2 and _inside(bc[0], [ac]) or
-            len(bc) > 2 and _inside(ac[0], [bc])):
+    if len(ac) > 2 and _inside(bc[0], [ac]) or len(bc) > 2 and _inside(ac[0], [bc]):
         return 0.0
-    return max(0.0, min(_segment_distance(p, q, r, s)
-                       for p, q in zip(ac, ac[1:])
-                       for r, s in zip(bc, bc[1:])) - ar - br)
+    return max(
+        0.0,
+        min(
+            _segment_distance(p, q, r, s)
+            for p, q in zip(ac, ac[1:], strict=False)
+            for r, s in zip(bc, bc[1:], strict=False)
+        )
+        - ar
+        - br,
+    )
 
 
 def text_box(text):
@@ -36,11 +47,10 @@ def text_box(text):
     if not text.text.strip() or not text.height or text.height <= 0:
         return None
     lines = text.text.splitlines()
-    advance = max(sum(1.0 if ord(c) > 127 else .6 for c in line) for line in lines)
+    advance = max(sum(1.0 if ord(c) > 127 else 0.6 for c in line) for line in lines)
     x, y = text.xy
-    stroke = max(0, text.width or 0)/2
-    return (x-stroke, y-stroke, x+advance*text.height+stroke,
-            y+len(lines)*text.height+stroke)
+    stroke = max(0, text.width or 0) / 2
+    return (x - stroke, y - stroke, x + advance * text.height + stroke, y + len(lines) * text.height + stroke)
 
 
 def _rectangle(box):
@@ -53,58 +63,83 @@ def _box_outside(rect, rings):
     # interval midpoints too: corners alone miss concavities and narrow slots.
     if any(not _inside(p, rings) for p in rect[:-1]):
         return True
-    for a, b in zip(rect, rect[1:]):
-        dx, dy = b[0]-a[0], b[1]-a[1]
-        length2 = dx*dx+dy*dy
+    for a, b in zip(rect, rect[1:], strict=False):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length2 = dx * dx + dy * dy
         cuts = [0.0, 1.0]
         for c, d in _ring_segments(rings):
-            ex, ey = d[0]-c[0], d[1]-c[1]
-            det = dx*ey-dy*ex
+            ex, ey = d[0] - c[0], d[1] - c[1]
+            det = dx * ey - dy * ex
             if abs(det) > 1e-15:
-                u = ((c[0]-a[0])*ey-(c[1]-a[1])*ex)/det
-                v = ((c[0]-a[0])*dy-(c[1]-a[1])*dx)/det
+                u = ((c[0] - a[0]) * ey - (c[1] - a[1]) * ex) / det
+                v = ((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / det
                 if 0 <= u <= 1 and 0 <= v <= 1:
                     cuts.append(u)
             elif length2:
-                cuts.extend(max(0., min(1., ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/length2)) for p in (c, d))
+                cuts.extend(max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2)) for p in (c, d))
         cuts.sort()
-        if any(not _inside((a[0]+(u+v)/2*dx, a[1]+(u+v)/2*dy), rings)
-               for u, v in zip(cuts, cuts[1:])):
+        if any(
+            not _inside((a[0] + (u + v) / 2 * dx, a[1] + (u + v) / 2 * dy), rings)
+            for u, v in zip(cuts, cuts[1:], strict=False)
+        ):
             return True
     # A hole entirely enclosed by the text box has no edge crossings.
     x0, y0 = rect[0]
     x1, y1 = rect[2]
-    return any(x0 < p[0] < x1 and y0 < p[1] < y1
-               for ring in rings for p in ring)
+    return any(x0 < p[0] < x1 and y0 < p[1] < y1 for ring in rings for p in ring)
 
 
 def violations(board, rules):
     result = []
 
     def emit(rule, obj, distance, location, approximation, **extra):
-        result.append(dict(rule_id=rule['id'], severity=rule['severity'], object=obj,
-                           measured_mm=round(distance, 6), threshold_mm=rule['threshold_mm'],
-                           location=location, source=rule['source_url'],
-                           approximation=approximation, message=rule['note'], **extra))
+        result.append(
+            dict(
+                rule_id=rule["id"],
+                severity=rule["severity"],
+                object=obj,
+                measured_mm=round(distance, 6),
+                threshold_mm=rule["threshold_mm"],
+                location=location,
+                source=rule["source_url"],
+                approximation=approximation,
+                message=rule["note"],
+                **extra,
+            )
+        )
 
-    rule = rules.get('solder_mask_bridge')
+    rule = rules.get("solder_mask_bridge")
     if rule:
-        pads = [(i, p) for i, p in enumerate(board.pads)
-                if p.layer in (1, 2) and not (p.hole and p.hole > 0)
-                and p.width and p.height and p.width > 0 and p.height > 0
-                and _pad_core(p) is not None]
-        boxes = {i: (p.xy[0]-p.width/2, p.xy[1]-p.height/2,
-                     p.xy[0]+p.width/2, p.xy[1]+p.height/2) for i, p in pads}
+        pads = [
+            (i, p)
+            for i, p in enumerate(board.pads)
+            if p.layer in (1, 2)
+            and not (p.hole and p.hole > 0)
+            and p.width
+            and p.height
+            and p.width > 0
+            and p.height > 0
+            and _pad_core(p) is not None
+        ]
+        boxes = {
+            i: (p.xy[0] - p.width / 2, p.xy[1] - p.height / 2, p.xy[0] + p.width / 2, p.xy[1] + p.height / 2)
+            for i, p in pads
+        }
         for pos, (i, a) in enumerate(pads):
             for j, b in pads[:pos]:
                 if a.layer != b.layer or not a.net or not b.net or a.net == b.net:
                     continue
-                if _box_distance(boxes[i], boxes[j]) >= rule['threshold_mm']:
+                if _box_distance(boxes[i], boxes[j]) >= rule["threshold_mm"]:
                     continue
                 gap = _pad_gap(a, b)
-                if gap < rule['threshold_mm'] - 1e-6:
-                    emit(rule, f'pad:{j}/pad:{i}', gap, a.xy,
-                         'axis-aligned pad copper gap; rotation/custom shapes and actual mask openings unavailable')
+                if gap < rule["threshold_mm"] - 1e-6:
+                    emit(
+                        rule,
+                        f"pad:{j}/pad:{i}",
+                        gap,
+                        a.xy,
+                        "axis-aligned pad copper gap; rotation/custom shapes and actual mask openings unavailable",
+                    )
 
     rings = _outline_rings(board.board_outline)
     if not rings:
@@ -118,14 +153,21 @@ def violations(board, rules):
             continue
         rect = _rectangle(box)
         outside = _box_outside(rect, rings)
-        key = 'silk_outside_board' if outside else 'silk_on_board_edge'
+        key = "silk_outside_board" if outside else "silk_on_board_edge"
         rule = rules.get(key)
         if not rule:
             continue
-        distance = min(_segment_distance(a, b, c, d)
-                       for a, b in zip(rect, rect[1:]) for c, d in edges)
-        if outside or distance < rule['threshold_mm'] - 1e-6:
-            emit(rule, f'text:{i}', -distance if outside else distance, text.xy,
-                 'estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable',
-                 bbox_mm=list(box))
+        distance = min(_segment_distance(a, b, c, d) for a, b in zip(rect, rect[1:], strict=False) for c, d in edges)
+        if outside or distance < rule["threshold_mm"] - 1e-6:
+            emit(
+                rule,
+                f"text:{i}",
+                -distance if outside else distance,
+                text.xy,
+                (
+                    "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; "
+                    "font/alignment/rotation unavailable"
+                ),
+                bbox_mm=list(box),
+            )
     return result

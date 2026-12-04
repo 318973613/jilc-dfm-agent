@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "ruff==0.17.6"]
 
 [project.scripts]
 dfm-agent = "dfm_agent.cli:main"
@@ -24,3 +24,15 @@ include = ["dfm_agent*"]
 "dfm_agent" = ["data/*.json"]
 "dfm_agent.rules" = ["*.json"]
 "dfm_agent.bom" = ["*.json"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "A"]
+
+[tool.ruff.lint.per-file-ignores]
+# Preserve the exact HTML/CSS template output, including its existing newlines.
+# Python expressions in this file are still formatted to 120 columns.
+"dfm_agent/report_html.py" = ["E501"]

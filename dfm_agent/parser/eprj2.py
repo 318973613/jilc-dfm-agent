@@ -1,30 +1,32 @@
 """Read PCB documents and their local footprint libraries from EPRJ2 SQLite."""
+
 import json
 import math
 import sqlite3
-from contextlib import closing
 from collections import Counter
-from dfm_agent.parser.common import ProjectError, number, legacy_board, select_boards, report_unknown, copper_layer_ids
+from contextlib import closing
 from pathlib import Path
+
 from dfm_agent.models import Board, CopperPolygon, Pad, Text, Track, Via
+from dfm_agent.parser.common import ProjectError, copper_layer_ids, legacy_board, number, report_unknown, select_boards
 
 SCALE_MM = 0.0254
 
 
-def records(data, context='PCB'):
+def records(data, context="PCB"):
     if not isinstance(data, str):
-        raise ProjectError(f'{context} 的记录不是文本；请重新导出 EPRJ2 工程')
+        raise ProjectError(f"{context} 的记录不是文本；请重新导出 EPRJ2 工程")
     for line_number, line in enumerate(data.splitlines(), 1):
         if not line.strip():
             continue
         try:
             r = json.loads(line)
         except (ValueError, TypeError, RecursionError) as exc:
-            raise ProjectError(f'{context} 第 {line_number} 行 JSON 损坏；请在编辑器中修复后重新导出') from exc
+            raise ProjectError(f"{context} 第 {line_number} 行 JSON 损坏；请在编辑器中修复后重新导出") from exc
         if r == []:  # Legacy footprint files contain explicit empty placeholders.
             continue
         if not isinstance(r, list) or not r or not isinstance(r[0], str):
-            raise ProjectError(f'{context} 第 {line_number} 行记录结构错误（应为非空图元数组）；请重新导出 EPRJ2')
+            raise ProjectError(f"{context} 第 {line_number} 行记录结构错误（应为非空图元数组）；请重新导出 EPRJ2")
         yield r
 
 
@@ -33,67 +35,85 @@ def arc_points(start, end, angle):
     theta = math.radians(angle)
     if not 0 < abs(angle) < 360 or math.dist(start, end) < 1e-12:
         return [start, end]
-    dx, dy = end[0]-start[0], end[1]-start[1]
-    cx = (start[0]+end[0])/2 - dy/(2*math.tan(theta/2))
-    cy = (start[1]+end[1])/2 + dx/(2*math.tan(theta/2))
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    cx = (start[0] + end[0]) / 2 - dy / (2 * math.tan(theta / 2))
+    cy = (start[1] + end[1]) / 2 + dx / (2 * math.tan(theta / 2))
     n = max(2, math.ceil(abs(angle)))
-    a = math.atan2(start[1]-cy, start[0]-cx)
+    a = math.atan2(start[1] - cy, start[0] - cx)
     rad = math.dist(start, (cx, cy))
-    return [start] + [(cx+rad*math.cos(a+theta*i/n), cy+rad*math.sin(a+theta*i/n)) for i in range(1,n)] + [end]
+    return (
+        [start]
+        + [(cx + rad * math.cos(a + theta * i / n), cy + rad * math.sin(a + theta * i / n)) for i in range(1, n)]
+        + [end]
+    )
 
 
 def path_points(path):
     """Native mil path: R/CIRCLE or x,y,L,x,y,...,ARC,sweep,x,y."""
     if not isinstance(path, list) or not path:
-        raise ProjectError('路径为空或结构错误；请在编辑器中修复板框/敷铜路径')
+        raise ProjectError("路径为空或结构错误；请在编辑器中修复板框/敷铜路径")
     if isinstance(path[0], list):
         return [ring for p in path for ring in path_points(p)]
-    if path[0] == 'R':
-        x,y,w,h = map(number,path[1:5])
-        angle = math.radians(number(path[5])) if len(path)>5 else 0
+    if path[0] == "R":
+        x, y, w, h = map(number, path[1:5])
+        angle = math.radians(number(path[5])) if len(path) > 5 else 0
         # Rectangle height extends downwards in the native Cartesian canvas.
-        radius = min(abs(w)/2,abs(h)/2,number(path[7])) if len(path)>7 else 0
-        if radius>0 and w>0 and h>0:
-            pts=[]
-            for cx,cy,a in [(w-radius,-radius,90),(w-radius,-h+radius,0),(radius,-h+radius,-90),(radius,-radius,-180)]:
-                pts.extend((cx+radius*math.cos(math.radians(a-i)),cy+radius*math.sin(math.radians(a-i))) for i in range(91))
+        radius = min(abs(w) / 2, abs(h) / 2, number(path[7])) if len(path) > 7 else 0
+        if radius > 0 and w > 0 and h > 0:
+            pts = []
+            for cx, cy, a in [
+                (w - radius, -radius, 90),
+                (w - radius, -h + radius, 0),
+                (radius, -h + radius, -90),
+                (radius, -radius, -180),
+            ]:
+                pts.extend(
+                    (cx + radius * math.cos(math.radians(a - i)), cy + radius * math.sin(math.radians(a - i)))
+                    for i in range(91)
+                )
             pts.append(pts[0])
         else:
-            pts = [(0,0),(w,0),(w,-h),(0,-h),(0,0)]
-        if len(path)>6 and path[6]: pts.reverse()
-        pts = [(x+a*math.cos(angle)-b*math.sin(angle),y+a*math.sin(angle)+b*math.cos(angle)) for a,b in pts]
-    elif path[0] == 'CIRCLE':
-        x,y,r = map(number,path[1:4])
-        pts = [(x+r*math.cos(math.tau*i/360),y+r*math.sin(math.tau*i/360)) for i in range(361)]
+            pts = [(0, 0), (w, 0), (w, -h), (0, -h), (0, 0)]
+        if len(path) > 6 and path[6]:
+            pts.reverse()
+        pts = [
+            (x + a * math.cos(angle) - b * math.sin(angle), y + a * math.sin(angle) + b * math.cos(angle))
+            for a, b in pts
+        ]
+    elif path[0] == "CIRCLE":
+        x, y, r = map(number, path[1:4])
+        pts = [(x + r * math.cos(math.tau * i / 360), y + r * math.sin(math.tau * i / 360)) for i in range(361)]
         pts[-1] = pts[0]
     else:
-        pts = [(number(path[0]),number(path[1]))]
+        pts = [(number(path[0]), number(path[1]))]
         i = 2
         while i < len(path):
             token = path[i]
-            if token == 'L':
+            if token == "L":
                 i += 1
-            elif token in ('ARC','CARC'):
-                end = (number(path[i+2]),number(path[i+3]))
-                pts.extend(arc_points(pts[-1],end,number(path[i+1]))[1:])
+            elif token in ("ARC", "CARC"):
+                end = (number(path[i + 2]), number(path[i + 3]))
+                pts.extend(arc_points(pts[-1], end, number(path[i + 1]))[1:])
                 i += 4
-            elif isinstance(token, (int,float)):
-                pts.append((number(token),number(path[i+1])))
+            elif isinstance(token, (int, float)):
+                pts.append((number(token), number(path[i + 1])))
                 i += 2
             else:
-                raise ProjectError(f'不支持的路径命令 {token}；请将该曲线转换为直线/圆弧后重新导出')
-    return [[(x*SCALE_MM,y*SCALE_MM) for x,y in pts]]
+                raise ProjectError(f"不支持的路径命令 {token}；请将该曲线转换为直线/圆弧后重新导出")
+    return [[(x * SCALE_MM, y * SCALE_MM) for x, y in pts]]
 
 
 def _transform(x, y, component):
     if component is None:
-        return x,y
+        return x, y
     # Bottom-side footprints are mirrored in local Y before rotation.
     if int(component[3]) == 2:
         y = -y
     a = math.radians(number(component[6]))
-    return (number(component[4])+x*math.cos(a)-y*math.sin(a),
-            number(component[5])+x*math.sin(a)+y*math.cos(a))
+    return (
+        number(component[4]) + x * math.cos(a) - y * math.sin(a),
+        number(component[5]) + x * math.sin(a) + y * math.cos(a),
+    )
 
 
 def _transform_geometry(x, y, component):
@@ -103,8 +123,10 @@ def _transform_geometry(x, y, component):
     if int(component[3]) == 2:
         y = -y
     a = math.radians(number(component[6]))
-    return (number(component[4])*SCALE_MM+x*math.cos(a)-y*math.sin(a),
-            number(component[5])*SCALE_MM+x*math.sin(a)+y*math.cos(a))
+    return (
+        number(component[4]) * SCALE_MM + x * math.cos(a) - y * math.sin(a),
+        number(component[5]) * SCALE_MM + x * math.sin(a) + y * math.cos(a),
+    )
 
 
 def _copper_layer(layer):
@@ -114,9 +136,9 @@ def _copper_layer(layer):
 def _component_layer(layer, component):
     if component is not None and int(component[3]) == 2:
         if layer in (1, 2):
-            return 3-layer
+            return 3 - layer
         if layer in (3, 4):
-            return 7-layer
+            return 7 - layer
     return layer
 
 
@@ -129,75 +151,123 @@ def _copper_path(path, component=None):
 
 def _pad(r, component=None, net=None):
     shape, hole = r[10], r[9]
-    x,y = _transform(number(r[6]),number(r[7]),component)
-    if shape[0] == 'POLY':
-        w,h = None,None
-    elif shape[0] == 'NGON':
-        w=h=number(shape[1])*SCALE_MM
+    x, y = _transform(number(r[6]), number(r[7]), component)
+    if shape[0] == "POLY":
+        w, h = None, None
+    elif shape[0] == "NGON":
+        w = h = number(shape[1]) * SCALE_MM
     else:
-        w,h=number(shape[1])*SCALE_MM,number(shape[2])*SCALE_MM
+        w, h = number(shape[1]) * SCALE_MM, number(shape[2]) * SCALE_MM
     # Board's Pad has no angle field: preserve shape dimensions, rotating the
     # axes for quarter turns; arbitrary rotations remain an explicit limitation.
     angle = number(r[8]) + (number(component[6]) if component else 0)
-    if w is not None and abs(angle % 180-90)<1e-6:
-        w,h = h,w
+    if w is not None and abs(angle % 180 - 90) < 1e-6:
+        w, h = h, w
     layer = int(r[4])
-    if component is not None and int(component[3]) == 2 and layer in (1,2):
-        layer = 3-layer
-    pad = Pad(str(r[3] or '') if net is None else net,layer,(x*SCALE_MM,y*SCALE_MM),str(shape[0]),w,h,
-              min(number(hole[1]),number(hole[2]))*SCALE_MM if hole else None,
-              str(component[1]) if component else None)
+    if component is not None and int(component[3]) == 2 and layer in (1, 2):
+        layer = 3 - layer
+    pad = Pad(
+        str(r[3] or "") if net is None else net,
+        layer,
+        (x * SCALE_MM, y * SCALE_MM),
+        str(shape[0]),
+        w,
+        h,
+        min(number(hole[1]), number(hole[2])) * SCALE_MM if hole else None,
+        str(component[1]) if component else None,
+    )
     # V3 PAD objects explicitly carry ``plated``. The private marker is added
     # only by the V3 adapter; older arrays do not encode a reliable value.
-    if len(r) > 11 and isinstance(r[11], dict) and '__v3_plated__' in r[11]:
-        pad.plated = r[11]['__v3_plated__']
+    if len(r) > 11 and isinstance(r[11], dict) and "__v3_plated__" in r[11]:
+        pad.plated = r[11]["__v3_plated__"]
     return pad
 
 
 # Metadata is deliberately separate from unsupported geometry.
-METADATA = set("DOCTYPE HEAD CANVAS LAYER_PHYS ACTIVE_LAYER NET RULE_TEMPLATE RULE RULE_SELECTOR PRIMITIVE SILK_OPTS CONNECT GROUP PREFERENCE PANELIZE PANELIZE_STAMP PANELIZE_SIDE PROP".split())
-MIN_FIELDS = {'LAYER': 4, 'LINE': 10, 'ARC': 11, 'VIA': 9, 'PAD': 11,
-              'STRING': 10, 'ATTR': 11, 'POUR': 9, 'POLY': 7, 'COMPONENT': 7, 'PAD_NET': 4,
-              'FILL': 9, 'TEARDROP': 6, 'IMAGE': 11, 'REGION': 7}
+METADATA = set(
+    (
+        "DOCTYPE HEAD CANVAS LAYER_PHYS ACTIVE_LAYER NET RULE_TEMPLATE RULE RULE_SELECTOR "
+        "PRIMITIVE SILK_OPTS CONNECT GROUP PREFERENCE PANELIZE PANELIZE_STAMP PANELIZE_SIDE "
+        "PROP"
+    ).split()
+)
+MIN_FIELDS = {
+    "LAYER": 4,
+    "LINE": 10,
+    "ARC": 11,
+    "VIA": 9,
+    "PAD": 11,
+    "STRING": 10,
+    "ATTR": 11,
+    "POUR": 9,
+    "POLY": 7,
+    "COMPONENT": 7,
+    "PAD_NET": 4,
+    "FILL": 9,
+    "TEARDROP": 6,
+    "IMAGE": 11,
+    "REGION": 7,
+}
 
 
 def _read_project(path):
     source = Path(path).expanduser().resolve()
     try:
-        with source.open('rb') as stream:
+        with source.open("rb") as stream:
             header = stream.read(16)
-        if header != b'SQLite format 3\x00':
-            raise ProjectError(f'不是 SQLite EPRJ2 工程：{source}；请从嘉立创EDA专业版导出 .eprj2，勿仅修改扩展名')
+        if header != b"SQLite format 3\x00":
+            raise ProjectError(f"不是 SQLite EPRJ2 工程：{source}；请从嘉立创EDA专业版导出 .eprj2，勿仅修改扩展名")
         # immutable avoids SQLite trying to create -shm in read-only directories.
         # Do not use it with a live WAL: uncheckpointed project data must be read.
-        wal = Path(str(source) + '-wal')
+        wal = Path(str(source) + "-wal")
         active_wal = wal.exists() and wal.stat().st_size > 0
         readonly = not (source.parent.stat().st_mode & 0o222) or not (source.stat().st_mode & 0o222)
-        options = '?mode=ro&immutable=1' if readonly and not active_wal else '?mode=ro'
+        options = "?mode=ro&immutable=1" if readonly and not active_wal else "?mode=ro"
         with closing(sqlite3.connect(source.as_uri() + options, uri=True)) as db:
-            db.execute('BEGIN')  # Keep documents and footprint libraries in one snapshot.
-            columns = {r[1] for r in db.execute('PRAGMA table_info(documents)')}
+            db.execute("BEGIN")  # Keep documents and footprint libraries in one snapshot.
+            columns = {r[1] for r in db.execute("PRAGMA table_info(documents)")}
             if not columns:
-                raise ProjectError('工程为空或缺少 documents 表；请从编辑器重新导出完整 EPRJ2 工程（no PCB document）')
-            if not {'docType', 'dataStr'} <= columns:
-                raise ProjectError('documents 表缺少 docType/dataStr；工程版本不受支持，请重新导出 EPRJ2')
-            id_column = 'uuid' if 'uuid' in columns else 'rowid'
-            title = 'display_title' if 'display_title' in columns else "''"
-            fallback = 'title' if 'title' in columns else "''"
-            order = 'sort_ticket, rowid' if 'sort_ticket' in columns else 'rowid'
-            rows = db.execute(f'SELECT {id_column},{title},{fallback},dataStr FROM documents WHERE docType=3 ORDER BY {order}').fetchall()
+                raise ProjectError("工程为空或缺少 documents 表；请从编辑器重新导出完整 EPRJ2 工程（no PCB document）")
+            if not {"docType", "dataStr"} <= columns:
+                raise ProjectError("documents 表缺少 docType/dataStr；工程版本不受支持，请重新导出 EPRJ2")
+            id_column = "uuid" if "uuid" in columns else "rowid"
+            title = "display_title" if "display_title" in columns else "''"
+            fallback = "title" if "title" in columns else "''"
+            order = "sort_ticket, rowid" if "sort_ticket" in columns else "rowid"
+            rows = db.execute(
+                f"SELECT {id_column},{title},{fallback},dataStr FROM documents WHERE docType=3 ORDER BY {order}"
+            ).fetchall()
             if not rows:
-                empty = db.execute('SELECT count(*) FROM documents').fetchone()[0] == 0
-                raise ProjectError(('工程为空，没有 PCB 文档' if empty else '工程没有 PCB 文档') + '（no PCB document, documents.docType=3）；请添加 PCB 并保存后重试')
+                empty = db.execute("SELECT count(*) FROM documents").fetchone()[0] == 0
+                raise ProjectError(
+                    ("工程为空，没有 PCB 文档" if empty else "工程没有 PCB 文档")
+                    + "（no PCB document, documents.docType=3）；请添加 PCB 并保存后重试"
+                )
             tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            footprints = {str(uid):data for uid,data in db.execute('SELECT uuid,dataStr FROM components WHERE docType=4')} if 'components' in tables else {}
-            device_footprints = {str(uid):str(value) for uid,value in db.execute("SELECT device_uuid,value FROM attributes WHERE key='Footprint'")} if 'attributes' in tables else {}
-            copper_cache = db.execute('SELECT path,dataStr FROM coppers').fetchall() if 'coppers' in tables else []
+            footprints = (
+                {str(uid): data for uid, data in db.execute("SELECT uuid,dataStr FROM components WHERE docType=4")}
+                if "components" in tables
+                else {}
+            )
+            device_footprints = (
+                {
+                    str(uid): str(value)
+                    for uid, value in db.execute("SELECT device_uuid,value FROM attributes WHERE key='Footprint'")
+                }
+                if "attributes" in tables
+                else {}
+            )
+            copper_cache = db.execute("SELECT path,dataStr FROM coppers").fetchall() if "coppers" in tables else []
         return rows, footprints, device_footprints, copper_cache
     except ProjectError:
         raise
     except (OSError, sqlite3.Error) as exc:
-        raise ProjectError(f'无法只读打开工程“{source}”：文件不存在、权限不足、数据库损坏或表结构不兼容；请检查路径/读取权限，必要时连同 -wal/-shm 复制到可读目录后重试') from exc
+        raise ProjectError(
+            (
+                f"无法只读打开工程“{source}”：文件不存在、权限不足、数据库损坏或表结构不兼容；"
+                f"请检查路径/读取权限，必要时连同 -wal/-shm 复制到可读目录后重试"
+            )
+        ) from exc
 
 
 def parse_all(path, pcb=None):
@@ -207,33 +277,39 @@ def parse_all(path, pcb=None):
 
 def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None):
     boards = []
-    for index, (docid, display_title, title, data) in enumerate(rows, 1):
+    for index, (docid, display_title, title, _data) in enumerate(rows, 1):
         board = Board()
         board.pcb_id, board.pcb_name, board.pcb_index = str(docid), str(display_title or title or docid), index
-        board.parser_info = {'unknown_primitives': Counter(), 'ignored_metadata': Counter(), 'missing_footprints': [],
-                             'silkscreen_images': 0, 'regions': [], 'keepout_objects': []}
+        board.parser_info = {
+            "unknown_primitives": Counter(),
+            "ignored_metadata": Counter(),
+            "missing_footprints": [],
+            "silkscreen_images": 0,
+            "regions": [],
+            "keepout_objects": [],
+        }
         boards.append(board)
     selected = select_boards(boards, pcb)
     for board in selected:
         docid, display_title, title, data = rows[board.pcb_index - 1]
-        context = f'PCB“{board.pcb_name}”'
+        context = f"PCB“{board.pcb_name}”"
         rs = list(records(data, context))
         if not rs:
-            raise ProjectError(f'{context} 文档为空；请在编辑器中添加图元并保存后重试')
+            raise ProjectError(f"{context} 文档为空；请在编辑器中添加图元并保存后重试")
         for line, r in enumerate(rs, 1):
             minimum = MIN_FIELDS.get(r[0], 1)
             if len(r) < minimum:
-                raise ProjectError(f'{context} 第 {line} 条 {r[0]} 记录字段不足；请修复后重新导出')
+                raise ProjectError(f"{context} 第 {line} 条 {r[0]} 记录字段不足；请修复后重新导出")
         pours = {}
-        components = {str(r[1]):r for r in rs if r[0]=='COMPONENT'}
-        attrs = {(str(r[3]),str(r[7])):r[8] for r in rs if r[0]=='ATTR' and len(r)>8}
-        nets = {(str(r[1]),str(r[2])):str(r[3] or '') for r in rs if r[0]=='PAD_NET'}
+        components = {str(r[1]): r for r in rs if r[0] == "COMPONENT"}
+        attrs = {(str(r[3]), str(r[7])): r[8] for r in rs if r[0] == "ATTR" and len(r) > 8}
+        nets = {(str(r[1]), str(r[2])): str(r[3] or "") for r in rs if r[0] == "PAD_NET"}
         # In native layer settings, IDs 1/2 are the outer copper layers and
         # 15..46 are signal layers. The fourth LAYER field is the enabled/use
         # flag (3 for enabled, 0 for disabled in the observed EPRJ2 exports).
         layer_settings = {}
         for r in rs:
-            if r[0] != 'LAYER' or len(r) < 5:
+            if r[0] != "LAYER" or len(r) < 5:
                 continue
             try:
                 layer_id = int(r[1])
@@ -241,114 +317,191 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
             except (ValueError, TypeError, OverflowError):
                 continue
             layer_type = str(r[2]).upper()
-            if layer_id in (1, 2) or 15 <= layer_id <= 46 or layer_type in (
-                    'SIGNAL', 'POWER', 'PLANE', 'INNER_POWER', 'INTERNAL_PLANE'):
+            if (
+                layer_id in (1, 2)
+                or 15 <= layer_id <= 46
+                or layer_type in ("SIGNAL", "POWER", "PLANE", "INNER_POWER", "INTERNAL_PLANE")
+            ):
                 layer_settings[layer_id] = enabled
         configured_copper_layers = {layer for layer, enabled in layer_settings.items() if enabled}
         for r in rs:
             k = r[0]
             try:
-                starts = {key: len(getattr(board, key)) for key in ('tracks', 'vias')}
-                if k == 'LAYER': board.layers.append(str(r[3]))
-                elif k == 'REGION':
+                starts = {key: len(getattr(board, key)) for key in ("tracks", "vias")}
+                if k == "LAYER":
+                    board.layers.append(str(r[3]))
+                elif k == "REGION":
                     from dfm_agent.parser.regions import region
-                    board.parser_info['regions'].append(region(r, path_points))
-                elif k == 'LINE':
+
+                    board.parser_info["regions"].append(region(r, path_points))
+                elif k == "LINE":
                     if int(r[4]) == 11:
-                        board.board_outline.append([(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),(number(r[7])*SCALE_MM,number(r[8])*SCALE_MM)])
+                        board.board_outline.append(
+                            [
+                                (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                                (number(r[7]) * SCALE_MM, number(r[8]) * SCALE_MM),
+                            ]
+                        )
                     else:
-                        board.tracks.append(Track(number(r[9])*SCALE_MM,int(r[4]),str(r[3] or ''),[(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),(number(r[7])*SCALE_MM,number(r[8])*SCALE_MM)]))
-                elif k == 'ARC':
-                    a=dict(net=str(r[3] or ''),layer=int(r[4]),start=(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),end=(number(r[7])*SCALE_MM,number(r[8])*SCALE_MM),angle=number(r[9]),width=number(r[10])*SCALE_MM)
+                        board.tracks.append(
+                            Track(
+                                number(r[9]) * SCALE_MM,
+                                int(r[4]),
+                                str(r[3] or ""),
+                                [
+                                    (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                                    (number(r[7]) * SCALE_MM, number(r[8]) * SCALE_MM),
+                                ],
+                            )
+                        )
+                elif k == "ARC":
+                    a = dict(
+                        net=str(r[3] or ""),
+                        layer=int(r[4]),
+                        start=(number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                        end=(number(r[7]) * SCALE_MM, number(r[8]) * SCALE_MM),
+                        angle=number(r[9]),
+                        width=number(r[10]) * SCALE_MM,
+                    )
                     board.arcs.append(a)
-                    pts=arc_points(a['start'],a['end'],a['angle'])
-                    if a['layer']==11: board.board_outline.append(pts)
-                    else: board.tracks.append(Track(a['width'],a['layer'],a['net'],pts))
-                elif k == 'VIA':
-                    board.vias.append(Via(number(r[7])*SCALE_MM,number(r[8])*SCALE_MM,str(r[3] or ''),(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM)))
-                elif k == 'PAD': board.pads.append(_pad(r))
-                elif k == 'COMPONENT':
+                    pts = arc_points(a["start"], a["end"], a["angle"])
+                    if a["layer"] == 11:
+                        board.board_outline.append(pts)
+                    else:
+                        board.tracks.append(Track(a["width"], a["layer"], a["net"], pts))
+                elif k == "VIA":
+                    board.vias.append(
+                        Via(
+                            number(r[7]) * SCALE_MM,
+                            number(r[8]) * SCALE_MM,
+                            str(r[3] or ""),
+                            (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                        )
+                    )
+                elif k == "PAD":
+                    board.pads.append(_pad(r))
+                elif k == "COMPONENT":
                     for value in r[4:7]:
                         number(value)
-                    board.parser_info['keepout_objects'].append(dict(
-                        id=str(r[1]), kind='COMPONENT', layer=int(r[3]),
-                        points=[(number(r[4])*SCALE_MM, number(r[5])*SCALE_MM)], radius=0))
-                elif k == 'STRING' and int(r[3]) in (3,4):
-                    board.texts.append(Text(int(r[3]),(number(r[4])*SCALE_MM,number(r[5])*SCALE_MM),str(r[6]),number(r[9])*SCALE_MM,number(r[8])*SCALE_MM))
-                elif k == 'ATTR' and int(r[4]) in (3,4) and (r[9] or r[10]):
-                    text = (str(r[7])+': ' if r[9] else '') + (str(r[8]) if r[10] else '')
-                    board.texts.append(Text(int(r[4]),(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),text,number(r[13])*SCALE_MM,number(r[12])*SCALE_MM))
-                elif k == 'POUR':
-                    pour=dict(id=str(r[1]),net=str(r[3] or ''),layer=int(r[4]),points=path_points(r[8]),filled=False)
-                    pours[str(r[1])]=pour
+                    board.parser_info["keepout_objects"].append(
+                        dict(
+                            id=str(r[1]),
+                            kind="COMPONENT",
+                            layer=int(r[3]),
+                            points=[(number(r[4]) * SCALE_MM, number(r[5]) * SCALE_MM)],
+                            radius=0,
+                        )
+                    )
+                elif k == "STRING" and int(r[3]) in (3, 4):
+                    board.texts.append(
+                        Text(
+                            int(r[3]),
+                            (number(r[4]) * SCALE_MM, number(r[5]) * SCALE_MM),
+                            str(r[6]),
+                            number(r[9]) * SCALE_MM,
+                            number(r[8]) * SCALE_MM,
+                        )
+                    )
+                elif k == "ATTR" and int(r[4]) in (3, 4) and (r[9] or r[10]):
+                    text = (str(r[7]) + ": " if r[9] else "") + (str(r[8]) if r[10] else "")
+                    board.texts.append(
+                        Text(
+                            int(r[4]),
+                            (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                            text,
+                            number(r[13]) * SCALE_MM,
+                            number(r[12]) * SCALE_MM,
+                        )
+                    )
+                elif k == "POUR":
+                    pour = dict(
+                        id=str(r[1]), net=str(r[3] or ""), layer=int(r[4]), points=path_points(r[8]), filled=False
+                    )
+                    pours[str(r[1])] = pour
                     board.pours.append(pour)
-                elif k == 'FILL':
-                    layer=int(r[4])
+                elif k == "FILL":
+                    layer = int(r[4])
                     if _copper_layer(layer):
-                        board.copper_polygons.append(CopperPolygon(str(r[3] or ''), layer,
-                                                    _copper_path(r[7]), 'fill', str(r[1])))
-                elif k == 'TEARDROP':
-                    layer=int(r[3])
+                        board.copper_polygons.append(
+                            CopperPolygon(str(r[3] or ""), layer, _copper_path(r[7]), "fill", str(r[1]))
+                        )
+                elif k == "TEARDROP":
+                    layer = int(r[3])
                     if _copper_layer(layer):
-                        board.copper_polygons.append(CopperPolygon(str(r[2] or ''), layer,
-                                                    _copper_path(r[4]), 'teardrop', str(r[1])))
-                elif k == 'IMAGE':
+                        board.copper_polygons.append(
+                            CopperPolygon(str(r[2] or ""), layer, _copper_path(r[4]), "teardrop", str(r[1]))
+                        )
+                elif k == "IMAGE":
                     if int(r[3]) in (3, 4):
                         board.silkscreen_images += 1
-                        board.parser_info['silkscreen_images'] += 1
-                elif k == 'POLY' and int(r[4])==11:
+                        board.parser_info["silkscreen_images"] += 1
+                elif k == "POLY" and int(r[4]) == 11:
                     board.board_outline.extend(path_points(r[6]))
                 elif k in METADATA:
-                    board.parser_info['ignored_metadata'][k] += 1
+                    board.parser_info["ignored_metadata"][k] += 1
                 elif k not in MIN_FIELDS:
-                    board.parser_info['unknown_primitives'][k] += 1
-                for key, kind in (('tracks', 'TRACK'), ('vias', 'VIA')):
-                    for obj in getattr(board, key)[starts[key]:]:
+                    board.parser_info["unknown_primitives"][k] += 1
+                for key, kind in (("tracks", "TRACK"), ("vias", "VIA")):
+                    for obj in getattr(board, key)[starts[key] :]:
                         obj.source_id = str(r[1])
-                        board.parser_info['keepout_objects'].append(dict(
-                            id=str(r[1]), kind=kind, layer=obj.layer if kind == 'TRACK' else 12,
-                            points=obj.points if kind == 'TRACK' else [obj.xy],
-                            radius=obj.width/2 if kind == 'TRACK' else obj.diameter/2))
+                        board.parser_info["keepout_objects"].append(
+                            dict(
+                                id=str(r[1]),
+                                kind=kind,
+                                layer=obj.layer if kind == "TRACK" else 12,
+                                points=obj.points if kind == "TRACK" else [obj.xy],
+                                radius=obj.width / 2 if kind == "TRACK" else obj.diameter / 2,
+                            )
+                        )
             except (ValueError, TypeError, IndexError, KeyError, OverflowError, RecursionError) as exc:
-                raise ProjectError(f'{context} 图元 {k}/{r[1] if len(r)>1 else "?"} 无法解析：{exc}；请修复此图元后重新导出') from exc
+                raise ProjectError(
+                    f"{context} 图元 {k}/{r[1] if len(r) > 1 else '?'} 无法解析：{exc}；请修复此图元后重新导出"
+                ) from exc
         # Legacy POURED caches use 10 mil coordinates (unlike PCB's mil).
         # Restrict the cache to this PCB and its existing parent POUR records.
-        for cache_path,cache_data in copper_cache:
-            if not str(cache_path).startswith(str(docid)+'_'): continue
-            for r in records(cache_data, context + ' 铺铜缓存'):
-                if r[0] != 'POURED' or len(r)<6 or str(r[2]) not in pours: continue
+        for cache_path, cache_data in copper_cache:
+            if not str(cache_path).startswith(str(docid) + "_"):
+                continue
+            for r in records(cache_data, context + " 铺铜缓存"):
+                if r[0] != "POURED" or len(r) < 6 or str(r[2]) not in pours:
+                    continue
                 try:
-                    polygons=path_points(r[5])
-                    pours[str(r[2])].setdefault('fill_points',[]).append(
-                        [[(10*x,10*y) for x,y in ring] for ring in polygons])
+                    polygons = path_points(r[5])
+                    pours[str(r[2])].setdefault("fill_points", []).append(
+                        [[(10 * x, 10 * y) for x, y in ring] for ring in polygons]
+                    )
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
-                    raise ProjectError(f'{context} 铺铜缓存损坏；请在编辑器中重新铺铜并保存') from exc
+                    raise ProjectError(f"{context} 铺铜缓存损坏；请在编辑器中重新铺铜并保存") from exc
         for cid, component in components.items():
-            fp = attrs.get((cid,'Footprint')) or device_footprints.get(str(attrs.get((cid,'Device'),'')))
+            fp = attrs.get((cid, "Footprint")) or device_footprints.get(str(attrs.get((cid, "Device"), "")))
             if not fp or str(fp) not in footprints:
-                raise ProjectError(f'{context} 元件 {cid} 缺少可读取的封装 {fp}；请在编辑器中更新封装并导出包含本地库的完整工程')
-            for r in records(footprints.get(str(fp), ''), f'{context} 封装 {fp}'):
+                raise ProjectError(
+                    f"{context} 元件 {cid} 缺少可读取的封装 {fp}；请在编辑器中更新封装并导出包含本地库的完整工程"
+                )
+            for r in records(footprints.get(str(fp), ""), f"{context} 封装 {fp}"):
                 try:
-                    if r[0]=='PAD': board.pads.append(_pad(r,component,nets.get((cid,str(r[5])),'')))
-                    elif r[0]=='FILL':
-                        layer=int(r[4])
+                    if r[0] == "PAD":
+                        board.pads.append(_pad(r, component, nets.get((cid, str(r[5])), "")))
+                    elif r[0] == "FILL":
+                        layer = int(r[4])
                         if _copper_layer(layer):
-                            layer=_component_layer(layer,component)
-                            board.copper_polygons.append(CopperPolygon('', layer,
-                                                        _copper_path(r[7],component), 'fill', str(r[1])))
-                    elif r[0]=='IMAGE':
-                        if _component_layer(int(r[3]),component) in (3,4):
+                            layer = _component_layer(layer, component)
+                            board.copper_polygons.append(
+                                CopperPolygon("", layer, _copper_path(r[7], component), "fill", str(r[1]))
+                            )
+                    elif r[0] == "IMAGE":
+                        if _component_layer(int(r[3]), component) in (3, 4):
                             board.silkscreen_images += 1
-                            board.parser_info['silkscreen_images'] += 1
+                            board.parser_info["silkscreen_images"] += 1
                     elif r[0] not in MIN_FIELDS and r[0] not in METADATA:
-                        board.parser_info['unknown_primitives']['footprint:' + r[0]] += 1
+                        board.parser_info["unknown_primitives"]["footprint:" + r[0]] += 1
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
-                    raise ProjectError(f'{context} 元件 {cid} 的封装 {fp} 损坏：{exc}；请更新封装后保存') from exc
+                    raise ProjectError(f"{context} 元件 {cid} 的封装 {fp} 损坏：{exc}；请更新封装后保存") from exc
         actual_copper_layers = copper_layer_ids(board, configured_copper_layers)
-        board.parser_info['copper_layer_count'] = len(actual_copper_layers) or None
-        board.parser_info['copper_layer_ids'] = sorted(actual_copper_layers)
-        board.parser_info['unknown_primitives'] = dict(board.parser_info['unknown_primitives'])
-        board.parser_info['ignored_metadata'] = dict(board.parser_info['ignored_metadata'])
+        board.parser_info["copper_layer_count"] = len(actual_copper_layers) or None
+        board.parser_info["copper_layer_ids"] = sorted(actual_copper_layers)
+        board.parser_info["unknown_primitives"] = dict(board.parser_info["unknown_primitives"])
+        board.parser_info["ignored_metadata"] = dict(board.parser_info["ignored_metadata"])
         report_unknown(board)
     return selected
 

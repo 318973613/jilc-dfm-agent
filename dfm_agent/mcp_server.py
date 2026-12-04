@@ -7,15 +7,16 @@ https://modelcontextprotocol.io/specification/2025-11-25/server/tools
 This implements the initialize-based compatibility protocol, NOT the newer
 2026-07-28 stateless protocol. See docs/mcp.md for negotiation and boundaries.
 """
+
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
 import json
 import os
-from pathlib import Path
 import stat
 import sys
+from contextlib import redirect_stdout
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from dfm_agent.cli import stats
@@ -31,29 +32,56 @@ MAX_MESSAGE_BYTES = 1024 * 1024
 
 
 def _tool(name, description, *, output=False, rules=True):
-    properties = {"project": {"type": "string", "minLength": 1,
-                              "description": "Input .json Board, .eprj2 file or .eprj3 directory under --root"}}
+    properties = {
+        "project": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Input .json Board, .eprj2 file or .eprj3 directory under --root",
+        }
+    }
     if rules:
-        properties.update(profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
-                          edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"})
+        properties.update(
+            profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
+            edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"},
+        )
     required = ["project"]
     if output:
-        properties["output"] = {"type": "string", "minLength": 1,
-                                "description": "New .svg/.html filename relative to --output-dir (no overwrite)"}
+        properties["output"] = {
+            "type": "string",
+            "minLength": 1,
+            "description": "New .svg/.html filename relative to --output-dir (no overwrite)",
+        }
         required.append("output")
-    return {"name": name, "description": description,
-            "inputSchema": {"type": "object", "properties": properties,
-                            "required": required, "additionalProperties": False},
-            "annotations": {"readOnlyHint": not output, "destructiveHint": False,
-                            "idempotentHint": not output, "openWorldHint": False}}
+    return {
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": not output,
+            "destructiveHint": False,
+            "idempotentHint": not output,
+            "openWorldHint": False,
+        },
+    }
 
 
 TOOLS = [
     _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
     _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
     _tool("dfm_fix_plan", "Dry-run repair plan and in-memory verification; never saves the modified board."),
-    _tool("dfm_render_svg", "Write a new SVG with DFM violation markers in the designated output directory.", output=True),
-    _tool("dfm_report_html", "Write a new offline HTML DFM report from a Board snapshot; no BOM discovery or model calls.", output=True),
+    _tool(
+        "dfm_render_svg", "Write a new SVG with DFM violation markers in the designated output directory.", output=True
+    ),
+    _tool(
+        "dfm_report_html",
+        "Write a new offline HTML DFM report from a Board snapshot; no BOM discovery or model calls.",
+        output=True,
+    ),
 ]
 TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
 
@@ -156,8 +184,7 @@ class Server:
             project = self.input_path(args["project"])
             output = None
             if name in ("dfm_render_svg", "dfm_report_html"):
-                output = self.output_path(args["output"], project,
-                                          ".svg" if name == "dfm_render_svg" else ".html")
+                output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
             board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
             options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
             if name == "dfm_stats":
@@ -177,8 +204,7 @@ class Server:
                     with TemporaryDirectory(prefix="dfm-mcp-") as temp:
                         source = Path(temp) / "board.snapshot.json"
                         board.to_json(source)
-                        rendered = create_report(board, source, Path(temp) / "report.html",
-                                                 agent=False, **options)
+                        rendered = create_report(board, source, Path(temp) / "report.html", agent=False, **options)
                         document = rendered.read_text(encoding="utf-8")
                 output.parent.mkdir(parents=True, exist_ok=True)
                 _no_links(output)
@@ -187,19 +213,30 @@ class Server:
                 # a target introduced after preflight. Never truncate a file.
                 with output.open("x", encoding="utf-8") as stream:
                     stream.write(document)
-                data = {"output": str(output), "format": output.suffix[1:],
-                        "bytes": output.stat().st_size, "source": str(project)}
+                data = {
+                    "output": str(output),
+                    "format": output.suffix[1:],
+                    "bytes": output.stat().st_size,
+                    "source": str(project),
+                }
             # Also validates finite numeric output before building a response.
             text = json.dumps(data, ensure_ascii=False, allow_nan=False)
-            return {"content": [{"type": "text", "text": text}],
-                    "structuredContent": json.loads(text), "isError": False}
+            return {
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": json.loads(text),
+                "isError": False,
+            }
         except Exception as exc:
             return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
 
     def handle(self, message):
         request_id = None
         try:
-            if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+            if (
+                not isinstance(message, dict)
+                or message.get("jsonrpc") != "2.0"
+                or not isinstance(message.get("method"), str)
+            ):
                 raise RpcError(-32600, "Invalid Request")
             if "id" in message:
                 request_id = message["id"]
@@ -221,18 +258,22 @@ class Server:
                 if self.phase != "new":
                     raise RpcError(-32600, "already initialized")
                 info = params.get("clientInfo")
-                if (not isinstance(params.get("protocolVersion"), str)
-                        or not isinstance(params.get("capabilities"), dict)
-                        or not isinstance(info, dict)
-                        or not all(isinstance(info.get(k), str) for k in ("name", "version"))):
+                if (
+                    not isinstance(params.get("protocolVersion"), str)
+                    or not isinstance(params.get("capabilities"), dict)
+                    or not isinstance(info, dict)
+                    or not all(isinstance(info.get(k), str) for k in ("name", "version"))
+                ):
                     raise RpcError(-32602, "initialize requires protocolVersion, capabilities and clientInfo")
                 self.phase = "initializing"
-                result = {"protocolVersion": PROTOCOL_VERSION,
-                          "capabilities": {"tools": {"listChanged": False}},
-                          "serverInfo": {"name": "dfm-agent", "version": "0.1.0"},
-                          "instructions": "Offline DFM only. Inputs are read-only. Fix plans are dry-run. "
-                          "Write new SVG/HTML files only under the configured output directory. "
-                          "Offline checks do not replace native desktop DRC."}
+                result = {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "dfm-agent", "version": "0.1.0"},
+                    "instructions": "Offline DFM only. Inputs are read-only. Fix plans are dry-run. "
+                    "Write new SVG/HTML files only under the configured output directory. "
+                    "Offline checks do not replace native desktop DRC.",
+                }
             elif self.phase != "ready":
                 raise RpcError(-32000, "initialize and notifications/initialized are required")
             elif method == "tools/list":
@@ -251,8 +292,7 @@ class Server:
         except RpcError as exc:
             if isinstance(message, dict) and "id" not in message and exc.code != -32600:
                 return None
-            return {"jsonrpc": "2.0", "id": request_id,
-                    "error": {"code": exc.code, "message": str(exc)}}
+            return {"jsonrpc": "2.0", "id": request_id, "error": {"code": exc.code, "message": str(exc)}}
 
 
 def _reject_constant(value):
@@ -272,8 +312,7 @@ def serve(server, stdin, stdout):
                 raise ValueError("message exceeds 1 MiB")
             message = json.loads(line.decode("utf-8"), parse_constant=_reject_constant)
         except (ValueError, UnicodeError, RecursionError) as exc:
-            response = {"jsonrpc": "2.0", "id": None,
-                        "error": {"code": -32700, "message": f"Parse error: {exc}"}}
+            response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}}
         else:
             response = server.handle(message)
         if response is not None:
@@ -284,7 +323,9 @@ def serve(server, stdin, stdout):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Offline DFM MCP stdio server")
     parser.add_argument("--root", default=".", help="Existing directory containing permitted inputs (default: cwd)")
-    parser.add_argument("--output-dir", default="reports/mcp", help="Output directory; relative paths are resolved under --root")
+    parser.add_argument(
+        "--output-dir", default="reports/mcp", help="Output directory; relative paths are resolved under --root"
+    )
     args = parser.parse_args(argv)
     try:
         server = Server(args.root, args.output_dir)

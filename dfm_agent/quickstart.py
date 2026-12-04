@@ -1,13 +1,14 @@
 """Generate an original SQLite demo and exercise the public CLI entirely offline."""
+
 from __future__ import annotations
 
 import hashlib
-from importlib.resources import files
 import json
-from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from importlib.resources import files
+from pathlib import Path
 
 
 def generate_demo(output):
@@ -25,30 +26,41 @@ def generate_demo(output):
     def line(uid, net, layer, start, end, width):
         return ["LINE", uid, 0, net, layer, *map(mil, start), *map(mil, end), mil(width)]
 
-    records = [["DOCTYPE", "PCB"],
-               ["LAYER", 1, "SIGNAL", "Top Layer", 3],
-               ["LAYER", 2, "SIGNAL", "Bottom Layer", 3]]
+    records = [["DOCTYPE", "PCB"], ["LAYER", 1, "SIGNAL", "Top Layer", 3], ["LAYER", 2, "SIGNAL", "Bottom Layer", 3]]
     w, h = geometry["size"]
     corners = [(0, 0), (w, 0), (w, h), (0, h), (0, 0)]
-    records.extend(line(f"outline-{i}", "", 11, a, b, 0.05)
-                   for i, (a, b) in enumerate(zip(corners, corners[1:])))
-    records.extend(line(t["id"], t["net"], 1, t["start"], t["end"], t["width"])
-                   for t in geometry["tracks"])
-    records.extend(["VIA", v["id"], 0, v["net"], 12, *map(mil, v["xy"]),
-                    mil(v["hole"]), mil(v["diameter"])] for v in geometry["vias"])
-    records.extend(["PAD", p["id"], 0, p["net"], 1, "1", *map(mil, p["xy"]),
-                    0, None, ["RECT", *map(mil, p["size"])]] for p in geometry["pads"])
-    records.extend(["STRING", t["id"], 0, 3, *map(mil, t["xy"]), t["text"],
-                    0, mil(t["height"]), mil(t["width"])] for t in geometry["texts"])
+    records.extend(
+        line(f"outline-{i}", "", 11, a, b, 0.05) for i, (a, b) in enumerate(zip(corners, corners[1:], strict=False))
+    )
+    records.extend(line(t["id"], t["net"], 1, t["start"], t["end"], t["width"]) for t in geometry["tracks"])
+    records.extend(
+        ["VIA", v["id"], 0, v["net"], 12, *map(mil, v["xy"]), mil(v["hole"]), mil(v["diameter"])]
+        for v in geometry["vias"]
+    )
+    records.extend(
+        ["PAD", p["id"], 0, p["net"], 1, "1", *map(mil, p["xy"]), 0, None, ["RECT", *map(mil, p["size"])]]
+        for p in geometry["pads"]
+    )
+    records.extend(
+        ["STRING", t["id"], 0, 3, *map(mil, t["xy"]), t["text"], 0, mil(t["height"]), mil(t["width"])]
+        for t in geometry["texts"]
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb"):
         pass
     try:
         with sqlite3.connect(output) as db:
-            db.execute("CREATE TABLE documents (uuid TEXT PRIMARY KEY, docType INTEGER, display_title TEXT, dataStr TEXT)")
-            db.execute("INSERT INTO documents VALUES (?, 3, ?, ?)",
-                       ("dfm-original-demo", "原创离线演示板", "\n".join(
-                           json.dumps(record, ensure_ascii=False) for record in records) + "\n"))
+            db.execute(
+                "CREATE TABLE documents (uuid TEXT PRIMARY KEY, docType INTEGER, display_title TEXT, dataStr TEXT)"
+            )
+            db.execute(
+                "INSERT INTO documents VALUES (?, 3, ?, ?)",
+                (
+                    "dfm-original-demo",
+                    "原创离线演示板",
+                    "\n".join(json.dumps(record, ensure_ascii=False) for record in records) + "\n",
+                ),
+            )
     except Exception:
         output.unlink()
         raise
@@ -59,9 +71,18 @@ def run_quickstart(output="out"):
     """Run stats → check → dry-run → apply → recheck → render → report."""
     directory = Path(output).expanduser().absolute()
     directory.mkdir(parents=True, exist_ok=True)
-    names = ("demo.eprj2", "demo_fixed.eprj2", "stats.json", "check_before.json",
-             "fix_dry_run.json", "fix_apply.json", "check_after.json", "demo_fixed.svg",
-             "report.html", "summary.json")
+    names = (
+        "demo.eprj2",
+        "demo_fixed.eprj2",
+        "stats.json",
+        "check_before.json",
+        "fix_dry_run.json",
+        "fix_apply.json",
+        "check_after.json",
+        "demo_fixed.svg",
+        "report.html",
+        "summary.json",
+    )
     # Never overwrite projects or results from a previous run accidentally.
     for name in names:
         if (directory / name).exists():
@@ -73,8 +94,9 @@ def run_quickstart(output="out"):
 
     def command(label, arguments, json_name=None):
         print(label, flush=True)
-        result = subprocess.run([sys.executable, "-m", "dfm_agent", *map(str, arguments)],
-                                capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-m", "dfm_agent", *map(str, arguments)], capture_output=True, text=True, encoding="utf-8"
+        )
         if result.returncode:
             raise RuntimeError(f"{label}失败：{result.stderr.strip() or result.stdout.strip()}")
         if json_name:
@@ -89,17 +111,30 @@ def run_quickstart(output="out"):
     command("[3/7] fix --dry-run：试算安全修复", ["fix", source, "--dry-run"], "fix_dry_run.json")
     command("[4/7] fix --apply：写入修复副本", ["fix", source, "--apply", "-o", fixed], "fix_apply.json")
     after = command("[5/7] check：从修复副本重新读取并复检", ["check", fixed, "--profile", "auto"], "check_after.json")
-    command("[6/7] render：生成违规定位预览", ["render", fixed, "--check", directory / "check_after.json", "-o", directory / "demo_fixed.svg"])
+    command(
+        "[6/7] render：生成违规定位预览",
+        ["render", fixed, "--check", directory / "check_after.json", "-o", directory / "demo_fixed.svg"],
+    )
     command("[7/7] report：生成中文 HTML 报告", ["report", source, "--fixed", fixed, "-o", directory / "report.html"])
     unchanged = hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
     if not unchanged:
         raise RuntimeError("原始演示工程发生变化")
-    summary = {"violations_before": len(before["violations"]),
-               "violations_after": len(after["violations"]), "profile": before["profile"],
-               "original_unchanged": unchanged, "original_sha256": original_hash}
+    summary = {
+        "violations_before": len(before["violations"]),
+        "violations_after": len(after["violations"]),
+        "profile": before["profile"],
+        "original_unchanged": unchanged,
+        "original_sha256": original_hash,
+    }
     if summary["violations_after"] >= summary["violations_before"]:
         raise RuntimeError("演示修复未减少违规，请检查规则配置")
     (directory / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"完成：违规 {summary['violations_before']} → {summary['violations_after']} 条；原工程未改动，剩余项需人工复核。", flush=True)
+    print(
+        (
+            f"完成：违规 {summary['violations_before']} → {summary['violations_after']} 条；原工程未改动，"
+            f"剩余项需人工复核。"
+        ),
+        flush=True,
+    )
     print(f"请打开 {directory / 'report.html'}", flush=True)
     return summary

@@ -19,6 +19,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install with development dependencies
         run: python -m pip install -e '.[dev]'
+      - name: Ruff check
+        run: python -m ruff check .
       # Real EasyEDA example projects are local-only. Their tests call
       # pytest.skip when those files are absent; fixtures still run in CI.
       - name: Run tests (show missing-example skips)

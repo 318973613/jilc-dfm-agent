@@ -1,10 +1,10 @@
 """The preview must expose model geometry without silently repairing it."""
+
 import copy
-import json
-from pathlib import Path
 import sys
-from types import SimpleNamespace
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,8 +23,11 @@ def test_fixture_svg_counts_and_valid_xml(tmp_path):
     output = render(board, tmp_path / "preview.svg", report)
     root = ET.parse(output).getroot()
     assert root.tag == f"{{{NS['s']}}}svg"
-    for kind, count in (("track", len(board.tracks)), ("via", len(board.vias)),
-                        ("violation", len(report["violations"]))):
+    for kind, count in (
+        ("track", len(board.tracks)),
+        ("via", len(board.vias)),
+        ("violation", len(report["violations"])),
+    ):
         assert len(root.findall(f".//*[@class='{kind}']")) == count
     assert "走线宽度不足" in output.read_text(encoding="utf-8")
     assert board.to_dict() == before
@@ -32,8 +35,7 @@ def test_fixture_svg_counts_and_valid_xml(tmp_path):
 
 
 def test_track_width_layers_and_y_direction():
-    board = Board(tracks=[Track(.08, 1, "<&", [(1, -2), (3, -4)]),
-                          Track(.5, 2, "B", [(5, 6), (7, 8)])])
+    board = Board(tracks=[Track(0.08, 1, "<&", [(1, -2), (3, -4)]), Track(0.5, 2, "B", [(5, 6), (7, 8)])])
     root = ET.fromstring(render_svg(board))
     top, bottom = root.find(".//*[@id='track-0']"), root.find(".//*[@id='track-1']")
     assert top.get("stroke-width") == "0.08"
@@ -49,12 +51,14 @@ def test_track_width_layers_and_y_direction():
 
 def test_pads_via_and_text_shapes_and_dimensions():
     board = Board(
-        pads=[Pad("A", 1, (2, 3), "RECT", 2, 1),
-              Pad("B", 2, (4, 5), "ELLIPSE", 3, 2, .6),
-              Pad("C", 1, (8, 9), "OVAL", 4, 2), Pad("D", 1, (10, 11))],
-        vias=[Via(.3, .7, "V", (-1, -2))],
-        texts=[Text(3, (7, -8), '中文<&\x01\n第二行', height=1.2),
-               Text(4, (1, 2), '缺少字高', height=0)],
+        pads=[
+            Pad("A", 1, (2, 3), "RECT", 2, 1),
+            Pad("B", 2, (4, 5), "ELLIPSE", 3, 2, 0.6),
+            Pad("C", 1, (8, 9), "OVAL", 4, 2),
+            Pad("D", 1, (10, 11)),
+        ],
+        vias=[Via(0.3, 0.7, "V", (-1, -2))],
+        texts=[Text(3, (7, -8), "中文<&\x01\n第二行", height=1.2), Text(4, (1, 2), "缺少字高", height=0)],
     )
     root = ET.fromstring(render_svg(board))
     rect = root.find(".//*[@id='pad-0']/s:rect", NS)
@@ -73,10 +77,12 @@ def test_pads_via_and_text_shapes_and_dimensions():
 
 
 def test_outline_stays_open_and_arc_replaces_parser_chord():
-    arc = {"start": (0, 0), "end": (4, 0), "angle": 180, "width": .25, "layer": 1}
-    board = Board(tracks=[Track(.25, 1, "A", [(0, 0), (4, 0)])],
-                  arcs=[arc, dict(arc, layer=11, angle=-270)],
-                  board_outline=[[(0, 0), (80, 60)], [(0, 0), (0, 5), (5, 5)]])
+    arc = {"start": (0, 0), "end": (4, 0), "angle": 180, "width": 0.25, "layer": 1}
+    board = Board(
+        tracks=[Track(0.25, 1, "A", [(0, 0), (4, 0)])],
+        arcs=[arc, dict(arc, layer=11, angle=-270)],
+        board_outline=[[(0, 0), (80, 60)], [(0, 0), (0, 5), (5, 5)]],
+    )
     root = ET.fromstring(render_svg(board))
     outlines = root.findall(".//*[@class='board-outline']")
     assert len(outlines) == 3
@@ -89,9 +95,13 @@ def test_outline_stays_open_and_arc_replaces_parser_chord():
 
 
 def test_pour_contours_and_unsupported_native_path():
-    board = Board(pours=[{"layer": 1, "points": [(0, 0), (3, 0), (0, 3)]},
-                         {"layer": 2, "path": [[(4, 0), (6, 0), (6, 3)], [(4.5, 1), (5, 1), (5, 2)]]},
-                         {"path": ["R", 0, 0, 1000, 1000, 0, 0]}])
+    board = Board(
+        pours=[
+            {"layer": 1, "points": [(0, 0), (3, 0), (0, 3)]},
+            {"layer": 2, "path": [[(4, 0), (6, 0), (6, 3)], [(4.5, 1), (5, 1), (5, 2)]]},
+            {"path": ["R", 0, 0, 1000, 1000, 0, 0]},
+        ]
+    )
     root = ET.fromstring(render_svg(board))
     assert len(root.findall(".//*[@class='pour']")) == 2
     assert len(root.findall(".//*[@class='pour']/s:polygon", NS)) == 3
@@ -99,9 +109,13 @@ def test_pour_contours_and_unsupported_native_path():
 
 
 def test_findings_without_location_and_empty_board():
-    board = Board(vias=[Via(.2, .4, "A", (1, -3))])
-    report = {"violations": [{"object": "via:0", "rule_id": "min_via_hole", "severity": "error"},
-                              {"object": "missing:99", "rule_id": "future_rule"}]}
+    board = Board(vias=[Via(0.2, 0.4, "A", (1, -3))])
+    report = {
+        "violations": [
+            {"object": "via:0", "rule_id": "min_via_hole", "severity": "error"},
+            {"object": "missing:99", "rule_id": "future_rule"},
+        ]
+    }
     root = ET.fromstring(render_svg(board, report))
     circle = root.find(".//*[@id='violation-1']/s:circle", NS)
     assert circle.get("cx") == "1" and circle.get("cy") == "-3"
@@ -125,7 +139,7 @@ def test_png_cairosvg_and_no_overwrite(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "cairosvg", SimpleNamespace(svg2png=lambda **kw: calls.append(kw)))
     svg = tmp_path / "preview.svg"
     assert convert_png(svg) == svg.with_suffix(".png")
-    assert calls == [{"url": str(svg), "write_to": str(svg.with_suffix('.png'))}]
+    assert calls == [{"url": str(svg), "write_to": str(svg.with_suffix(".png"))}]
     with pytest.raises(ValueError, match="覆盖 SVG"):
         convert_png(svg, svg)
 

@@ -1,8 +1,7 @@
 import hashlib
 import json
-import os
-from pathlib import Path
 import sqlite3
+from pathlib import Path
 
 from dfm_agent.desktop import count_drc_violations, run_workflow
 
@@ -94,8 +93,7 @@ def test_mock_workflow_copies_and_backs_up_before_reporting_observed_results(tmp
             db.execute("UPDATE documents SET dataStr=? WHERE docType=3", (json.dumps(record) + "\n",))
         return ""
 
-    report = run_workflow(source, str(cli), str(output), input_fn=save_copy, progress_fn=lambda _: None,
-                          mode="cli")
+    report = run_workflow(source, str(cli), str(output), input_fn=save_copy, progress_fn=lambda _: None, mode="cli")
 
     assert report["status"] == "success"
     assert report["client"]["version"].startswith("4.1.126")
@@ -103,15 +101,17 @@ def test_mock_workflow_copies_and_backs_up_before_reporting_observed_results(tmp
     assert report["drc_after_violation_count"] == 1
     assert report["steps"]["backup_project"]["status"] == "success"
     assert report["steps"]["save_project"]["status"] == "success"
-    assert report["gerber_files"] == [{
-        "path": str(next(output.rglob("mock-gerber.zip")).resolve()),
-        "size_bytes": len(b"mock-gerber"),
-    }]
+    assert report["gerber_files"] == [
+        {
+            "path": str(next(output.rglob("mock-gerber.zip")).resolve()),
+            "size_bytes": len(b"mock-gerber"),
+        }
+    ]
     assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
     assert Path(report["project"]["backup_path"]).is_file()
     assert hashlib.sha256(Path(report["project"]["backup_path"]).read_bytes()).hexdigest() == source_hash
     invoke_log = log.read_text(encoding="utf-8")
-    assert "pcb_PrimitiveLine.modify(\"line-1\"" in invoke_log
+    assert 'pcb_PrimitiveLine.modify("line-1"' in invoke_log
     assert "lineWidth: 5.0" in invoke_log
     saved = json.loads(Path(report["report_path"]).read_text(encoding="utf-8"))
     assert saved["status"] == "success"
@@ -121,8 +121,9 @@ def test_mock_workflow_copies_and_backs_up_before_reporting_observed_results(tmp
 def test_dry_run_never_resolves_cli_or_copies_project(tmp_path):
     source = tmp_path / "board.eprj2"
     _project(source)
-    report = run_workflow(source, cli_path="missing-cli", output_dir=tmp_path / "out",
-                          dry_run=True, progress_fn=lambda _: None)
+    report = run_workflow(
+        source, cli_path="missing-cli", output_dir=tmp_path / "out", dry_run=True, progress_fn=lambda _: None
+    )
     assert report["status"] == "dry_run"
     assert "working_copy_path" not in report["project"]
     assert "client_version" not in report["steps"]
@@ -139,8 +140,7 @@ def test_unknown_drc_shape_blocks_modification_and_preserves_observation(tmp_pat
     monkeypatch.setenv("DFM_TEST_INVOKE_LOG", str(log))
     monkeypatch.setenv("DFM_TEST_UNKNOWN_DRC", "1")
 
-    report = run_workflow(source, str(cli), str(output), input_fn=lambda _: "",
-                          progress_fn=lambda _: None, mode="cli")
+    report = run_workflow(source, str(cli), str(output), input_fn=lambda _: "", progress_fn=lambda _: None, mode="cli")
 
     assert report["status"] == "failed"
     assert report["drc_before_violation_count"] is None
@@ -200,6 +200,7 @@ def test_offline_unknown_native_drc_is_failure_with_hashes(tmp_path, monkeypatch
 
 def test_offline_fix_failure_never_opens_desktop(tmp_path, monkeypatch):
     import dfm_agent.desktop as desktop
+
     source = tmp_path / "board.eprj2"
     _project(source)
     calls = []
@@ -231,6 +232,7 @@ def test_windows_launcher_mode_and_encoding():
 
 def test_offline_missing_fixed_file_stops_before_desktop(tmp_path, monkeypatch):
     import dfm_agent.desktop as desktop
+
     source = tmp_path / "board.eprj2"
     _project(source)
     monkeypatch.setattr(desktop, "_dfm_command", lambda *args: {})
@@ -241,8 +243,10 @@ def test_offline_missing_fixed_file_stops_before_desktop(tmp_path, monkeypatch):
 
 
 def test_desktop_command_forwards_mode(monkeypatch):
-    import dfm_agent.desktop as desktop
     import sys
+
+    import dfm_agent.desktop as desktop
+
     calls = []
 
     def workflow(*args, **kwargs):

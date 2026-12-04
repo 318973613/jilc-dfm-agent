@@ -1,14 +1,15 @@
 """Real stdio subprocess integration, protocol recovery and filesystem boundaries."""
+
 import json
 import os
-from pathlib import Path
-from queue import Empty, Queue
 import shutil
 import sqlite3
 import subprocess
 import sys
-from threading import Thread
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 
 import pytest
 
@@ -23,9 +24,11 @@ BAD_BOARD = ROOT / "tests/fixtures/bad_board.json"
 class Client:
     def __init__(self, root, output):
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "dfm_agent.mcp_server", "--root", str(root),
-             "--output-dir", str(output)], cwd=ROOT,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            [sys.executable, "-m", "dfm_agent.mcp_server", "--root", str(root), "--output-dir", str(output)],
+            cwd=ROOT,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         )
         self.messages = Queue()
         self.sequence = 0
@@ -34,6 +37,7 @@ class Client:
             for line in self.process.stdout:
                 self.messages.put(line)
             self.messages.put(None)
+
         self.reader = Thread(target=read, daemon=True)
         self.reader.start()
 
@@ -51,15 +55,23 @@ class Client:
 
     def request(self, method, params=None):
         self.sequence += 1
-        self.send({"jsonrpc": "2.0", "id": self.sequence, "method": method,
-                   **({"params": params} if params is not None else {})})
+        self.send(
+            {
+                "jsonrpc": "2.0",
+                "id": self.sequence,
+                "method": method,
+                **({"params": params} if params is not None else {}),
+            }
+        )
         result = self.receive()
         assert result["jsonrpc"] == "2.0" and result["id"] == self.sequence
         return result
 
     def initialize(self, version=PROTOCOL_VERSION):
-        reply = self.request("initialize", {"protocolVersion": version, "capabilities": {},
-                                            "clientInfo": {"name": "pytest", "version": "1"}})
+        reply = self.request(
+            "initialize",
+            {"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "pytest", "version": "1"}},
+        )
         assert reply["result"]["protocolVersion"] == PROTOCOL_VERSION
         self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         return reply["result"]
@@ -118,8 +130,7 @@ def test_initialize_list_check_bad_board(session):
     assert init["capabilities"] == {"tools": {"listChanged": False}}
     assert init["serverInfo"]["name"] == "dfm-agent"
     tools = client.request("tools/list")["result"]["tools"]
-    assert {t["name"] for t in tools} == {
-        "dfm_stats", "dfm_check", "dfm_fix_plan", "dfm_render_svg", "dfm_report_html"}
+    assert {t["name"] for t in tools} == {"dfm_stats", "dfm_check", "dfm_fix_plan", "dfm_render_svg", "dfm_report_html"}
     for tool in tools:
         assert tool["inputSchema"]["additionalProperties"] is False
         assert tool["annotations"]["destructiveHint"] is False
@@ -128,7 +139,7 @@ def test_initialize_list_check_bad_board(session):
     assert result["units"] == "mm"
     findings = {v["rule_id"]: v for v in result["violations"]}
     assert {"min_track_width", "min_clearance", "min_via_annular_ring"} <= findings.keys()
-    assert findings["min_track_width"]["measured_mm"] == pytest.approx(.08)
+    assert findings["min_track_width"]["measured_mm"] == pytest.approx(0.08)
     assert board.read_bytes() == before
     assert not output.exists()
 
@@ -247,9 +258,21 @@ def test_cannot_write_inside_input_folder(session):
     client.initialize()
     rejected(client.call("dfm_check", project=str(disguised)))
     # Even a separately configured output directory may not enter an .eprj3.
-    result = subprocess.run([sys.executable, "-m", "dfm_agent.mcp_server", "--root", str(root),
-                             "--output-dir", str(root / "project.eprj3" / "reports")],
-                            input=b"", capture_output=True, cwd=ROOT, timeout=10)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "dfm_agent.mcp_server",
+            "--root",
+            str(root),
+            "--output-dir",
+            str(root / "project.eprj3" / "reports"),
+        ],
+        input=b"",
+        capture_output=True,
+        cwd=ROOT,
+        timeout=10,
+    )
     assert result.returncode == 2 and not result.stdout
     assert b".eprj3" in result.stderr
     assert not output.exists()
@@ -281,12 +304,21 @@ def test_invalid_requests_and_recovery(session):
     assert client.request("initialize", {})["error"]["code"] == -32600
     assert client.request("missing")["error"]["code"] == -32601
     assert client.call("missing")["error"]["code"] == -32602
-    for args in ({}, {"project": board.name, "profile": "8layer"},
-                 {"project": board.name, "edge": "bad"}, {"project": board.name, "unknown": 1},
-                 {"project": 123}, {"project": ""}, {"project": "\x00"}):
+    for args in (
+        {},
+        {"project": board.name, "profile": "8layer"},
+        {"project": board.name, "edge": "bad"},
+        {"project": board.name, "unknown": 1},
+        {"project": 123},
+        {"project": ""},
+        {"project": "\x00"},
+    ):
         assert client.request("tools/call", {"name": "dfm_check", "arguments": args})["error"]["code"] == -32602
-    for message, code in (([], -32600), ({"jsonrpc": "1.0", "id": 88, "method": "ping"}, -32600),
-                          ({"jsonrpc": "2.0", "id": True, "method": "ping"}, -32600)):
+    for message, code in (
+        ([], -32600),
+        ({"jsonrpc": "1.0", "id": 88, "method": "ping"}, -32600),
+        ({"jsonrpc": "2.0", "id": True, "method": "ping"}, -32600),
+    ):
         client.send(message)
         assert client.receive()["error"]["code"] == code
     client.process.stdin.write(b'{broken\n\xff\n{"bad":NaN}\n')
@@ -294,8 +326,13 @@ def test_invalid_requests_and_recovery(session):
     for _ in range(3):
         assert client.receive()["error"]["code"] == -32700
     client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 20}})
-    client.send({"jsonrpc": "2.0", "method": "tools/call", "params": {
-        "name": "dfm_render_svg", "arguments": {"project": board.name, "output": "unasked.svg"}}})
+    client.send(
+        {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {"name": "dfm_render_svg", "arguments": {"project": board.name, "output": "unasked.svg"}},
+        }
+    )
     assert client.request("ping")["result"] == {}  # No notification responses or side effects.
     assert not output.exists()
     assert value(client.call("dfm_stats", project=board.name))["units"] == "mm"

@@ -3,24 +3,24 @@
 The runner deliberately reports only results returned by the client or files
 observed on disk. Unknown client result shapes stop the affected operation.
 """
+
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Callable
 
-from dfm_agent.parser import parse
 from dfm_agent.fix.planner import plan
-
+from dfm_agent.parser import parse
 
 SCRIPT_DIR = Path(__file__).resolve().parents[1] / "scripts" / "desktop"
 MIN_CLIENT_VERSION = (4, 1, 118)
@@ -73,14 +73,18 @@ def find_cli(explicit=None):
     if os.name != "nt":
         return None
     roots = [
-        os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
         os.environ.get("LOCALAPPDATA"),
     ]
     relative = (
-        "嘉立创EDA专业版/lceda-pro.exe", "JLCEDA Pro/lceda-pro.exe",
-        "JLCEDA-Pro/lceda-pro.exe", "LcedaPro/lceda-pro.exe",
+        "嘉立创EDA专业版/lceda-pro.exe",
+        "JLCEDA Pro/lceda-pro.exe",
+        "JLCEDA-Pro/lceda-pro.exe",
+        "LcedaPro/lceda-pro.exe",
         "Programs/嘉立创EDA专业版/lceda-pro.exe",
-        "Programs/JLCEDA Pro/lceda-pro.exe", "Programs/lceda-pro/lceda-pro.exe",
+        "Programs/JLCEDA Pro/lceda-pro.exe",
+        "Programs/lceda-pro/lceda-pro.exe",
     )
     for root in filter(None, roots):
         for suffix in relative:
@@ -127,9 +131,7 @@ def _set_step(report, key, status, **details):
 
 def _write_report(report):
     report["updated_at"] = _now()
-    Path(report["report_path"]).write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    Path(report["report_path"]).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _parse_json_output(output):
@@ -193,7 +195,8 @@ def _primitive_ids(project):
                     continue
                 kind = record[0]
                 if kind == "LINE" and len(record) >= 10:
-                    float(record[9]); int(record[4])
+                    float(record[9])
+                    int(record[4])
                     for i in (5, 6, 7, 8):
                         float(record[i])
                     if int(record[4]) != 11:
@@ -234,12 +237,14 @@ def _target_id(action, ids):
 def _invoke(cli, session, script, timeout=180000):
     completed = subprocess.run(
         [cli, "invoke", "--session", session, "--code-file", str(script), "--timeout", str(timeout)],
-        capture_output=True, text=True, timeout=(timeout / 1000) + 30, check=False,
+        capture_output=True,
+        text=True,
+        timeout=(timeout / 1000) + 30,
+        check=False,
     )
     if completed.returncode:
         raise RuntimeError(
-            f"invoke exited with code {completed.returncode}: "
-            f"{(completed.stderr or completed.stdout).strip()}"
+            f"invoke exited with code {completed.returncode}: {(completed.stderr or completed.stdout).strip()}"
         )
     parsed = _parse_json_output(completed.stdout)
     return _unwrap(parsed), parsed
@@ -253,13 +258,16 @@ def _dfm_command(arguments, result_path):
     """Use the public CLI with argv (including Unicode paths) and retain evidence."""
     completed = subprocess.run(
         [sys.executable, "-m", "dfm_agent", *map(str, arguments)],
-        capture_output=True, text=True, encoding="utf-8", timeout=180, check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+        check=False,
     )
     if completed.returncode:
         raise RuntimeError((completed.stderr or completed.stdout).strip())
     result = _parse_json_output(completed.stdout)
-    result_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n",
-                           encoding="utf-8")
+    result_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return result
 
 
@@ -286,8 +294,9 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
         save()
         step = "offline_fix"
         progress("步骤 3/5：离线写回 fixed.eprj2……")
-        written = _dfm_command(["fix", working, "--apply", "-o", fixed, "--format", "json"],
-                               run_dir / "fix-result.json")
+        written = _dfm_command(
+            ["fix", working, "--apply", "-o", fixed, "--format", "json"], run_dir / "fix-result.json"
+        )
         if not fixed.is_file():
             raise RuntimeError("fix 没有生成 fixed.eprj2；请检查写回结果")
         report["project"]["fixed_path"] = str(fixed)
@@ -299,8 +308,7 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
         cli = find_cli(cli_path)
         if not cli:
             raise RuntimeError("未找到桌面 CLI；用 -CliPath 指定 lceda-pro.exe")
-        help_result = subprocess.run([cli, "--help"], capture_output=True, text=True,
-                                     timeout=30, check=False)
+        help_result = subprocess.run([cli, "--help"], capture_output=True, text=True, timeout=30, check=False)
         version, version_tuple = _client_version((help_result.stdout or "") + (help_result.stderr or ""))
         if help_result.returncode or not _version_ok(version_tuple):
             raise RuntimeError("无法确认客户端版本至少为 4.1.118")
@@ -311,8 +319,9 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
         progress("步骤 4/5：桌面分别打开修复前副本和 fixed.eprj2，运行原生 DRC……")
         for label, target in (("before", working), ("after", fixed)):
             step = "open_" + label
-            opened = subprocess.run([cli, "open", "--path", str(target)], capture_output=True,
-                                    text=True, timeout=120, check=False)
+            opened = subprocess.run(
+                [cli, "open", "--path", str(target)], capture_output=True, text=True, timeout=120, check=False
+            )
             if opened.returncode:
                 raise RuntimeError((opened.stderr or opened.stdout).strip())
             session = _session_id(_unwrap(_parse_json_output(opened.stdout)))
@@ -322,17 +331,21 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
             _set_step(report, step, "success", path=str(target), session_id=session)
             step = "activate_" + label
             value, _ = _invoke(cli, session, SCRIPT_DIR / "open-and-activate.js")
-            if not (isinstance(value, dict) and value.get("ready") is True
-                    and value.get("activated") is True and value.get("documentReady") is True
-                    and value.get("uuid") and value.get("tab")):
+            if not (
+                isinstance(value, dict)
+                and value.get("ready") is True
+                and value.get("activated") is True
+                and value.get("documentReady") is True
+                and value.get("uuid")
+                and value.get("tab")
+            ):
                 raise RuntimeError(f"PCB 未确认就绪：{value!r}")
             _set_step(report, step, "success", result=value)
             step = "drc_" + label
             value, _ = _invoke(cli, session, SCRIPT_DIR / f"drc-{label}.js")
             count = count_drc_violations(value)
             report[f"drc_{label}_violation_count"] = count
-            _set_step(report, step, "success" if count is not None else "partial",
-                      result=value, violation_count=count)
+            _set_step(report, step, "success" if count is not None else "partial", result=value, violation_count=count)
             save()
             if count is None:
                 raise RuntimeError("原生 DRC 结果没有可据实计数的违规列表")
@@ -342,8 +355,11 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
         gerber_dir.mkdir()
         progress(f"步骤 5/5：导出 Gerber；请在客户端保存对话框选择：{gerber_dir}")
         value, _ = _invoke(cli, sessions[-1], SCRIPT_DIR / "gerber.js")
-        observed = [{"path": str(p.resolve()), "size_bytes": p.stat().st_size}
-                    for p in gerber_dir.rglob("*") if p.is_file() and p.stat().st_size > 0]
+        observed = [
+            {"path": str(p.resolve()), "size_bytes": p.stat().st_size}
+            for p in gerber_dir.rglob("*")
+            if p.is_file() and p.stat().st_size > 0
+        ]
         report["gerber_files"] = observed
         if not observed or not isinstance(value, dict) or value.get("fileReturned") is not True:
             raise RuntimeError("未确认 Gerber 导出并落盘")
@@ -354,8 +370,13 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
     finally:
         for session in sessions:
             try:
-                closed = subprocess.run([cli, "session", "close", "--session", session, "--destroy"],
-                                        capture_output=True, text=True, timeout=30, check=False)
+                closed = subprocess.run(
+                    [cli, "session", "close", "--session", session, "--destroy"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
                 if closed.returncode:
                     raise RuntimeError((closed.stderr or closed.stdout).strip())
                 _unwrap(_parse_json_output(closed.stdout))
@@ -369,9 +390,15 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
     return report
 
 
-def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
-                 input_fn: Callable[[str], str] = input,
-                 progress_fn: Callable[[str], None] = print, mode="offline"):
+def run_workflow(
+    project,
+    cli_path=None,
+    output_dir=None,
+    dry_run=False,
+    input_fn: Callable[[str], str] = input,
+    progress_fn: Callable[[str], None] = print,
+    mode="offline",
+):
     """Run a copy-isolated Windows workflow, or return a report for dry-run."""
     if mode not in ("offline", "cli"):
         raise ValueError("mode must be offline or cli")
@@ -451,21 +478,26 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
     report["client"]["cli_path"] = cli
     progress("步骤 2/8：检查桌面客户端版本……")
     try:
-        help_result = subprocess.run([cli, "--help"], capture_output=True, text=True,
-                                     timeout=30, check=False)
+        help_result = subprocess.run([cli, "--help"], capture_output=True, text=True, timeout=30, check=False)
         help_text = (help_result.stdout or "") + "\n" + (help_result.stderr or "")
         version, version_tuple = _client_version(help_text)
     except Exception as exc:
         return fail("client_version", str(exc), "在命令提示符运行 lceda-pro --help，确认 CLI 可启动。")
     if help_result.returncode != 0 or not version:
-        return fail("client_version", "无法从 lceda-pro --help 输出中读取客户端版本。",
-                    "确认安装的是嘉立创EDA专业版 CLI，并检查 lceda-pro --help 输出。")
+        return fail(
+            "client_version",
+            "无法从 lceda-pro --help 输出中读取客户端版本。",
+            "确认安装的是嘉立创EDA专业版 CLI，并检查 lceda-pro --help 输出。",
+        )
     report["client"]["version"] = version
     _set_step(report, "client_version", "success", version=version)
     save()
     if not _version_ok(version_tuple):
-        return fail("client_version_gate", f"客户端版本 {version} 低于要求的 4.1.118。",
-                    "升级嘉立创EDA专业版至 4.1.118 或更高版本后重试。")
+        return fail(
+            "client_version_gate",
+            f"客户端版本 {version} 低于要求的 4.1.118。",
+            "升级嘉立创EDA专业版至 4.1.118 或更高版本后重试。",
+        )
 
     run_dir = Path(report_path).parent
     working_dir = run_dir / "working-copy"
@@ -503,8 +535,9 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
 
     progress("步骤 5/8：在客户端打开工程副本并激活 PCB……")
     try:
-        opened = subprocess.run([cli, "open", "--path", str(working)], capture_output=True,
-                                text=True, timeout=120, check=False)
+        opened = subprocess.run(
+            [cli, "open", "--path", str(working)], capture_output=True, text=True, timeout=120, check=False
+        )
         if opened.returncode:
             raise RuntimeError((opened.stderr or opened.stdout).strip() or f"exit {opened.returncode}")
         open_raw = _parse_json_output(opened.stdout)
@@ -519,9 +552,14 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
     save()
     try:
         value, raw = _invoke(cli, session, SCRIPT_DIR / "open-and-activate.js")
-        if not (isinstance(value, dict) and value.get("ready") is True
-                and value.get("activated") is True and value.get("documentReady") is True
-                and value.get("uuid") and value.get("tab")):
+        if not (
+            isinstance(value, dict)
+            and value.get("ready") is True
+            and value.get("activated") is True
+            and value.get("documentReady") is True
+            and value.get("uuid")
+            and value.get("tab")
+        ):
             raise RuntimeError(f"PCB 未确认就绪和激活：{value!r}")
     except Exception as exc:
         return fail("activate_pcb", str(exc), "在客户端手动打开并激活 PCB 文档，检查 CLI 会话后重试。")
@@ -535,20 +573,27 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
         return fail("drc_before", str(exc), "确认 PCB 已激活；在客户端运行原生 DRC，并把错误输出发回。")
     before_count = count_drc_violations(before)
     report["drc_before_violation_count"] = before_count
-    _set_step(report, "drc_before", "success" if before_count is not None else "partial",
-              violation_count=before_count, result=before)
+    _set_step(
+        report,
+        "drc_before",
+        "success" if before_count is not None else "partial",
+        violation_count=before_count,
+        result=before,
+    )
     save()
     if before_count is None:
-        return fail("drc_before_count", "DRC 调用已返回，但结果形状没有可据实计数的列表。",
-                    "检查报告中的原始 DRC 结果；确认客户端返回的违规数组字段后再启用计数。")
+        return fail(
+            "drc_before_count",
+            "DRC 调用已返回，但结果形状没有可据实计数的列表。",
+            "检查报告中的原始 DRC 结果；确认客户端返回的违规数组字段后再启用计数。",
+        )
 
     progress("步骤 7/8：应用修复计划……")
     modifications = []
     for number, action in enumerate(applicable, 1):
         primitive_id, reason = _target_id(action, id_map)
         if reason:
-            item = {"action": action.get("action"), "target": action.get("target"),
-                    "reason": reason}
+            item = {"action": action.get("action"), "target": action.get("target"), "reason": reason}
             modifications.append({**item, "status": "manual_review"})
             _set_step(report, f"apply_fix_{number}", "skipped", **item)
             save()
@@ -567,10 +612,15 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
             value, raw = _invoke(cli, session, invoke_file)
             if not (isinstance(value, dict) and value.get("callCompleted") is True):
                 raise RuntimeError(f"修改调用没有确认完成：{value!r}")
-            item = {"action": action["action"], "target": action["target"],
-                    "primitive_id": primitive_id, "requested_value_mm": action["after"],
-                    "requested_value_native": action["after"] / 0.0254,
-                    "status": "success", "result": value}
+            item = {
+                "action": action["action"],
+                "target": action["target"],
+                "primitive_id": primitive_id,
+                "requested_value_mm": action["after"],
+                "requested_value_native": action["after"] / 0.0254,
+                "status": "success",
+                "result": value,
+            }
             modifications.append(item)
             _set_step(
                 report,
@@ -594,8 +644,10 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
         manual = [a for a in report["plan"] if a.get("action") == "manual_review"]
         if manual:
             progress(f"以下 {len(manual)} 项需要人工复核，脚本不会自动改动：{manual}")
-        prompt = ("请切换到嘉立创EDA专业版，确认当前打开的是报告所列工作副本；"
-                  "保存修改按 Ctrl+S，必要的人工复核也在副本上完成。保存完成后按回车继续：")
+        prompt = (
+            "请切换到嘉立创EDA专业版，确认当前打开的是报告所列工作副本；"
+            "保存修改按 Ctrl+S，必要的人工复核也在副本上完成。保存完成后按回车继续："
+        )
         try:
             input_fn(prompt)
         except Exception as exc:
@@ -620,8 +672,13 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
         return fail("drc_after", str(exc), "在客户端重新运行原生 DRC，并保存该错误输出。")
     after_count = count_drc_violations(after)
     report["drc_after_violation_count"] = after_count
-    _set_step(report, "drc_after", "success" if after_count is not None else "partial",
-              violation_count=after_count, result=after)
+    _set_step(
+        report,
+        "drc_after",
+        "success" if after_count is not None else "partial",
+        violation_count=after_count,
+        result=after,
+    )
     save()
 
     gerber_dir = run_dir / "gerber"
@@ -636,8 +693,7 @@ def run_workflow(project, cli_path=None, output_dir=None, dry_run=False,
         if path.is_file():
             observed.append({"path": str(path.resolve()), "size_bytes": path.stat().st_size})
     report["gerber_files"] = observed
-    _set_step(report, "export_gerber", "success" if observed else "failed",
-              api_result=value, files=observed)
+    _set_step(report, "export_gerber", "success" if observed else "failed", api_result=value, files=observed)
     if not observed:
         report["status"] = "partial"
         report["next_step"] = f"Gerber 文件未在指定目录观察到；检查客户端保存对话框并将文件保存到 {gerber_dir}。"

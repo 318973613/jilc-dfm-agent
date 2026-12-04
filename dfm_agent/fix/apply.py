@@ -1,22 +1,40 @@
 from copy import deepcopy
+
+from dfm_agent.fix.planner import LIMIT_REASON, _pad_resize_has_clearance, validate_limit
 from dfm_agent.rules.engine import check
-from dfm_agent.fix.planner import _pad_resize_has_clearance, LIMIT_REASON, validate_limit
-from .incremental import IncrementalCheck, resized, connectivity
+
+from .incremental import IncrementalCheck, connectivity, resized
 
 
-def apply_plan(board, fix_plan, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", max_auto_actions=None, _report=None):
+def apply_plan(
+    board,
+    fix_plan,
+    rules_path=None,
+    layers=2,
+    copper="1oz",
+    profile=None,
+    edge="cnc",
+    process="standard",
+    max_auto_actions=None,
+    _report=None,
+):
     validate_limit(max_auto_actions)
     working = deepcopy(board)
-    initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))["violations"]
+    initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))[
+        "violations"
+    ]
     verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
     network = connectivity(board)
     current = initial
     results = []
     attempted = 0
     for action in fix_plan["actions"]:
-        result = dict(action); kind = action["action"]
+        result = dict(action)
+        kind = action["action"]
         if kind == "manual_review":
-            result["status"] = "manual_review"; results.append(result); continue
+            result["status"] = "manual_review"
+            results.append(result)
+            continue
         if max_auto_actions is not None and attempted >= max_auto_actions:
             result.update(status="manual_review", reason=LIMIT_REASON)
             results.append(result)
@@ -24,35 +42,63 @@ def apply_plan(board, fix_plan, rules_path=None, layers=2, copper="1oz", profile
         attempted += 1
         target = action["target"]
         try:
-            typ, number = target.split(":"); idx = int(number)
+            typ, number = target.split(":")
+            idx = int(number)
             candidate = resized(working, action)
             before = current
             after = verifier.recheck(working, candidate, current, target)
             baseline = {v["object"]: v["measured_mm"] for v in before if v["rule_id"] == "min_clearance"}
-            new_clearance = [v for v in after if v["rule_id"] == "min_clearance" and
-                             (v["object"] not in baseline or v["measured_mm"] < baseline[v["object"]])]
-            remaining_rules = {"widen_track": "min_track_width", "increase_via_diameter": "min_via_annular_ring",
-                               "increase_pad_size": "min_pth_annular_ring"}
+            new_clearance = [
+                v
+                for v in after
+                if v["rule_id"] == "min_clearance"
+                and (v["object"] not in baseline or v["measured_mm"] < baseline[v["object"]])
+            ]
+            remaining_rules = {
+                "widen_track": "min_track_width",
+                "increase_via_diameter": "min_via_annular_ring",
+                "increase_pad_size": "min_pth_annular_ring",
+            }
             remaining_target = any(v["rule_id"] == remaining_rules.get(kind) and v["object"] == target for v in after)
             pad_gate = True
             if kind == "increase_pad_size":
                 # Use the selected clearance rule even when no violation was reported.
                 from dfm_agent.rules.engine import load_rules
+
                 _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
-                pad_gate = _pad_resize_has_clearance(working, idx, *action["after"],
-                    next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0))
-            if len(after) <= len(before) and not new_clearance and not remaining_target and pad_gate and connectivity(candidate) == network:
+                pad_gate = _pad_resize_has_clearance(
+                    working,
+                    idx,
+                    *action["after"],
+                    next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0),
+                )
+            if (
+                len(after) <= len(before)
+                and not new_clearance
+                and not remaining_target
+                and pad_gate
+                and connectivity(candidate) == network
+            ):
                 verifier.accept(candidate, target)
                 current = after
-                working = candidate; result["status"] = "applied"
+                working = candidate
+                result["status"] = "applied"
             else:
-                result["status"] = "rolled_back"; result["reason"] = "验证闸门失败：违规未减少/目标未消除/新增间距违规"
+                result["status"] = "rolled_back"
+                result["reason"] = "验证闸门失败：违规未减少/目标未消除/新增间距违规"
         except (IndexError, ValueError, KeyError, TypeError):
-            result["status"] = "rolled_back"; result["reason"] = "动作目标无效"
+            result["status"] = "rolled_back"
+            result["reason"] = "动作目标无效"
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
-    return working, {"actions": results, "violations_before": len(initial), "violations_after": len(final), "network_unchanged": connectivity(board) == connectivity(working), "remaining_violations": final}
+    return working, {
+        "actions": results,
+        "violations_before": len(initial),
+        "violations_after": len(final),
+        "network_unchanged": connectivity(board) == connectivity(working),
+        "remaining_violations": final,
+    }
 
 
 def board_connectivity(board):
-    return ([(t.net, tuple(map(tuple,t.points))) for t in board.tracks], [(v.net,tuple(v.xy)) for v in board.vias])
+    return ([(t.net, tuple(map(tuple, t.points))) for t in board.tracks], [(v.net, tuple(v.xy)) for v in board.vias])

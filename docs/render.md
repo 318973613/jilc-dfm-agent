@@ -40,9 +40,9 @@ Python 调用：
 from dfm_agent.models import Board
 from dfm_agent.render import render, render_svg
 
-board = Board.from_json('tests/fixtures/bad_board.json')
-svg_text = render_svg(board)             # 不写文件
-render(board, '/tmp/preview.svg')         # 写文件，返回 Path
+board = Board.from_json("tests/fixtures/bad_board.json")
+svg_text = render_svg(board)  # 不写文件
+render(board, "/tmp/preview.svg")  # 写文件，返回 Path
 ```
 
 ## quickstart 实测与解析问题记录

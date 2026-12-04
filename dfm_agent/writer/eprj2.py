@@ -130,7 +130,7 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
                 if len(shape) < 3:
                     raise ValueError(f"{target} 的 PAD 尺寸字段不完整")
                 paths = [(10, 1), (10, 2)]
-            pending.setdefault(line_index, []).extend(zip(paths, (width, height)))
+            pending.setdefault(line_index, []).extend(zip(paths, (width, height), strict=False))
         else:
             raise ValueError(f"已应用动作无法映射到 PCB 原生图元：{target} / {kind}")
 
@@ -184,13 +184,22 @@ def _document_rows(db: sqlite3.Connection):
 
 
 def _object_counts(board) -> tuple[int, int, int, int, int]:
-    return (len(board.tracks), len(board.vias), len(board.pads), len(board.texts),
-            len(board.board_outline))
+    return (len(board.tracks), len(board.vias), len(board.pads), len(board.texts), len(board.board_outline))
 
 
-def write_applied_actions(source, output, board_results, *, rules=None, layers=2,
-                          copper="1oz", profile=None, edge="cnc", process="standard",
-                          force=False) -> Path | None:
+def write_applied_actions(
+    source,
+    output,
+    board_results,
+    *,
+    rules=None,
+    layers=2,
+    copper="1oz",
+    profile=None,
+    edge="cnc",
+    process="standard",
+    force=False,
+) -> Path | None:
     """Write only `applied` actions to a verified copy and atomically publish it.
 
     ``board_results`` is an iterable of ``(parsed_board, fix_result)`` pairs, with
@@ -200,9 +209,19 @@ def write_applied_actions(source, output, board_results, *, rules=None, layers=2
     output = Path(output).expanduser().absolute()
     if source.suffix.lower() == ".epro2":
         from .epro2 import write_applied_actions as write_v3
-        return write_v3(source, output, board_results, rules=rules, layers=layers,
-                        copper=copper, profile=profile, edge=edge, process=process,
-                        force=force)
+
+        return write_v3(
+            source,
+            output,
+            board_results,
+            rules=rules,
+            layers=layers,
+            copper=copper,
+            profile=profile,
+            edge=edge,
+            process=process,
+            force=force,
+        )
     if source.suffix.lower() != ".eprj2":
         suffix = source.suffix.lower()
         if suffix in (".epro", ".epro2", ".json"):
@@ -243,18 +262,24 @@ def write_applied_actions(source, output, board_results, *, rules=None, layers=2
         for action in actions:
             target = str(action.get("target", ""))
             if _package_pad(baselines[key], action):
-                skipped_by_board[key].append({
-                    "target": target, "action": action.get("action"),
-                    "reason": _PACKAGE_PAD_REASON,
-                })
+                skipped_by_board[key].append(
+                    {
+                        "target": target,
+                        "action": action.get("action"),
+                        "reason": _PACKAGE_PAD_REASON,
+                    }
+                )
                 continue
             try:
                 data, _ = _target_updates(data, [action])
             except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError) as exc:
-                skipped_by_board[key].append({
-                    "target": target, "action": action.get("action"),
-                    "reason": f"需人工（无法映射到 PCB 原生图元：{exc}）",
-                })
+                skipped_by_board[key].append(
+                    {
+                        "target": target,
+                        "action": action.get("action"),
+                        "reason": f"需人工（无法映射到 PCB 原生图元：{exc}）",
+                    }
+                )
                 continue
             mapped.append(action)
             mapped_count += 1
@@ -286,8 +311,7 @@ def write_applied_actions(source, output, board_results, *, rules=None, layers=2
                 db.execute("UPDATE documents SET dataStr=? WHERE rowid=?", (patched, rowid))
 
         reparsed = parse_all(temp)
-        by_key = {(getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", ""))): board
-                  for board in reparsed}
+        by_key = {(getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", ""))): board for board in reparsed}
         for key, before in baselines.items():
             after = by_key.get(key)
             if after is None:

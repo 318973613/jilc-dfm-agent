@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Build a silent, subtitled 100–120-second DFM demo draft from local samples."""
+
 from __future__ import annotations
 
 import argparse
-from functools import lru_cache
 import json
 import os
-from pathlib import Path
 import re
 import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
+from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
-
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "demo" / "out"
@@ -69,13 +69,29 @@ def find_font() -> Path:
     if fc_match:
         result = subprocess.run(
             [fc_match, "-f", "%{family}|%{file}", ":lang=zh-cn"],
-            capture_output=True, text=True, check=False,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         family, _, filename = result.stdout.partition("|")
-        if any(key in family.lower() for key in (
-            "noto sans cjk", "source han", "wenquanyi", "ar pl", "pingfang",
-            "songti sc", "heiti sc", "microsoft yahei", "simhei", "simsun",
-        )) and Path(filename).is_file():
+        if (
+            any(
+                key in family.lower()
+                for key in (
+                    "noto sans cjk",
+                    "source han",
+                    "wenquanyi",
+                    "ar pl",
+                    "pingfang",
+                    "songti sc",
+                    "heiti sc",
+                    "microsoft yahei",
+                    "simhei",
+                    "simsun",
+                )
+            )
+            and Path(filename).is_file()
+        ):
             return Path(filename)
     raise SystemExit(
         "No Chinese font found. Install fonts-noto-cjk (Debian/Ubuntu: "
@@ -98,8 +114,12 @@ def find_mono_font() -> ImageFont.FreeTypeFont:
     # different from its proportional SC face, even in the same TTC file.
     fc_match = shutil.which("fc-match")
     if fc_match:
-        result = subprocess.run([fc_match, "-f", "%{file}|%{index}|%{family}", "Noto Sans Mono CJK SC"],
-                                capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            [fc_match, "-f", "%{file}|%{index}|%{family}", "Noto Sans Mono CJK SC"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         filename, _, rest = result.stdout.partition("|")
         index, _, family = rest.partition("|")
         if "Noto Sans Mono CJK" in family and Path(filename).is_file():
@@ -115,6 +135,7 @@ def ffmpeg_path() -> str:
         return binary
     try:
         import imageio_ffmpeg
+
         return imageio_ffmpeg.get_ffmpeg_exe()
     except ImportError as exc:
         raise SystemExit("ffmpeg is required; install ffmpeg or `python -m pip install imageio-ffmpeg`.") from exc
@@ -129,8 +150,12 @@ def clean_environment() -> dict[str, str]:
     env = os.environ.copy()
     for key in list(env):
         if key.endswith("_API_KEY") or key in {
-            "OPENAI_BASE_URL", "DFM_VENDOR", "DFM_API_KEY_ENV", "DFM_MODEL",
-            "DFM_API", "DFM_BASE_URL",
+            "OPENAI_BASE_URL",
+            "DFM_VENDOR",
+            "DFM_API_KEY_ENV",
+            "DFM_MODEL",
+            "DFM_API",
+            "DFM_BASE_URL",
         }:
             env.pop(key, None)
     env["PYTHONIOENCODING"] = "utf-8"
@@ -139,15 +164,19 @@ def clean_environment() -> dict[str, str]:
     return env
 
 
-def run_cli(args: list[str], shown: str, output_file: Path, cwd: Path,
-            source: Path) -> str:
+def run_cli(args: list[str], shown: str, output_file: Path, cwd: Path, source: Path) -> str:
     result = subprocess.run(
-        args, cwd=cwd, env=clean_environment(), text=True,
-        encoding="utf-8", errors="replace", capture_output=True,
+        args,
+        cwd=cwd,
+        env=clean_environment(),
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
     )
     stdout = result.stdout
     if result.stderr:
-        stdout = (stdout.rstrip() + "\n\n[stderr]\n" + result.stderr.strip() + "\n")
+        stdout = stdout.rstrip() + "\n\n[stderr]\n" + result.stderr.strip() + "\n"
     for path, replacement in (
         (str(source.resolve()), source.name),
         (str(cwd.resolve()), "."),
@@ -160,8 +189,7 @@ def run_cli(args: list[str], shown: str, output_file: Path, cwd: Path,
     return stdout
 
 
-def text_wrap_pixels(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont,
-                     max_width: int) -> list[str]:
+def text_wrap_pixels(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_width: int) -> list[str]:
     output: list[str] = []
     for raw in text.splitlines() or [""]:
         if not raw:
@@ -179,9 +207,16 @@ def text_wrap_pixels(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeT
     return output or [""]
 
 
-def terminal_base(title: str, command: str, subtitle: str,
-                  font_cjk: ImageFont.FreeTypeFont, font_mono: ImageFont.FreeTypeFont,
-                  page: int, pages: int, lines: list[str]) -> Image.Image:
+def terminal_base(
+    title: str,
+    command: str,
+    subtitle: str,
+    font_cjk: ImageFont.FreeTypeFont,
+    font_mono: ImageFont.FreeTypeFont,
+    page: int,
+    pages: int,
+    lines: list[str],
+) -> Image.Image:
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 116), fill="#121c2e")
@@ -215,8 +250,14 @@ def terminal_base(title: str, command: str, subtitle: str,
     return image
 
 
-def card(title: str, subtitle: str, body: list[str], font_cjk: ImageFont.FreeTypeFont,
-         font_mono: ImageFont.FreeTypeFont, accent: str = "#53d6b2") -> Image.Image:
+def card(
+    title: str,
+    subtitle: str,
+    body: list[str],
+    font_cjk: ImageFont.FreeTypeFont,
+    font_mono: ImageFont.FreeTypeFont,
+    accent: str = "#53d6b2",
+) -> Image.Image:
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 12), fill=accent)
@@ -239,14 +280,20 @@ def card(title: str, subtitle: str, body: list[str], font_cjk: ImageFont.FreeTyp
     return image
 
 
-def wrap_output(text: str, draw: ImageDraw.ImageDraw,
-                font: ImageFont.FreeTypeFont) -> list[str]:
+def wrap_output(text: str, draw: ImageDraw.ImageDraw, font: ImageFont.FreeTypeFont) -> list[str]:
     return text_wrap_pixels(draw, text.rstrip() or "(命令无标准输出)", font, 1690)
 
 
-def terminal_frames(scene: str, command: str, output: str, subtitle: str,
-                    duration: float, font_cjk: ImageFont.FreeTypeFont,
-                    font_mono: ImageFont.FreeTypeFont, frame_no: int) -> list[tuple[Path, float]]:
+def terminal_frames(
+    scene: str,
+    command: str,
+    output: str,
+    subtitle: str,
+    duration: float,
+    font_cjk: ImageFont.FreeTypeFont,
+    font_mono: ImageFont.FreeTypeFont,
+    frame_no: int,
+) -> list[tuple[Path, float]]:
     temp = Image.new("RGB", (1, 1))
     draw = ImageDraw.Draw(temp)
     lines = wrap_output(output, draw, font_mono)
@@ -258,10 +305,16 @@ def terminal_frames(scene: str, command: str, output: str, subtitle: str,
     page_seconds = duration / pages
     entries = []
     for index in range(pages):
-        page_lines = lines[index * per_page:(index + 1) * per_page]
+        page_lines = lines[index * per_page : (index + 1) * per_page]
         image = terminal_base(
-            scene, command, subtitle, font_cjk, font_mono,
-            index + 1, pages, page_lines,
+            scene,
+            command,
+            subtitle,
+            font_cjk,
+            font_mono,
+            index + 1,
+            pages,
+            page_lines,
         )
         target = OUT / "frames" / f"{frame_no:03d}_{index + 1:02d}.png"
         image.save(target)
@@ -269,9 +322,15 @@ def terminal_frames(scene: str, command: str, output: str, subtitle: str,
     return entries
 
 
-def make_report_frame(source: Path, title: str, subtitle: str, mobile: bool,
-                      font_cjk: ImageFont.FreeTypeFont,
-                      font_mono: ImageFont.FreeTypeFont, frame_no: int) -> Path:
+def make_report_frame(
+    source: Path,
+    title: str,
+    subtitle: str,
+    mobile: bool,
+    font_cjk: ImageFont.FreeTypeFont,
+    font_mono: ImageFont.FreeTypeFont,
+    frame_no: int,
+) -> Path:
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 76), fill="#121c2e")
@@ -282,8 +341,13 @@ def make_report_frame(source: Path, title: str, subtitle: str, mobile: bool,
         rendered = screenshot.resize((round(screenshot.width * scale), round(screenshot.height * scale)))
         x = (1920 - rendered.width) // 2
         y = 88 + (835 - rendered.height) // 2
-        draw.rounded_rectangle((x - 16, y - 20, x + rendered.width + 16, y + rendered.height + 20),
-                               radius=20, fill="#18263a", outline="#71809a", width=2)
+        draw.rounded_rectangle(
+            (x - 16, y - 20, x + rendered.width + 16, y + rendered.height + 20),
+            radius=20,
+            fill="#18263a",
+            outline="#71809a",
+            width=2,
+        )
         image.paste(rendered, (x, y))
         draw_text(draw, (x, 85), "390 px viewport", font=font_mono, fill="#a9bad0")
     else:
@@ -323,9 +387,7 @@ def browser_screenshots(html: Path, stem: str) -> tuple[Path, Path]:
     return desktop, mobile
 
 
-
-def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
-                         frame_no: int) -> Path:
+def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont, frame_no: int) -> Path:
     data = json.loads(source.read_text(encoding="utf-8"))
     aggregate = data["aggregate"]
     if set(aggregate) != set(RULE_LABELS):
@@ -334,19 +396,17 @@ def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 12), fill="#53d6b2")
-    draw_text(draw, (96, 66), "可信度 · 变异基准结果",
-              font=load_font(find_font(), 48), fill="#f4f7fb")
-    draw_text(draw, (100, 137), "来源：benchmarks/results.json   ·   变异基准，非真实缺陷分布",
-              font=font_cjk, fill="#aebed2")
+    draw_text(draw, (96, 66), "可信度 · 变异基准结果", font=load_font(find_font(), 48), fill="#f4f7fb")
+    draw_text(
+        draw, (100, 137), "来源：benchmarks/results.json   ·   变异基准，非真实缺陷分布", font=font_cjk, fill="#aebed2"
+    )
 
     left, right = 96, 1824
     name_x, detection_x, repair_x = 122, 760, 1320
     draw.rounded_rectangle((left, 205, right, 266), radius=12, fill="#18263a")
     draw_text(draw, (name_x, 222), "规则类别", font=font_cjk, fill="#53d6b2")
-    draw_text(draw, (detection_x, 222), "检出率（TP / 正例）",
-              font=font_cjk, fill="#53d6b2")
-    draw_text(draw, (repair_x, 222), "自动修复复检通过率",
-              font=font_cjk, fill="#53d6b2")
+    draw_text(draw, (detection_x, 222), "检出率（TP / 正例）", font=font_cjk, fill="#53d6b2")
+    draw_text(draw, (repair_x, 222), "自动修复复检通过率", font=font_cjk, fill="#53d6b2")
 
     row_y = 277
     row_height = 81
@@ -357,41 +417,46 @@ def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
         recall = item.get("recall")
         detection = "N/A" if recall is None else f"{recall:.1%}   {item['tp']}/{positive_total}"
         repair = item.get("repair")
-        repair_value = "—" if repair is None else (
-            f"{repair['success_rate']:.1%}   {repair['passed']}/{repair['eligible']}"
+        repair_value = (
+            "—" if repair is None else (f"{repair['success_rate']:.1%}   {repair['passed']}/{repair['eligible']}")
         )
         y = row_y + index * row_height
         if index % 2 == 0:
-            draw.rounded_rectangle((left, y, right, y + row_height - 5),
-                                   radius=10, fill="#111c2c")
+            draw.rounded_rectangle((left, y, right, y + row_height - 5), radius=10, fill="#111c2c")
         draw_text(draw, (name_x, y + 19), label, font=font_cjk, fill="#f0f4fa")
         draw_text(draw, (detection_x, y + 19), detection, font=small, fill="#d7e0ed")
         draw_text(draw, (repair_x, y + 19), repair_value, font=small, fill="#d7e0ed")
 
-    draw_text(draw, (122, 870),
-              "— 表示该规则没有自动修复项；通过率分母为可自动修复的变异缺陷。",
-              font=font_cjk, fill="#aebed2")
+    draw_text(
+        draw,
+        (122, 870),
+        "— 表示该规则没有自动修复项；通过率分母为可自动修复的变异缺陷。",
+        font=font_cjk,
+        fill="#aebed2",
+    )
     draw.rectangle((0, 958, 1920, 1080), fill="#07101d")
-    draw_text(draw, (78, 980),
-              "检出率为变异标注样本召回率，不代表真实工程缺陷分布。",
-              font=font_cjk, fill="#fff3c4")
+    draw_text(draw, (78, 980), "检出率为变异标注样本召回率，不代表真实工程缺陷分布。", font=font_cjk, fill="#fff3c4")
     target = OUT / "frames" / f"{frame_no:03d}.png"
     image.save(target)
     return target
 
 
-def make_field_test_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
-                          font_mono: ImageFont.FreeTypeFont, frame_no: int) -> Path:
+def make_field_test_frame(
+    source: Path, font_cjk: ImageFont.FreeTypeFont, font_mono: ImageFont.FreeTypeFont, frame_no: int
+) -> Path:
     """Build field-test claims from the published report, not duplicated constants."""
     report = source.read_text(encoding="utf-8")
     sample_section = report.split("## 来源与样本身份", 1)[1].split("## 内部结构实查", 1)[0]
     project_count = sum(bool(re.match(r"^\| 0[1-8] \|", row)) for row in sample_section.splitlines())
     crash_free = bool(re.search(r"本轮真实样本重跑未出现需新增修复的崩溃", report))
-    parser_fixes = sum(bool(re.search(pattern, report)) for pattern in (
-        r"完成 ZIP 分派与 archive\.py",
-        r"根因在 `epru\._array_record\(\)` 的 ATTR 转换",
-        r"修复在 V3 解析处只把 ROUND",
-    ))
+    parser_fixes = sum(
+        bool(re.search(pattern, report))
+        for pattern in (
+            r"完成 ZIP 分派与 archive\.py",
+            r"根因在 `epru\._array_record\(\)` 的 ATTR 转换",
+            r"修复在 V3 解析处只把 ROUND",
+        )
+    )
     if project_count != 8 or parser_fixes == 0:
         raise RuntimeError("docs/field-test.md is missing the expected sample table or parser-fix records")
 
@@ -399,22 +464,22 @@ def make_field_test_frame(source: Path, font_cjk: ImageFont.FreeTypeFont,
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 12), fill="#53d6b2")
     draw_text(draw, (100, 70), "真实工程实地测试", font=load_font(find_font(), 52), fill="#f4f7fb")
-    draw_text(draw, (104, 148), "来源：docs/field-test.md · 公开样本与解析器回归记录",
-              font=font_cjk, fill="#aebed2")
-    metrics = [(f"{project_count} 个", "公开开源工程"),
-               ("0 个" if crash_free else "待核对", "崩溃"),
-               (f"{parser_fixes} 个", "发现并修复的解析问题")]
+    draw_text(draw, (104, 148), "来源：docs/field-test.md · 公开样本与解析器回归记录", font=font_cjk, fill="#aebed2")
+    metrics = [
+        (f"{project_count} 个", "公开开源工程"),
+        ("0 个" if crash_free else "待核对", "崩溃"),
+        (f"{parser_fixes} 个", "发现并修复的解析问题"),
+    ]
     x_positions = [105, 690, 1275]
-    for x, (value, label) in zip(x_positions, metrics):
-        draw.rounded_rectangle((x, 300, x + 500, 610), radius=22,
-                               fill="#111c2c", outline="#2b4058", width=2)
+    for x, (value, label) in zip(x_positions, metrics, strict=False):
+        draw.rounded_rectangle((x, 300, x + 500, 610), radius=22, fill="#111c2c", outline="#2b4058", width=2)
         draw_text(draw, (x + 42, 360), value, font=load_font(find_font(), 66), fill="#53d6b2")
         draw_text(draw, (x + 42, 485), label, font=load_font(find_font(), 31), fill="#d7e0ed")
-    draw_text(draw, (106, 720), "样本身份与修复细节可在 field-test.md 复核；真实样本本轮只读。",
-              font=font_cjk, fill="#aebed2")
+    draw_text(
+        draw, (106, 720), "样本身份与修复细节可在 field-test.md 复核；真实样本本轮只读。", font=font_cjk, fill="#aebed2"
+    )
     draw.rectangle((0, 958, 1920, 1080), fill="#07101d")
-    draw_text(draw, (78, 980), "统计直接读取实地测试记录；工程本体未复制进仓库。",
-              font=font_cjk, fill="#fff3c4")
+    draw_text(draw, (78, 980), "统计直接读取实地测试记录；工程本体未复制进仓库。", font=font_cjk, fill="#fff3c4")
     target = OUT / "frames" / f"{frame_no:03d}.png"
     image.save(target)
     return target
@@ -440,19 +505,21 @@ def mcp_demo_excerpt(source: Path) -> str:
         raise RuntimeError(f"No text transcript found in {source}")
     lines = match.group(1).splitlines()
     start = lines.index("user")
-    end = next(i for i in range(start, len(lines))
-               if "mcp: dfm/dfm_check (completed)" in lines[i])
-    return "\n".join(lines[start:end + 1]) + "\n"
+    end = next(i for i in range(start, len(lines)) if "mcp: dfm/dfm_check (completed)" in lines[i])
+    return "\n".join(lines[start : end + 1]) + "\n"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--quickstart", type=Path,
-        default=Path(os.environ.get(
-            "DFM_DEMO_QUICKSTART",
-            str(Path.home() / "LCEDA-Pro" / "example-projects" / "示例工程_快速入门.eprj2"),
-        )),
+        "--quickstart",
+        type=Path,
+        default=Path(
+            os.environ.get(
+                "DFM_DEMO_QUICKSTART",
+                str(Path.home() / "LCEDA-Pro" / "example-projects" / "示例工程_快速入门.eprj2"),
+            )
+        ),
         help="path to the real quickstart .eprj2 (or set DFM_DEMO_QUICKSTART)",
     )
     args = parser.parse_args()
@@ -472,7 +539,8 @@ def main() -> int:
         "DFM Agent：嘉立创EDA AI辅助可制造性检查与自动修复",
         TAG,
         ["quickstart：真实工程样例  ·  bad_board：故意违规夹具", "检查、修复试算、预览和中文报告"],
-        font_cjk, font_mono,
+        font_cjk,
+        font_mono,
     )
     title_path = OUT / "frames" / f"{frame_no:03d}.png"
     title_image.save(title_path)
@@ -499,7 +567,6 @@ def main() -> int:
         shutil.copy2(source, staged_source)
         (folder / "out").mkdir(parents=True, exist_ok=True)
         check_path = folder / "check.json"
-        render_path = Path("out") / "board.svg"
         report_path = folder / "out" / "report.html"
         source_arg = staged_source.name
         shown_prefix = f"cd demo/out/work/{sample_name} && dfm-agent"
@@ -507,8 +574,18 @@ def main() -> int:
             ("stats", ["stats", source_arg], folder / "stats.txt", "统计板级对象"),
             ("check", ["check", source_arg, "--profile", "2layer", "--edge", "cnc"], check_path, "运行 DFM 检查"),
             ("fix", ["fix", source_arg, "--dry-run", "--format", "text"], folder / "fix.txt", "修复计划 dry-run"),
-            ("render", ["render", source_arg, "--check", "check.json", "-o", "out/board.svg"], folder / "render.txt", "生成 SVG 板图预览"),
-            ("report", ["report", source_arg, "--profile", "2layer", "--edge", "cnc", "-o", "out/report.html"], folder / "report.txt", "生成单文件 HTML 报告"),
+            (
+                "render",
+                ["render", source_arg, "--check", "check.json", "-o", "out/board.svg"],
+                folder / "render.txt",
+                "生成 SVG 板图预览",
+            ),
+            (
+                "report",
+                ["report", source_arg, "--profile", "2layer", "--edge", "cnc", "-o", "out/report.html"],
+                folder / "report.txt",
+                "生成单文件 HTML 报告",
+            ),
         ]
         for step, arguments, output_path, title in steps:
             shown = f"{shown_prefix} {shlex.join(arguments)}"
@@ -519,15 +596,33 @@ def main() -> int:
                 arguments = [*arguments, "--format", "text"]
                 shown = f"{shown_prefix} {shlex.join(arguments)}"
                 stdout = run_cli([*cli, *arguments], shown, folder / "check.txt", folder, staged_source)
-            entries.extend(terminal_frames(
-                f"{sample_name} / {title}", shown, stdout,
-                scene_subtitles[step], 4.5, font_cjk, font_mono, frame_no,
-            ))
+            entries.extend(
+                terminal_frames(
+                    f"{sample_name} / {title}",
+                    shown,
+                    stdout,
+                    scene_subtitles[step],
+                    4.5,
+                    font_cjk,
+                    font_mono,
+                    frame_no,
+                )
+            )
             frame_no += 1
         desktop, mobile = browser_screenshots(report_path, sample_name)
         for screenshot, title, caption, is_mobile in (
-            (desktop, f"{sample_name} 报告 · 桌面宽度", "桌面视口 1920 px；HTML 报告由 headless Chromium 实际截图。", False),
-            (mobile, f"{sample_name} 报告 · 手机宽度", "窄屏视口 390 px；这是浏览器响应式预览，不代表手机实机验证。", True),
+            (
+                desktop,
+                f"{sample_name} 报告 · 桌面宽度",
+                "桌面视口 1920 px；HTML 报告由 headless Chromium 实际截图。",
+                False,
+            ),
+            (
+                mobile,
+                f"{sample_name} 报告 · 手机宽度",
+                "窄屏视口 390 px；这是浏览器响应式预览，不代表手机实机验证。",
+                True,
+            ),
         ):
             frame = make_report_frame(screenshot, title, caption, is_mobile, font_cjk, font_mono, frame_no)
             entries.append((frame, 4))
@@ -546,20 +641,43 @@ def main() -> int:
     synthetic_output = synthetic_folder / "demo_synthetic_fixed.eprj2"
     make_synthetic_eprj2(synthetic_source)
     synthetic_steps = [
-        ("check", ["check", synthetic_source.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
-         synthetic_folder / "check_before.txt", "寫回前檢查", "先检查合成板上的窄线问题；本镜头使用演示用合成工程。"),
-        ("fix", ["fix", synthetic_source.name, "--apply", "-o", synthetic_output.name, "--format", "text"],
-         synthetic_folder / "fix_apply.txt", "写回到工程副本", "执行 fix --apply -o 副本；源工程保留，画面注明演示用合成工程。"),
-        ("check", ["check", synthetic_output.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
-         synthetic_folder / "check_after.txt", "副本写回后复检", "再检查输出副本，对比修复前后的离线规则结果。"),
+        (
+            "check",
+            ["check", synthetic_source.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
+            synthetic_folder / "check_before.txt",
+            "寫回前檢查",
+            "先检查合成板上的窄线问题；本镜头使用演示用合成工程。",
+        ),
+        (
+            "fix",
+            ["fix", synthetic_source.name, "--apply", "-o", synthetic_output.name, "--format", "text"],
+            synthetic_folder / "fix_apply.txt",
+            "写回到工程副本",
+            "执行 fix --apply -o 副本；源工程保留，画面注明演示用合成工程。",
+        ),
+        (
+            "check",
+            ["check", synthetic_output.name, "--profile", "2layer", "--edge", "cnc", "--format", "text"],
+            synthetic_folder / "check_after.txt",
+            "副本写回后复检",
+            "再检查输出副本，对比修复前后的离线规则结果。",
+        ),
     ]
-    for step, arguments, output_path, title, subtitle in synthetic_steps:
+    for _step, arguments, output_path, title, subtitle in synthetic_steps:
         shown = f"cd demo/out/work/synthetic_writeback && dfm-agent {shlex.join(arguments)}"
         stdout = run_cli([*cli, *arguments], shown, output_path, synthetic_folder, synthetic_source)
-        entries.extend(terminal_frames(
-            f"合成工程 / {title}", shown, stdout, subtitle, 4.3,
-            font_cjk, font_mono, frame_no,
-        ))
+        entries.extend(
+            terminal_frames(
+                f"合成工程 / {title}",
+                shown,
+                stdout,
+                subtitle,
+                4.3,
+                font_cjk,
+                font_mono,
+                frame_no,
+            )
+        )
         frame_no += 1
 
     field_path = ROOT / "docs" / "field-test.md"
@@ -570,9 +688,14 @@ def main() -> int:
     mcp_path = ROOT / "samples" / "mcp_e2e" / "codex_gpt-6.1-sol.md"
     mcp_command = "读取 samples/mcp_e2e/codex_gpt-6.1-sol.md · Codex → MCP dfm_check"
     mcp_frame_entries = terminal_frames(
-        "真实模型端到端 / MCP 调用片段", mcp_command, mcp_demo_excerpt(mcp_path),
-        "展示记录中的 Codex 请求与 MCP dfm_check 调用回执。", 5.5,
-        font_cjk, font_mono, frame_no,
+        "真实模型端到端 / MCP 调用片段",
+        mcp_command,
+        mcp_demo_excerpt(mcp_path),
+        "展示记录中的 Codex 请求与 MCP dfm_check 调用回执。",
+        5.5,
+        font_cjk,
+        font_mono,
+        frame_no,
     )
     entries.extend(mcp_frame_entries)
     frame_no += 1
@@ -583,9 +706,14 @@ def main() -> int:
         ("Windows 桌面实录占位：Gerber 导出", "展示原生导出过程、输出目录与实际 Gerber 文件；完成后替换本占位卡。"),
     ]
     for title, subtitle in desktop_segments:
-        image = card(title, subtitle,
-                     ["待替换：Windows 嘉立创 EDA 专业版真实桌面录屏", "只录制实际完成的操作和结果，不添加未验证的成功提示。"],
-                     font_cjk, font_mono, accent="#efad55")
+        image = card(
+            title,
+            subtitle,
+            ["待替换：Windows 嘉立创 EDA 专业版真实桌面录屏", "只录制实际完成的操作和结果，不添加未验证的成功提示。"],
+            font_cjk,
+            font_mono,
+            accent="#efad55",
+        )
         path = OUT / "frames" / f"{frame_no:03d}.png"
         image.save(path)
         entries.append((path, 7 if "Gerber" not in title else 6))
@@ -595,7 +723,8 @@ def main() -> int:
         "DFM Agent · GitHub",
         TAG,
         ["https://github.com/318973613/jilc-dfm-agent", "离线 CLI、报告桌面/窄屏截图已生成；桌面实录与配音待补"],
-        font_cjk, font_mono,
+        font_cjk,
+        font_mono,
     )
     ending_path = OUT / "frames" / f"{frame_no:03d}.png"
     ending.save(ending_path)
@@ -612,14 +741,45 @@ def main() -> int:
     lines.append(f"file '{entries[-1][0].resolve()}" + "'")
     concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     video = OUT / "demo_draft.mp4"
-    audit = {"frames": len(entries), "missing_glyphs": [],
-             "fonts": {key: "".join(sorted(chars)) for key, chars in GLYPH_AUDIT.items()}}
+    audit = {
+        "frames": len(entries),
+        "missing_glyphs": [],
+        "fonts": {key: "".join(sorted(chars)) for key, chars in GLYPH_AUDIT.items()},
+    }
     (OUT / "glyph_audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     result = subprocess.run(
-        [ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0",
-         "-i", "frames.txt", "-vf", "fps=30,format=yuv420p", "-t", f"{total_duration:g}", "-an",
-         "-c:v", "libx264", "-threads", "2", "-preset", "medium", "-crf", "22", "-movflags", "+faststart", "demo_draft.mp4"],
-        cwd=OUT, capture_output=True, text=True,
+        [
+            ffmpeg_path(),
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            "frames.txt",
+            "-vf",
+            "fps=30,format=yuv420p",
+            "-t",
+            f"{total_duration:g}",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "2",
+            "-preset",
+            "medium",
+            "-crf",
+            "22",
+            "-movflags",
+            "+faststart",
+            "demo_draft.mp4",
+        ],
+        cwd=OUT,
+        capture_output=True,
+        text=True,
     )
     if result.returncode:
         raise RuntimeError("ffmpeg failed:\n" + result.stderr)

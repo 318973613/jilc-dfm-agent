@@ -1,4 +1,5 @@
 """Shared optional paths for tests that use locally installed board projects."""
+
 import os
 from pathlib import Path
 
@@ -15,9 +16,7 @@ def _optional_directory(variable, default, label):
 @pytest.fixture
 def example_projects_dir():
     """Official EasyEDA examples; defaults to ~/LCEDA-Pro/example-projects."""
-    return _optional_directory(
-        "DFM_EXAMPLE_PROJECTS", "~/LCEDA-Pro/example-projects", "Official example projects"
-    )
+    return _optional_directory("DFM_EXAMPLE_PROJECTS", "~/LCEDA-Pro/example-projects", "Official example projects")
 
 
 @pytest.fixture

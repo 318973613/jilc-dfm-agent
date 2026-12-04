@@ -1,17 +1,23 @@
+import argparse
 import json
 import sys
-import argparse
-from dfm_agent.parser import parse as _parse_project, parse_all as _parse_project_all
 
-from dfm_agent.rules.engine import check, resolve_profile
+from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
-from dfm_agent.fix import plan, apply_plan
+from dfm_agent.parser import parse as _parse_project
+from dfm_agent.parser import parse_all as _parse_project_all
+from dfm_agent.rules.engine import check, resolve_profile
 
 
 def parse(path):
     board = _parse_project(path)
     if len(board.pcbs) > 1:
-        raise ValueError('工程含多个 PCB；请使用 python -m dfm_agent.parser check "工程路径" 按板分组检查，或增加 --pcb "名称或序号" 选择单板')
+        raise ValueError(
+            (
+                "工程含多个 PCB；请使用 python -m dfm_agent.parser "
+                'check "工程路径" 按板分组检查，或增加 --pcb "名称或序号" 选择单板'
+            )
+        )
     return board
 
 
@@ -20,7 +26,7 @@ def _boards(path, pcb=None):
     if str(path).lower().endswith(".json"):
         board = Board.from_json(path)
         if pcb not in (None, "1", getattr(board, "pcb_name", None)):
-            raise ValueError(f'Board JSON 只有一块板，找不到 PCB“{pcb}”')
+            raise ValueError(f"Board JSON 只有一块板，找不到 PCB“{pcb}”")
         return [board]
     return _parse_project_all(path, pcb)
 
@@ -33,32 +39,56 @@ def _pcb_label(board, boards):
 
 
 def _check_board(board, args):
-    result = check(board, args.rules, args.layers, args.copper,
-                   profile=args.profile, edge=args.edge, process=args.process)
+    result = check(
+        board, args.rules, args.layers, args.copper, profile=args.profile, edge=args.edge, process=args.process
+    )
     return result
 
 
 def _fix_board(board, args):
     profile, source, count = resolve_profile(board, args.profile, args.layers)
-    fix_plan = plan(board, args.rules, args.layers, args.copper,
-                    profile=profile, edge=args.edge, process=args.process,
-                    max_auto_actions=args.max_auto_actions)
-    _, verification = apply_plan(board, fix_plan, args.rules, args.layers, args.copper,
-                                 profile=profile, edge=args.edge, process=args.process,
-                                 max_auto_actions=args.max_auto_actions)
-    result = {"plan": fix_plan, "verification": verification,
-              "profile": profile, "profile_source": source,
-              "detected_copper_layer_count": count}
-    if source != 'user' and count > 6:
-        result['layer_notice'] = f'检测到{count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核'
+    fix_plan = plan(
+        board,
+        args.rules,
+        args.layers,
+        args.copper,
+        profile=profile,
+        edge=args.edge,
+        process=args.process,
+        max_auto_actions=args.max_auto_actions,
+    )
+    _, verification = apply_plan(
+        board,
+        fix_plan,
+        args.rules,
+        args.layers,
+        args.copper,
+        profile=profile,
+        edge=args.edge,
+        process=args.process,
+        max_auto_actions=args.max_auto_actions,
+    )
+    result = {
+        "plan": fix_plan,
+        "verification": verification,
+        "profile": profile,
+        "profile_source": source,
+        "detected_copper_layer_count": count,
+    }
+    if source != "user" and count > 6:
+        result["layer_notice"] = f"检测到{count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
     return result
 
 
 def _grouped_results(boards, values):
     if len(boards) == 1:
         return values[0]
-    return {"pcbs": [{"name": _pcb_label(board, boards), "check": value}
-                     for board, value in zip(boards, values)]}
+    return {
+        "pcbs": [
+            {"name": _pcb_label(board, boards), "check": value} for board, value in zip(boards, values, strict=False)
+        ]
+    }
+
 
 def _display_values(value):
     """Copy CLI geometry output, rounding mm values without changing calculations."""
@@ -89,62 +119,72 @@ def _layer_notice(board):
     elif count == 6:
         profile = "6layer"
     else:
-        return (f"检测到{count}层；当前仅提供2/4/6层 profile，请按实际工艺明确选择"
-                "最接近的配置")
+        return f"检测到{count}层；当前仅提供2/4/6层 profile，请按实际工艺明确选择最接近的配置"
     return f"检测到{count}层，建议 --profile {profile}"
 
 
 def _text_summary(command, result):
     limit = 6
-    source = '用户指定' if result['profile_source'] == 'user' else result['profile_source']
+    source = "用户指定" if result["profile_source"] == "user" else result["profile_source"]
     if command == "check":
         findings = result["violations"]
-        lines = [f"DFM 检查摘要（{source} → {result['profile']}）", f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
-                 f"发现违规：{len(findings)} 条（离线规则结果）"]
+        lines = [
+            f"DFM 检查摘要（{source} → {result['profile']}）",
+            f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
+            f"发现违规：{len(findings)} 条（离线规则结果）",
+        ]
         if result.get("layer_notice"):
             lines.append(result["layer_notice"])
         for item in findings[:limit]:
-            lines += [f"- {item['object']}：{item['rule_id']}",
-                      f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}"]
+            lines += [
+                f"- {item['object']}：{item['rule_id']}",
+                f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}",
+            ]
     else:
         verification = result["verification"]
         findings = verification["actions"]
         statuses = {"applied": "试算通过", "manual_review": "人工复核", "rolled_back": "已回滚"}
-        counts = {key: sum(a['status'] == key for a in findings) for key in statuses}
+        counts = {key: sum(a["status"] == key for a in findings) for key in statuses}
         writeback = result.get("writeback")
         if writeback:
-            title = ("修复副本摘要（已写回并复检）" if writeback.get("output")
-                     else "修复写回摘要（未生成副本）")
+            title = "修复副本摘要（已写回并复检）" if writeback.get("output") else "修复写回摘要（未生成副本）"
         else:
             title = "修复试算摘要（dry-run，未写回工程）"
-        lines = [f"{title}（{source} → {result['profile']}）",
-                 f"违规：{verification['violations_before']} → {verification['violations_after']} 条",
-                 "；".join(f"{label}：{counts[key]}" for key, label in statuses.items()),
-                 f"网络连接保持不变：{'是' if verification['network_unchanged'] else '否'}"]
-        if result.get('layer_notice'):
-            lines.append(result['layer_notice'])
+        lines = [
+            f"{title}（{source} → {result['profile']}）",
+            f"违规：{verification['violations_before']} → {verification['violations_after']} 条",
+            "；".join(f"{label}：{counts[key]}" for key, label in statuses.items()),
+            f"网络连接保持不变：{'是' if verification['network_unchanged'] else '否'}",
+        ]
+        if result.get("layer_notice"):
+            lines.append(result["layer_notice"])
         if writeback and writeback.get("output"):
             lines.append(f"副本：{writeback['output']}")
         if writeback and writeback.get("manual_actions"):
             lines.append(f"需人工写回：{len(writeback['manual_actions'])} 项")
         if writeback and writeback.get("note"):
             lines.append(writeback["note"])
-        manual_by_target = {item["target"]: item["reason"]
-                            for item in (writeback or {}).get("manual_actions", [])}
+        manual_by_target = {item["target"]: item["reason"] for item in (writeback or {}).get("manual_actions", [])}
         visible_findings = findings[:limit]
         visible_targets = {item["target"] for item in visible_findings}
-        visible_findings += [item for item in findings[limit:]
-                             if item["target"] in manual_by_target
-                             and item["target"] not in visible_targets]
+        visible_findings += [
+            item
+            for item in findings[limit:]
+            if item["target"] in manual_by_target and item["target"] not in visible_targets
+        ]
         for item in visible_findings:
             if item["target"] in manual_by_target:
-                lines += [f"- {item['target']}：{manual_by_target[item['target']]}；"
-                          f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
-                          f"  原因：{item['reason']}"]
+                lines += [
+                    f"- {item['target']}：{manual_by_target[item['target']]}；"
+                    f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
+                    f"  原因：{item['reason']}",
+                ]
             else:
-                lines += [f"- {item['target']}：{statuses.get(item['status'], item['status'])}；"
-                          f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
-                          f"  原因：{item['reason']}"]
+                lines += [
+                    f"- {item['target']}：{statuses.get(item['status'], item['status'])}；"
+                    f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
+                    f"  原因：{item['reason']}",
+                ]
     hidden_count = len(findings) - len(visible_findings) if command == "fix" else len(findings) - limit
     if hidden_count > 0:
         lines.append(f"另有 {hidden_count} 条；完整明细请使用 --format json。")
@@ -153,7 +193,13 @@ def _text_summary(command, result):
 
 def stats(board):
     result = {
-        "counts": {"tracks": len(board.tracks), "vias": len(board.vias), "pads": len(board.pads), "texts": len(board.texts), "board_outline": len(board.board_outline)},
+        "counts": {
+            "tracks": len(board.tracks),
+            "vias": len(board.vias),
+            "pads": len(board.pads),
+            "texts": len(board.texts),
+            "board_outline": len(board.board_outline),
+        },
         "min_track_width_mm": min((x.width for x in board.tracks), default=None),
         "min_via_hole_mm": min((x.hole for x in board.vias), default=None),
         "min_via_diameter_mm": min((x.diameter for x in board.vias), default=None),
@@ -173,18 +219,59 @@ def _main():
     sub = parser.add_subparsers(dest="command", required=True)
     p_try = sub.add_parser("try", help="离线生成演示工程并体验检查、修复、预览与报告全流程")
     p_try.add_argument("-o", "--output", default="out", help="演示输出目录（默认 out/）")
-    p_stats = sub.add_parser("stats"); p_stats.add_argument("project"); p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
-    p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz"); p_check.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
-    p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true", help="仅试算，不写回（默认）"); p_fix.add_argument("--apply",action="store_true", help="将通过安全闸门的动作写入工程副本"); p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用"); p_fix.add_argument("--force",action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
-    p_fix.description = '离线试算；--apply 可写回 SQLite .eprj2 或 V3 .epro2 副本（V3 仅 LINE 线宽、VIA 外径，待桌面验证）'
+    p_stats = sub.add_parser("stats")
+    p_stats.add_argument("project")
+    p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_check = sub.add_parser("check")
+    p_check.add_argument("project")
+    p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_check.add_argument("--rules")
+    p_check.add_argument("--layers", type=int, default=2)
+    p_check.add_argument("--copper", default="1oz")
+    p_check.add_argument(
+        "--process", choices=["standard", "fpc"], default="standard", help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值"
+    )
+    p_fix = sub.add_parser("fix")
+    p_fix.add_argument("project")
+    p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_fix.add_argument("--dry-run", action="store_true", help="仅试算，不写回（默认）")
+    p_fix.add_argument("--apply", action="store_true", help="将通过安全闸门的动作写入工程副本")
+    p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用")
+    p_fix.add_argument("--force", action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程")
+    p_fix.add_argument("--rules")
+    p_fix.add_argument("--layers", type=int, default=2)
+    p_fix.add_argument("--copper", default="1oz")
+    p_fix.add_argument(
+        "--process", choices=["standard", "fpc"], default="standard", help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值"
+    )
+    p_fix.description = (
+        "离线试算；--apply 可写回 SQLite .eprj2 或 V3 .epro2 副本（V3 仅 LINE 线宽、VIA 外径，待桌面验证）"
+    )
     p_fix.add_argument("--max-auto-actions", type=int, default=None, help="每板候选试算上限，默认不限")
     for p in (p_check, p_fix):
-        p.add_argument("--format", choices=["json", "text"], default="json",
-                       help="输出格式；text 为中文摘要，json 保留完整明细（默认）")
-    p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
-    p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
-    p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
-    p_render = sub.add_parser("render", help="生成 SVG 几何预览"); p_render.add_argument("project"); p_render.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_render.add_argument("--check"); p_render.add_argument("-o", "--output", required=True); p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
+        p.add_argument(
+            "--format",
+            choices=["json", "text"],
+            default="json",
+            help="输出格式；text 为中文摘要，json 保留完整明细（默认）",
+        )
+    p_agent = sub.add_parser("agent")
+    p_agent.add_argument("project")
+    p_agent.add_argument("request")
+    p_agent.add_argument("--api", choices=["chat", "responses"], default="chat")
+    p_bom = sub.add_parser("bom")
+    p_bom.add_argument("source")
+    p_bom.add_argument("--snapshot", default="data/jlc_parts_snapshot.csv")
+    p_bom.add_argument("--output")
+    p_desktop = sub.add_parser("desktop")
+    p_desktop.add_argument("project")
+    p_desktop.add_argument("--dry-run", action="store_true")
+    p_render = sub.add_parser("render", help="生成 SVG 几何预览")
+    p_render.add_argument("project")
+    p_render.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_render.add_argument("--check")
+    p_render.add_argument("-o", "--output", required=True)
+    p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
     p_report = sub.add_parser("report", help="生成单文件中文 HTML DFM 报告")
     p_report.add_argument("source", help="工程路径或 Board JSON")
     p_report.add_argument("--fixed", help="已写回修复副本路径；增加修复前后对比及独立复检")
@@ -192,20 +279,29 @@ def _main():
     p_report.add_argument("--profile", choices=["auto", "2layer", "4layer", "6layer"], default="auto")
     p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     p_report.add_argument("--process", choices=["standard", "fpc"], default="standard")
-    p_report.add_argument("--max-auto-fix", type=int, default=None, metavar="N", help="每板自动修复候选上限，默认不限（可选时间保护）")
+    p_report.add_argument(
+        "--max-auto-fix", type=int, default=None, metavar="N", help="每板自动修复候选上限，默认不限（可选时间保护）"
+    )
     p_report.add_argument("--agent", action="store_true", help="加入 Agent 中文解读；无密钥时使用离线模板")
     p_report.add_argument("-o", "--output", required=True, help="HTML 输出路径")
     from dfm_agent.agent.client import VENDOR_CHOICES
+
     for p in (p_agent, p_report):
-        p.add_argument("--vendor", choices=VENDOR_CHOICES, default=None,
-                       help="模型厂商，优先于 DFM_VENDOR；无密钥时使用离线模板")
+        p.add_argument(
+            "--vendor", choices=VENDOR_CHOICES, default=None, help="模型厂商，优先于 DFM_VENDOR；无密钥时使用离线模板"
+        )
     for p in (p_check, p_fix, p_agent):
-        p.add_argument("--profile", choices=["auto", "2layer", "4layer", "6layer"], default="auto",
-                       help="工艺档位；默认 auto 按检测到的铜层数选择，显式档位优先")
+        p.add_argument(
+            "--profile",
+            choices=["auto", "2layer", "4layer", "6layer"],
+            default="auto",
+            help="工艺档位；默认 auto 按检测到的铜层数选择，显式档位优先",
+        )
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
     if args.command == "try":
         from dfm_agent.quickstart import run_quickstart
+
         run_quickstart(args.output)
         return
     if args.command == "fix":
@@ -219,19 +315,21 @@ def _main():
             parser.error("fix --force 需要与 --apply 一起使用")
     if args.command == "render":
         from pathlib import Path
-        from dfm_agent.render import render, convert_png
+
+        from dfm_agent.render import convert_png, render
+
         boards = _boards(args.project, args.pcb)
         report = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
         for board in boards:
             selected_report = report
             if isinstance(report, dict) and report.get("pcbs"):
                 label = _pcb_label(board, boards)
-                selected_report = next((item["check"] for item in report["pcbs"]
-                                        if item.get("name") == label), None)
+                selected_report = next((item["check"] for item in report["pcbs"] if item.get("name") == label), None)
             output_path = Path(args.output)
             png_path = args.png or None
             if len(boards) > 1:
                 import re
+
                 slug = re.sub(r"[^\w.-]+", "_", _pcb_label(board, boards)).strip("_.") or "pcb"
                 output_path = output_path.with_name(f"{output_path.stem}-{slug}{output_path.suffix or '.svg'}")
                 if args.png:
@@ -248,40 +346,73 @@ def _main():
         return
     if args.command == "desktop":
         from dfm_agent.desktop import main as desktop_main
-        desktop_main(args.project); return
+
+        desktop_main(args.project)
+        return
     if args.command == "report":
-        from dfm_agent.report_html import create_report, create_multi_report
+        from dfm_agent.report_html import create_multi_report, create_report
+
         boards = _boards(args.source, args.pcb)
         from dfm_agent.agent.client import vendor_context
+
         with vendor_context(args.vendor):
             if len(boards) == 1:
-                output = create_report(boards[0], args.source, args.output, profile=args.profile,
-                                       edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix, fixed=args.fixed)
+                output = create_report(
+                    boards[0],
+                    args.source,
+                    args.output,
+                    profile=args.profile,
+                    edge=args.edge,
+                    agent=args.agent,
+                    process=args.process,
+                    max_auto_fix=args.max_auto_fix,
+                    fixed=args.fixed,
+                )
             else:
-                output = create_multi_report(boards, args.source, args.output, profile=args.profile,
-                                             edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix, fixed=args.fixed)
+                output = create_multi_report(
+                    boards,
+                    args.source,
+                    args.output,
+                    profile=args.profile,
+                    edge=args.edge,
+                    agent=args.agent,
+                    process=args.process,
+                    max_auto_fix=args.max_auto_fix,
+                    fixed=args.fixed,
+                )
         print(f"HTML 报告已写入 {output}")
         return
     if args.command == "agent":
         from dfm_agent.agent.runner import run
+
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
         from dfm_agent.agent.client import OpenAIClient
+
         try:
             client = OpenAIClient(api=args.api, vendor=args.vendor)
         except ValueError as exc:
             parser.error(str(exc))
         profile, _, _ = resolve_profile(board, args.profile)
-        path, _ = run(board,args.request,args.project,client, profile=profile, edge=args.edge)
+        path, _ = run(board, args.request, args.project, client, profile=profile, edge=args.edge)
         print(f"报告已写入 {path}")
         return
     if args.command == "bom":
-        from dfm_agent.bom import check as bom_check, extract_project
         from pathlib import Path
-        source=Path(args.source)
-        result=extract_project(source) if source.suffix.lower() not in ('.json',) else json.loads(source.read_text(encoding='utf-8'))
-        if args.output: Path(args.output).write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-        result=bom_check(result,args.snapshot)
-        print(json.dumps(result,ensure_ascii=False,indent=2)); return
+
+        from dfm_agent.bom import check as bom_check
+        from dfm_agent.bom import extract_project
+
+        source = Path(args.source)
+        result = (
+            extract_project(source)
+            if source.suffix.lower() not in (".json",)
+            else json.loads(source.read_text(encoding="utf-8"))
+        )
+        if args.output:
+            Path(args.output).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        result = bom_check(result, args.snapshot)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     boards = _boards(args.project, args.pcb)
     if args.command == "stats":
         result = _grouped_results(boards, [stats(board) for board in boards])
@@ -292,16 +423,28 @@ def _main():
         values = [_fix_board(board, args) for board in boards]
         if args.apply:
             from dfm_agent.writer import write_applied_actions
+
             write_applied_actions(
-                args.project, args.output, list(zip(boards, values)), rules=args.rules,
-                layers=args.layers, copper=args.copper, profile=args.profile, edge=args.edge,
-                process=args.process, force=args.force)
+                args.project,
+                args.output,
+                list(zip(boards, values, strict=False)),
+                rules=args.rules,
+                layers=args.layers,
+                copper=args.copper,
+                profile=args.profile,
+                edge=args.edge,
+                process=args.process,
+                force=args.force,
+            )
         result = _grouped_results(boards, values)
     result = _display_values(result)
     if getattr(args, "format", "json") == "text":
         if len(boards) > 1:
-            print("\n\n".join(f"PCB：{entry['name']}\n" + _text_summary(args.command, entry["check"])
-                               for entry in result["pcbs"]))
+            print(
+                "\n\n".join(
+                    f"PCB：{entry['name']}\n" + _text_summary(args.command, entry["check"]) for entry in result["pcbs"]
+                )
+            )
         else:
             print(_text_summary(args.command, result))
     else:
@@ -310,18 +453,22 @@ def _main():
 
 def main():
     """Present actionable CLI errors; tracebacks require explicit --debug."""
-    debug = '--debug' in sys.argv[1:]
+    debug = "--debug" in sys.argv[1:]
     original = sys.argv[:]
     if debug:
-        sys.argv[:] = [arg for arg in sys.argv if arg != '--debug']
+        sys.argv[:] = [arg for arg in sys.argv if arg != "--debug"]
     try:
         _main()
     except Exception as exc:
         if debug:
             import traceback
+
             traceback.print_exc()
-        print(f'错误：{exc}。请检查路径、文件/目录权限或在编辑器中重新导出工程；使用 --debug 查看异常栈。', file=sys.stderr)
-        raise SystemExit(2)
+        print(
+            f"错误：{exc}。请检查路径、文件/目录权限或在编辑器中重新导出工程；使用 --debug 查看异常栈。",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
     finally:
         sys.argv[:] = original
 

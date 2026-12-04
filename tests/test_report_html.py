@@ -1,14 +1,13 @@
-from html.parser import HTMLParser
-from collections import Counter
 import json
-from pathlib import Path
 import subprocess
 import sys
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
 
 from dfm_agent.models import Board
 from dfm_agent.report_html import create_report
 from dfm_agent.rules.engine import check
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,9 +56,26 @@ def test_report_agent_without_key_uses_marked_offline_template(tmp_path, monkeyp
 def test_report_cli_writes_html(tmp_path):
     source = ROOT / "tests/fixtures/bad_board.json"
     output = tmp_path / "cli-report.html"
-    result = subprocess.run([sys.executable, "-m", "dfm_agent", "report", str(source),
-                             "--profile", "2layer", "--edge", "cnc", "-o", str(output)],
-                            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "dfm_agent",
+            "report",
+            str(source),
+            "--profile",
+            "2layer",
+            "--edge",
+            "cnc",
+            "-o",
+            str(output),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
     assert "HTML 报告已写入" in result.stdout
     assert "<!doctype html>" in output.read_text(encoding="utf-8")
 
@@ -67,26 +83,27 @@ def test_report_cli_writes_html(tmp_path):
 def test_multi_report_disambiguates_duplicate_names_and_escapes_source(tmp_path):
     from dfm_agent.models import Track
     from dfm_agent.report_html import create_multi_report
-    boards = [Board(tracks=[Track(.08, 1, 'N', [(0, 0), (1, 0)])]) for _ in range(2)]
+
+    boards = [Board(tracks=[Track(0.08, 1, "N", [(0, 0), (1, 0)])]) for _ in range(2)]
     for index, board in enumerate(boards, 1):
-        board.pcb_name = 'PCB <重复>'
+        board.pcb_name = "PCB <重复>"
         board.pcb_index = index
-    source = tmp_path / r'project\1<&.epro2'
-    destination = create_multi_report(boards, source, tmp_path / 'multi.html')
-    text = destination.read_text(encoding='utf-8')
-    assert 'PCB：PCB &lt;重复&gt; (1)' in text
-    assert 'PCB：PCB &lt;重复&gt; (2)' in text
-    assert r'project\1&lt;&amp;.epro2' in text
+    source = tmp_path / r"project\1<&.epro2"
+    destination = create_multi_report(boards, source, tmp_path / "multi.html")
+    text = destination.read_text(encoding="utf-8")
+    assert "PCB：PCB &lt;重复&gt; (1)" in text
+    assert "PCB：PCB &lt;重复&gt; (2)" in text
+    assert r"project\1&lt;&amp;.epro2" in text
 
 
 def test_report_discloses_trial_limit_and_keeps_all_findings(tmp_path):
     from dfm_agent.models import Track
-    board = Board(tracks=[Track(.08, 1, str(i), [(0, i * 2), (1, i * 2)])
-                          for i in range(7)])
-    output = create_report(board, 'limited.json', tmp_path / 'limited.html', max_auto_fix=4)
-    text = output.read_text(encoding='utf-8')
-    assert '每板最多自动试算 4 项候选' in text
-    assert '超出的 3 项需人工复核' in text
+
+    board = Board(tracks=[Track(0.08, 1, str(i), [(0, i * 2), (1, i * 2)]) for i in range(7)])
+    output = create_report(board, "limited.json", tmp_path / "limited.html", max_auto_fix=4)
+    text = output.read_text(encoding="utf-8")
+    assert "每板最多自动试算 4 项候选" in text
+    assert "超出的 3 项需人工复核" in text
     parser = ReportParser()
     parser.feed(text)
     assert parser.findings == 7
@@ -95,15 +112,14 @@ def test_report_discloses_trial_limit_and_keeps_all_findings(tmp_path):
 def test_report_defaults_to_unlimited_and_multi_budget_is_per_pcb(tmp_path):
     from dfm_agent.models import Track
     from dfm_agent.report_html import create_multi_report
-    board = Board(tracks=[Track(.08, 1, str(i), [(0, i * 3), (1, i * 3)])
-                          for i in range(12)])
-    text = create_report(board, 'unlimited.json', tmp_path / 'unlimited.html').read_text()
-    assert text.count('通过：内存副本复验完成') == 12
-    assert '每板最多自动试算' not in text
-    text = create_multi_report([board, board], 'multi.json', tmp_path / 'multi-limit.html',
-                               max_auto_fix=1).read_text()
-    assert text.count('通过：内存副本复验完成') == 2
-    assert text.count('超出的 11 项需人工复核') == 2
+
+    board = Board(tracks=[Track(0.08, 1, str(i), [(0, i * 3), (1, i * 3)]) for i in range(12)])
+    text = create_report(board, "unlimited.json", tmp_path / "unlimited.html").read_text()
+    assert text.count("通过：内存副本复验完成") == 12
+    assert "每板最多自动试算" not in text
+    text = create_multi_report([board, board], "multi.json", tmp_path / "multi-limit.html", max_auto_fix=1).read_text()
+    assert text.count("通过：内存副本复验完成") == 2
+    assert text.count("超出的 11 项需人工复核") == 2
 
 
 class ComparisonParser(HTMLParser):
@@ -119,118 +135,145 @@ class ComparisonParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if 'id' in attrs:
-            self.ids.append(attrs['id'])
-        if attrs.get('data-modified') == 'true':
-            self.modified.append(attrs['id'])
-        if tag == 'tr' and 'data-before' in attrs:
-            self.row = attrs['data-rule']
+        if "id" in attrs:
+            self.ids.append(attrs["id"])
+        if attrs.get("data-modified") == "true":
+            self.modified.append(attrs["id"])
+        if tag == "tr" and "data-before" in attrs:
+            self.row = attrs["data-rule"]
             self.cells = []
-        if tag in ('td', 'th') and self.row is not None:
-            self.cell = ''
+        if tag in ("td", "th") and self.row is not None:
+            self.cell = ""
 
     def handle_data(self, data):
         if self.cell is not None:
             self.cell += data
 
     def handle_endtag(self, tag):
-        if tag in ('td', 'th') and self.cell is not None:
+        if tag in ("td", "th") and self.cell is not None:
             self.cells.append(self.cell)
             self.cell = None
-        if tag == 'tr' and self.row is not None:
+        if tag == "tr" and self.row is not None:
             self.counts[self.row] = tuple(map(int, self.cells[1:3]))
             self.row = None
 
 
 def assert_comparison_counts(html, before, after):
     parser = ComparisonParser(html)
-    a = Counter(v['rule_id'] for v in before['violations'])
-    b = Counter(v['rule_id'] for v in after['violations'])
-    assert parser.counts == {**{rule: (a[rule], b[rule]) for rule in a.keys() | b.keys()},
-                             'total': (sum(a.values()), sum(b.values()))}
+    a = Counter(v["rule_id"] for v in before["violations"])
+    b = Counter(v["rule_id"] for v in after["violations"])
+    assert parser.counts == {
+        **{rule: (a[rule], b[rule]) for rule in a.keys() | b.keys()},
+        "total": (sum(a.values()), sum(b.values())),
+    }
     assert len(parser.ids) == len(set(parser.ids))
     return parser
 
 
 def test_report_fixed_compares_persisted_values_and_rechecks(tmp_path):
-    from dfm_agent.models import Track, Via, Pad, Text
-    before = Board(tracks=[Track(.08, 1, 'N', [(0, 0), (3, 0)])],
-                   vias=[Via(.1, .2, 'N', (10, 10))],
-                   pads=[Pad('N', 1, (20, 20), 'RECT', .4, .4, .3)],
-                   texts=[Text(3, (30, 30), '<script>', .05, .5)])
+    from dfm_agent.models import Pad, Text, Track, Via
+
+    before = Board(
+        tracks=[Track(0.08, 1, "N", [(0, 0), (3, 0)])],
+        vias=[Via(0.1, 0.2, "N", (10, 10))],
+        pads=[Pad("N", 1, (20, 20), "RECT", 0.4, 0.4, 0.3)],
+        texts=[Text(3, (30, 30), "<script>", 0.05, 0.5)],
+    )
     after = Board.from_dict(before.to_dict())
-    after.tracks[0].width = .3
-    after.vias[0].diameter = .7
-    after.pads[0].width = .9
+    after.tracks[0].width = 0.3
+    after.vias[0].diameter = 0.7
+    after.pads[0].width = 0.9
     after.texts[0].height = 1.5
-    fixed = tmp_path / 'fixed.json'
+    fixed = tmp_path / "fixed.json"
     after.to_json(fixed)
-    output = create_report(before, 'original.json', tmp_path / 'comparison.html',
-                           fixed=fixed, profile='4layer', edge='vcut', process='fpc',
-                           max_auto_fix=0)
-    html = output.read_text(encoding='utf-8')
-    parser = assert_comparison_counts(html, check(before, profile='4layer', edge='vcut', process='fpc'),
-                                      check(after, profile='4layer', edge='vcut', process='fpc'))
-    assert set(parser.modified) == {f'{side}-{kind}-0' for side in ('before', 'after')
-                                    for kind in ('track', 'via', 'pad', 'text')}
-    assert '0.08 mm → 0.3 mm' in html
+    output = create_report(
+        before,
+        "original.json",
+        tmp_path / "comparison.html",
+        fixed=fixed,
+        profile="4layer",
+        edge="vcut",
+        process="fpc",
+        max_auto_fix=0,
+    )
+    html = output.read_text(encoding="utf-8")
+    parser = assert_comparison_counts(
+        html,
+        check(before, profile="4layer", edge="vcut", process="fpc"),
+        check(after, profile="4layer", edge="vcut", process="fpc"),
+    )
+    assert set(parser.modified) == {
+        f"{side}-{kind}-0" for side in ("before", "after") for kind in ("track", "via", "pad", "text")
+    }
+    assert "0.08 mm → 0.3 mm" in html
     assert 'data-field="diameter"' in html and 'data-field="height"' in html
-    assert '修复前后对比' in html and '复检结果：' in html
-    assert '<script>' not in html
-    assert '.comparison-drawings{grid-template-columns:1fr}' in html
-    assert before.tracks[0].width == .08
+    assert "修复前后对比" in html and "复检结果：" in html
+    assert "<script>" not in html
+    assert ".comparison-drawings{grid-template-columns:1fr}" in html
+    assert before.tracks[0].width == 0.08
 
 
 def test_try_report_comparison_matches_two_checks_and_writeback(tmp_path):
     from dfm_agent.parser import parse
-    directory = tmp_path / 'try'
-    subprocess.run([sys.executable, '-m', 'dfm_agent', 'try', '-o', str(directory)],
-                   cwd=ROOT, capture_output=True, text=True, check=True, timeout=60)
-    before = check(parse(directory / 'demo.eprj2'), profile='auto')
-    after = check(parse(directory / 'demo_fixed.eprj2'), profile='auto')
-    html = (directory / 'report.html').read_text(encoding='utf-8')
+
+    directory = tmp_path / "try"
+    subprocess.run(
+        [sys.executable, "-m", "dfm_agent", "try", "-o", str(directory)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    before = check(parse(directory / "demo.eprj2"), profile="auto")
+    after = check(parse(directory / "demo_fixed.eprj2"), profile="auto")
+    html = (directory / "report.html").read_text(encoding="utf-8")
     assert_comparison_counts(html, before, after)
-    assert '修复前后对比' in html
-    applied = json.loads((directory / 'fix_apply.json').read_text(encoding='utf-8'))
-    for action in applied['verification']['actions']:
-        if action['status'] == 'applied':
+    assert "修复前后对比" in html
+    applied = json.loads((directory / "fix_apply.json").read_text(encoding="utf-8"))
+    for action in applied["verification"]["actions"]:
+        if action["status"] == "applied":
             assert f'data-target="{action["target"]}"' in html
 
 
 def test_report_fixed_rejects_unrelated_object_geometry(tmp_path):
     import pytest
+
     from dfm_agent.models import Track
-    before = Board(tracks=[Track(.08, 1, 'N', [(0, 0), (1, 0)])])
-    after = Board(tracks=[Track(.3, 1, 'OTHER', [(0, 0), (1, 0)])])
-    fixed = tmp_path / 'other.json'
+
+    before = Board(tracks=[Track(0.08, 1, "N", [(0, 0), (1, 0)])])
+    after = Board(tracks=[Track(0.3, 1, "OTHER", [(0, 0), (1, 0)])])
+    fixed = tmp_path / "other.json"
     after.to_json(fixed)
-    with pytest.raises(ValueError, match='对象身份'):
-        create_report(before, 'original.json', tmp_path / 'report.html', fixed=fixed)
+    with pytest.raises(ValueError, match="对象身份"):
+        create_report(before, "original.json", tmp_path / "report.html", fixed=fixed)
 
 
 def test_multi_comparison_matches_pcb_ids_when_copy_order_changes(tmp_path):
     import sqlite3
+
     from dfm_agent.parser import parse_all
     from dfm_agent.report_html import create_multi_report
 
     def project(path, widths):
         with sqlite3.connect(path) as db:
-            db.execute('CREATE TABLE documents (uuid TEXT, docType INTEGER, display_title TEXT, dataStr TEXT)')
+            db.execute("CREATE TABLE documents (uuid TEXT, docType INTEGER, display_title TEXT, dataStr TEXT)")
             for identity, width in widths:
-                records = [['DOCTYPE', 'PCB'],
-                           ['LINE', 'line', 0, 'N', 1, 0, 0, 500, 0, width]]
-                db.execute('INSERT INTO documents VALUES (?, 3, ?, ?)',
-                           (identity, '同名板', '\n'.join(json.dumps(r) for r in records)))
+                records = [["DOCTYPE", "PCB"], ["LINE", "line", 0, "N", 1, 0, 0, 500, 0, width]]
+                db.execute(
+                    "INSERT INTO documents VALUES (?, 3, ?, ?)",
+                    (identity, "同名板", "\n".join(json.dumps(r) for r in records)),
+                )
 
-    source, fixed = tmp_path / 'original.eprj2', tmp_path / 'fixed.eprj2'
-    project(source, [('a', 1), ('b', 10)])
-    project(fixed, [('b', 10), ('a', 10)])
+    source, fixed = tmp_path / "original.eprj2", tmp_path / "fixed.eprj2"
+    project(source, [("a", 1), ("b", 10)])
+    project(fixed, [("b", 10), ("a", 10)])
     boards = parse_all(source)
     after = {b.pcb_id: b for b in parse_all(fixed)}
-    html = create_multi_report(boards, source, tmp_path / 'multi.html', fixed=fixed).read_text()
-    assert html.count('修复前后对比') == 2
+    html = create_multi_report(boards, source, tmp_path / "multi.html", fixed=fixed).read_text()
+    assert html.count("修复前后对比") == 2
     assert len(ComparisonParser(html).ids) == len(set(ComparisonParser(html).ids))
     sections = html.split('<section class="pcb-report">')[1:]
-    for board, section in zip(boards, sections):
+    for board, section in zip(boards, sections, strict=False):
         assert_comparison_counts(section, check(board), check(after[board.pcb_id]))
-    assert '未检测到已写回的尺寸变化' in html
+    assert "未检测到已写回的尺寸变化" in html
