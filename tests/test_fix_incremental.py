@@ -47,7 +47,9 @@ def test_bad_board_every_trial_matches_full_check(monkeypatch):
 
 
 def test_quickstart_and_seeded_mutations_every_trial_match_full_check(monkeypatch):
-    from benchmarks.mutate import load_examples, mutate
+    from benchmarks.mutate import load_examples, mutate, EXAMPLE_ROOT
+    if not (EXAMPLE_ROOT / '示例工程_快速入门.eprj2').exists():
+        pytest.skip(f'官方示例不存在：{EXAMPLE_ROOT}')
     boards = load_examples()
     compare_trials(boards['quickstart'], monkeypatch)
     for offset, base in enumerate(boards.values()):

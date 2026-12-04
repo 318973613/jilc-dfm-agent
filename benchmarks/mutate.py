@@ -5,13 +5,14 @@ positive has a valid control. Object indices remain stable because we only appen
 """
 from copy import deepcopy
 import math
+import os
 from pathlib import Path
 import random
 
 from dfm_agent.models import Board, Track, Via, Pad, Text
 from dfm_agent.parser.eprj2 import parse
 
-EXAMPLE_ROOT = Path('/home/sandbox/LCEDA-Pro/example-projects')
+EXAMPLE_ROOT = Path(os.environ.get('DFM_EXAMPLE_PROJECTS', str(Path.home() / 'LCEDA-Pro/example-projects')))
 EXAMPLES = {
     'quickstart': '示例工程_快速入门.eprj2',
     'color-silkscreen': '示例工程_彩色丝印设计.eprj2',
