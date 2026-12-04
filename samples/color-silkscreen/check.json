@@ -3,6 +3,9 @@
   "layers": 2,
   "copper": "1oz",
   "profile": "2layer",
+  "profile_source": "auto(检测到2层)",
+  "detected_copper_layer_count": 2,
   "edge": "cnc",
+  "process": "standard",
   "violations": []
 }

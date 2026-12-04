@@ -27,7 +27,7 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 
 解析器合并已启用的信号层/内电层设置与实际走线、圆弧、焊盘、铺铜及铜多边形使用的铜层，按层 ID 去重；不把丝印、阻焊、介质层及多层焊盘/通孔的公共层 12 算作额外铜层。≤2 层选择 `2layer`，3–4 层选择 `4layer`，≥5 层选择 `6layer`；超过 6 层同时提示按 6 层阈值检查并需按实际叠层复核。只有单面铜或无法识别层数时使用双面档。多 PCB 工程逐板选择。
 
-JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `profile_source`：例如 `"auto(检测到4层)"` 或显式指定时的 `"user"`；CLI 修复结果也记录这些字段。中文检查/修复摘要首行说明选择来源及档位。quickstart 自动选择 `2layer`，违规结果保持原基线。
+JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `profile_source`：例如 `"auto(检测到4层)"` 或显式指定时的 `"user"`；CLI 修复结果也记录这些字段。中文检查/修复摘要首行说明选择来源及档位。quickstart 自动选择 `2layer`，本次新增丝印板外提示见下方样例结果。
 
 | 规则 ID | 2layer | 4layer / 6layer | 核对与实现 |
 |---|---:|---:|---|
@@ -44,6 +44,9 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 | min_silk_width | 0.15 | 0.15 | 常规线性字符笔画宽；镂空字体0.2尚未单独识别 |
 | min_silk_height | 1.0 | 1.0 | 常规字符高度；镂空字体1.5尚未单独识别 |
 | silk_pad_overlap | 0.15 | 0.15 | 已覆盖正间距不足0.15的近似筛查；只用文字锚点笔画到焊盘的距离，不能代表整串文字实际边界 |
+| solder_mask_bridge | 1oz 0.10 / 2oz 0.13 | 同左 | 绿油等彩油常规桥宽；同层不同已知网络SMD铜边距筛查，warning，非实际开窗桥宽 |
+| silk_outside_board | 0 | 0 | 丝印文字估算包围盒越过闭合板框，warning，几何判断 |
+| silk_on_board_edge | 0.20 | 0.20 | **经验值**，估算包围盒距板边不足阈值，warning |
 | acute_trace_angle | 90° | 90° | `source_url=unverified`，几何启发式，非官方工艺要求；历史字段 threshold_mm 在该规则中实际为度 |
 | isolated_short_trace | 1.0 | 1.0 | `source_url=unverified`，局部连接启发式，非官方工艺要求 |
 
@@ -61,19 +64,33 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 
 [嘉立创柔性板工艺页](https://jlcpcb.com/pcb-fabrication/flexible-pcb)列出的最小线宽/线距为：12µm（1/3oz）3/3mil，页面另列绝对极限2/2mil；18µm（0.5oz）3.5/3.5mil；35µm（1oz）4/4mil。规则引擎的 `--process fpc` 会按 `--copper` 将 `min_track_width` 与 `min_clearance` 设为建议值：1/3oz 为0.0762mm、0.5oz 为0.0889mm、1oz 为0.1016mm。绝对极限不作为常规告警阈值，页面未列出的铜厚会拒绝处理。其他规则仍用现有通用阈值；这不是完整的FPC制造检查。
 
-例如：`python -m dfm_agent check <工程> --process fpc --copper 0.5oz`。检查器不会从工程猜铜厚；请按订单叠层显式提供。FPC补强示例 `samples/fpc-reinforcement/check.json` 仍保留硬板2layer+cnc基线并显式标注 `process_note`，不能将该基线结果解释成FPC工艺通过。
+例如：`python -m dfm_agent check <工程> --process fpc --copper 0.5oz`。检查器不会从工程猜铜厚；请按订单叠层显式提供。FPC补强示例 `samples/fpc-reinforcement/check.json` 本次采用 auto + standard + cnc 通用基线并标注 `process_note`；解析器检测到26个铜层，自动采用6layer并输出叠层复核提示，不能将该基线结果解释成FPC工艺通过。
 
 ## 本次样例结果
 
-quickstart、彩色丝印、FPC补强的 `check.json` 与 SVG 预览于2026-12-04 按默认2layer+cnc重生成，未改板。FILL/TEARDROP 纳入铜检查后告警数分别为 6、0、0；quickstart 六条仍为 pad:69–74 的插件孔焊环提示，没有新增告警。
+quickstart、彩色丝印、FPC补强的 `check.json` 于2026-12-04 按默认 auto + 1oz + cnc 重生成，本次仅更新检查 JSON，未改板或 SVG。加入阻焊桥与丝印板边筛查后，三者告警数分别为 20、0、0；quickstart 保留 pad:69–74 的六条插件孔焊环提示，新增14条板外教程丝印文字提示。
 
 | 示例 | 违规数 | 说明 |
 |---|---:|---|
 | bad_board | 6 | 线宽1、线距1、过孔外径1、板外走线3；夹具文字在铜层，不参与丝印检查 |
-| quickstart | 6 | 新增插件孔焊环建议检查：实测0.199390，低于建议0.25但高于极限0.18 |
+| quickstart | 20 | 插件孔焊环6条；板外丝印14条，text:5–18 |
 | fpc-reinforcement | 0 | 仅硬板基线，FPC限制见上 |
 | color-silkscreen | 0 | 已实现规则未报警 |
 | 3d-shell | 不适用 | 原始工程无PCB文档，保留error，不能视为检查通过 |
 | panel-print | 不适用 | 原始工程无PCB文档，保留error，不能视为检查通过 |
 
 测试覆盖各档位精确阈值、CNC/V割、2oz、所有孔对组合、插件孔焊环、字符正间距近似、CLI与Agent参数一致性，以及既有几何/连接和2000走线性能回归。
+
+## 阻焊桥与丝印板边筛查（2026-12-04）
+
+通过 HTTPS 读取[嘉立创工艺要求页](https://www.jlc.com/portal/1/serviceGuide)及其[阻焊桥工艺表图](https://www.jlc.com/pictures/2021-12-30-09-15-30/a4a1f260-bff7-4bd7-8e53-8cf0f6ea5e53.png)核对：绿、红、黄、蓝、紫油墨，1oz常规桥宽0.10mm、极限0.08mm，焊盘边到边要求0.20mm；2oz常规桥宽0.13mm、极限0.10mm，焊盘间距0.23mm。黑/白油墨1oz常规桥宽0.13mm、焊盘间距0.22mm，2oz分别0.15mm、0.25mm。默认采用绿油常规值；颜色目前无独立输入，黑/白油等需使用自定义规则并按订单复核，FPC仍仅作通用基线筛查。
+
+`solder_mask_bridge` 比较同一外层（1或2）、不同非空网络、无正孔径且有有效尺寸的SMD焊盘铜边距，一对只报一次；小于阈值才 warning，提示“阻焊桥可能无法保留”。矩形、圆形及长圆形使用边界/胶囊距离，缺尺寸、未知网络、异形和非圆椭圆跳过。解析器未保留任意旋转和实际阻焊开窗扩展，因此输出 `approximation`；铜边距低于桥宽是风险信号，铜边距达到桥宽不能证明满足上面的官方焊盘间距要求，也不能证明能保留实际阻焊桥。
+
+工艺页未找到丝印至板边明确数值，`silk_on_board_edge=0.20mm` 标为**经验值**（`source=经验值`），用于提醒裁切风险，非嘉立创制造限值。`silk_outside_board` 是几何判断（`source=board_outline`），两者均为 warning；越界时只报 outside，不重复报 edge。只有3/4层、非空且有正高度的文字参与，没有闭合板框就跳过。支持拼接闭合板框、多板岛、凹边以及内洞，检查包围盒边与板框交点之间的中点，避免仅查四角漏掉凹边。
+
+当前模型没有真实字体轮廓、文字对齐及旋转信息，包围盒为**估算**：以 `xy` 作左侧基线锚点，ASCII字符宽0.6×字高，非ASCII字符宽1×字高，多行取最长行宽与行数字高，并向四边加半笔画宽；`Text.width` 仅作笔画宽。输出携带 `bbox_mm=[xmin,ymin,xmax,ymax]` 和 `approximation`，须在编辑器复核。估算可能误报或漏报旋转/不同对齐文字，不能作为真实字体边界检查。距离为包围盒边界至板框的最短距离；板外取负值，跨边可能为0，不表示最大越界深度。精确阈值和1e-6mm比较容差内均不报间距不足。
+
+合成手算测试见 `tests/test_rules_manufacturing.py`：1mm焊盘中心距1.08mm得边距0.08mm；对角矩形间距sqrt(0.03²+0.04²)=0.05mm；2×1mm长圆盘中心距2.08mm得0.08mm；字高1、笔画0.2、锚点(9.2,2)的单字符估算盒为[9.1,1.9,9.9,3.1]，距10mm板边0.1mm。另覆盖同网/空网、跨层、插件孔、精确阈值、2oz、底层丝印、无板框、凹边和内洞。
+
+三个官方工程用 `parse_all()` 逐板运行完整 `check()`；彩色丝印两块独立PCB均为0告警，样本沿用原有首板扁平报告结构。抽查 quickstart 的80×60mm板：text:5为“敷铜框”教程，锚点x=85.852、盒左边85.725，距右板边5.725mm，输出-5.725；text:13为“PCB设计常规事项”，锚点x=144.272、盒左边144.145，输出-64.145。14条新告警均为原工程板外教程文字，未移动或删除。阻焊桥零告警也已核对：quickstart无可用SMD候选；彩色丝印两板及FPC补强的最近候选均为pad:1/2或pad:2/3，边距约0.199873mm，大于本规则0.10mm。后两者没有已解析丝印文字，彩色图片不在本次文字规则范围内。

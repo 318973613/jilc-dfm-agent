@@ -457,6 +457,8 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
         if t.layer not in (3,4): continue
         if t.width is not None and "silk_width" in rules:add(rules["silk_width"],f"text:{i}",t.width,t.xy)
         if t.height is not None and "silk_height" in rules:add(rules["silk_height"],f"text:{i}",t.height,t.xy)
+    from .manufacturing import violations as manufacturing_violations
+    violations.extend(manufacturing_violations(board, rules))
     result = {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","profile_source":profile_source,"detected_copper_layer_count":detected_count,"edge":edge,"process":process,"violations":violations}
     if profile_source != 'user' and detected_count > 6:
         result['layer_notice'] = f'检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核'

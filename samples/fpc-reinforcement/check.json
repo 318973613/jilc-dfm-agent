@@ -1,8 +1,13 @@
 {
   "units": "mm",
-  "layers": 2,
+  "layers": 6,
   "copper": "1oz",
-  "profile": "2layer",
+  "profile": "6layer",
+  "profile_source": "auto(检测到26层)",
+  "detected_copper_layer_count": 26,
   "edge": "cnc",
-  "violations": []
+  "process": "standard",
+  "process_note": "通用硬板基线，非FPC工艺通过；自动检测26层并采用6layer阈值，需按实际叠层复核。",
+  "violations": [],
+  "layer_notice": "检测到26层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
 }

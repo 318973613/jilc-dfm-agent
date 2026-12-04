@@ -1,6 +1,39 @@
 {
   "rules": [
     {
+      "id": "solder_mask_bridge",
+      "kind": "solder_mask_bridge",
+      "threshold_mm": 0.1,
+      "copper_thresholds_mm": {"2oz": 0.13},
+      "severity": "warning",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
+      "layers": [2, 4, 6],
+      "copper": "any",
+      "note": "阻焊桥可能无法保留：按绿油等彩油常规桥宽筛查（1oz 0.10mm，2oz 0.13mm）；黑/白油及其他工艺需复核。铜边距不等于实际阻焊桥宽，未计开窗扩展；官方另要求1oz焊盘间距0.20mm、2oz 0.23mm。",
+      "source_image_url": "https://www.jlc.com/pictures/2021-12-30-09-15-30/a4a1f260-bff7-4bd7-8e53-8cf0f6ea5e53.png"
+    },
+    {
+      "id": "silk_outside_board",
+      "kind": "silk_outside_board",
+      "threshold_mm": 0,
+      "severity": "warning",
+      "source_url": "board_outline",
+      "layers": [2, 4, 6],
+      "copper": "any",
+      "note": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。"
+    },
+    {
+      "id": "silk_on_board_edge",
+      "kind": "silk_on_board_edge",
+      "threshold_mm": 0.2,
+      "severity": "warning",
+      "source_url": "经验值",
+      "reference_url": "https://www.jlc.com/portal/1/serviceGuide",
+      "layers": [2, 4, 6],
+      "copper": "any",
+      "note": "丝印文字估算包围盒距板边不足0.20mm，可能被裁切；经验值：2026-12-04核对嘉立创工艺页未找到丝印至板边数值，非官方制造限值。"
+    },
+    {
       "id": "keepout_violation",
       "kind": "keepout_violation",
       "threshold_mm": 0,

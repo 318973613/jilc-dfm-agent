@@ -3,85 +3,368 @@
   "layers": 2,
   "copper": "1oz",
   "profile": "2layer",
+  "profile_source": "auto(检测到2层)",
+  "detected_copper_layer_count": 2,
   "edge": "cnc",
+  "process": "standard",
   "violations": [
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:69",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        23.25000176,
-        -11.00000086
+        23.25,
+        -11.0
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
     },
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:70",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        23.25000176,
-        -8.99848086
+        23.25,
+        -8.9985
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
     },
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:71",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        46.500000979999996,
-        -16.7484806
+        46.5,
+        -16.7485
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
     },
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:72",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        46.500000979999996,
-        -18.7500006
+        46.5,
+        -18.75
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
     },
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:73",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        63.250003039999996,
-        -38.50000174
+        63.25,
+        -38.5
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
     },
     {
       "rule_id": "min_pth_annular_ring",
       "severity": "warning",
       "object": "pad:74",
-      "measured_mm": 0.19939,
+      "measured_mm": 0.1994,
       "threshold_mm": 0.25,
       "location": [
-        65.25152304,
-        -38.50000174
+        65.2515,
+        -38.5
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:5",
+      "measured_mm": -5.725,
+      "threshold_mm": 0,
+      "location": [
+        85.852,
+        -48.768
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        85.725,
+        -48.895,
+        129.0574,
+        -42.545
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:6",
+      "measured_mm": -5.873,
+      "threshold_mm": 0,
+      "location": [
+        86.0,
+        -56.0
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        85.873,
+        -56.127,
+        125.9542,
+        -53.841
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:7",
+      "measured_mm": -6.123,
+      "threshold_mm": 0,
+      "location": [
+        86.25,
+        -58.5
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        86.123,
+        -58.627,
+        116.0442,
+        -56.341
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:8",
+      "measured_mm": -6.123,
+      "threshold_mm": 0,
+      "location": [
+        86.25,
+        -17.0
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        86.123,
+        -17.127,
+        124.985,
+        -10.777
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:9",
+      "measured_mm": -5.873,
+      "threshold_mm": 0,
+      "location": [
+        86.0,
+        -7.25
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        85.873,
+        -7.377,
+        125.5478,
+        -1.027
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:10",
+      "measured_mm": -6.123,
+      "threshold_mm": 0,
+      "location": [
+        86.25,
+        -29.0
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        86.123,
+        -29.127,
+        133.5194,
+        -20.745
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:11",
+      "measured_mm": -6.123,
+      "threshold_mm": 0,
+      "location": [
+        86.25,
+        -38.0
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        86.123,
+        -38.127,
+        111.9802,
+        -33.809
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:12",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -21.844
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -21.971,
+        180.8734,
+        -15.621
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:13",
+      "measured_mm": -64.145,
+      "threshold_mm": 0,
+      "location": [
+        144.272,
+        -5.588
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        144.145,
+        -5.715,
+        175.599,
+        -1.461
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:14",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -13.716
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -13.843,
+        181.2798,
+        -7.493
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:15",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -33.528
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -33.655,
+        184.531,
+        -23.241
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:16",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -54.864
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -54.991,
+        184.9374,
+        -48.641
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:17",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -41.148
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -41.275,
+        184.1246,
+        -34.925
+      ]
+    },
+    {
+      "rule_id": "silk_outside_board",
+      "severity": "warning",
+      "object": "text:18",
+      "measured_mm": -57.541,
+      "threshold_mm": 0,
+      "location": [
+        137.668,
+        -46.736
+      ],
+      "source": "board_outline",
+      "approximation": "estimated left/baseline bbox: ASCII advance=0.6h, non-ASCII=1h, plus half stroke; font/alignment/rotation unavailable",
+      "message": "丝印文字估算包围盒超出板框，可能被裁切；几何筛查，无厂家数值阈值。",
+      "bbox_mm": [
+        137.541,
+        -46.863,
+        172.339,
+        -42.545
+      ]
     }
   ]
 }
