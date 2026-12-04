@@ -14,5 +14,6 @@ class OpenAIClient:
   self.model=model or os.getenv('DFM_MODEL','gpt-4o-mini'); self.api=api
  def post(self,payload):
   endpoint='/responses' if self.api=='responses' else '/chat/completions'
-  req=urllib.request.Request(self.base+endpoint,json.dumps(payload).encode(),{'Authorization':'Bearer '+self.key,'Content-Type':'application/json'})
+  user_agent=os.getenv('DFM_USER_AGENT','dfm-agent/0.1')
+  req=urllib.request.Request(self.base+endpoint,json.dumps(payload).encode(),{'Authorization':'Bearer '+self.key,'Content-Type':'application/json','User-Agent':user_agent})
   with urllib.request.urlopen(req,timeout=90) as r:return json.loads(r.read())
