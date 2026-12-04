@@ -132,3 +132,9 @@ CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统�
 将 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2` 复制到 `/tmp/quickstart.eprj2` 并用 Python `sqlite3` 检查。数据库含 `documents`、`boards`、`project_structures`；本例 `boards` 为空，PCB 位于 `documents` 中 `docType=3` 的 `dataStr`，内容为逐行 JSON 数组，无需解压或 base64 解码。PCB 文档首行为 `DOCTYPE PCB 1.7`。`LINE` 记录字段为 id/net/layer/起终点/宽度；`PAD` 含 net、layer、中心坐标及形状；`STRING` 含 layer、坐标、文字；板框可由 OUTLINE 层 `POLY` 路径提取。格式章节说明通用 PCB 坐标长度单位为 0.01 inch，但该样本的 `LINE` 宽度 15、25 按 0.01 mm 解释为 0.15、0.25 mm，与板图尺度相符；因此当前实现按样本记录采用 0.01 mm 缩放，须视为经过样例验证的假设，遇到不同版本应继续核验。官方格式：[PCB 通用格式](https://prodocs.lceda.cn/cn/format/pcb/common/)、[基础图元](https://prodocs.lceda.cn/cn/format/pcb/primitive/)、[焊盘与过孔](https://prodocs.lceda.cn/cn/format/pcb/pad-via/)、[文字体系](https://prodocs.lceda.cn/cn/format/pcb/text/)。
 
 离线统计命令：`python -m dfm_agent stats <工程.eprj2>`。当前验证样本统计为 98 条 LINE、1 个显式 PAD、19 条 STRING 和 1 个 OUTLINE 多边形，最小线宽 0.15 mm；未发现显式 VIA 记录。无头客户端画布/DRC仍走 GUI 客户端 CLI 路径复验。
+
+### Quickstart DFM clearance 回归排查
+
+复查官方快速入门板的 21 条 `min_clearance` 后，逐项打印了原始 `LINE` 记录。示例格式为 `['LINE', id, lock, net, layer, x1, y1, x2, y2, width, ...]`，net 是索引 3、layer 是索引 4；代码原先取的索引正确，示例线网值如 `VCC`、`$1N10436` 均与原记录相符。prodocs 的基础图元章节亦给出 `LINE` 记录含 net 字段的样例（PAD/VIA 记录），通用格式说明画布 unit 仅供显示；参考 [PCB 通用格式](https://prodocs.lceda.cn/cn/format/pcb/common/) 与 [基础图元](https://prodocs.lceda.cn/cn/format/pcb/primitive/)。
+
+根因是线段相交检测将共线但不相交的线段误认为相交（叉乘全为零），21 条记录对都是不同 net 的分离/相邻段；按线宽扣减后产生了 -0.381/-0.508 mm。已修正共线区间判定；net 为 null 时保留为空串，并对共享端点且一端 net 为空的情况不报异网间距。重跑官方样例 `python -m dfm_agent check ...` 后为 0 条违规，更新结果保存在 `samples/quickstart/check.json`。回归由 `python -m pytest -q` 验证，7 项通过。

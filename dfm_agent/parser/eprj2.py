@@ -31,7 +31,7 @@ def parse(path: str | Path) -> Board:
                     board.layers.append(str(record[3] if len(record) > 3 else record[2]))
                 elif kind == "LINE" and len(record) >= 11:
                     _, _, _, net, layer, x1, y1, x2, y2, width, *_ = record
-                    board.tracks.append(Track(float(width)*SCALE_MM, int(layer), str(net),
+                    board.tracks.append(Track(float(width)*SCALE_MM, int(layer), "" if net is None else str(net),
                                               [(float(x1)*SCALE_MM,float(y1)*SCALE_MM),(float(x2)*SCALE_MM,float(y2)*SCALE_MM)]))
                 elif kind == "VIA":
                     # VIA fields: id, ..., net, ..., x, y, diameter, hole (per PCB schema)

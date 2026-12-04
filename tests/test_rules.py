@@ -1,6 +1,7 @@
 import pytest
 from dfm_agent.rules.engine import check
 from tests.fixtures.boards import width_board, ring_board, clearance_board
+from dfm_agent.models import Board, Track
 
 
 def test_track_width_flags_below_threshold_but_accepts_exact():
@@ -16,3 +17,11 @@ def test_clearance_different_nets_only():
     violations=[v for v in check(clearance_board())["violations"] if v["rule_id"]=="min_clearance"]
     assert len(violations)==1
     assert violations[0]["measured_mm"]==pytest.approx(.05)
+
+
+def test_shared_endpoint_with_unknown_net_is_not_reported():
+    board = Board(tracks=[
+        Track(.2, 2, "", [(0, 0), (1, 0)]),
+        Track(.2, 2, "N1", [(1, 0), (1, 1)]),
+    ])
+    assert not [v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]
