@@ -8,10 +8,20 @@
       "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
-      "copper": "1oz",
-      "note": "Conservative recommended alert threshold; 0.10 mm listed as limit."
+      "copper": "any",
+      "note": "单双面常规0.127，极限0.1；四六层0.09；2oz为0.20。",
+      "profile_thresholds_mm": {
+        "2layer": 0.127,
+        "4layer": 0.09,
+        "6layer": 0.09
+      },
+      "copper_thresholds_mm": {
+        "2oz": 0.2
+      },
+      "limit_mm": 0.1
     },
     {
       "id": "min_clearance",
@@ -21,36 +31,64 @@
       "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
-      "copper": "1oz",
-      "note": "Conservative recommended alert threshold."
+      "copper": "any",
+      "note": "单双面常规0.127，极限0.1；四六层0.09；2oz为0.20。",
+      "profile_thresholds_mm": {
+        "2layer": 0.127,
+        "4layer": 0.09,
+        "6layer": 0.09
+      },
+      "copper_thresholds_mm": {
+        "2oz": 0.2
+      },
+      "limit_mm": 0.1
     },
     {
       "id": "min_via_hole",
       "kind": "via_hole",
       "threshold_mm": 0.3,
       "severity": "warning",
-      "source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
-      "copper": "1oz",
-      "note": "Conservative common drill assumption; service capability varies."
+      "copper": "any",
+      "note": "单双面0.3；四六层0.2。",
+      "profile_thresholds_mm": {
+        "2layer": 0.3,
+        "4layer": 0.2,
+        "6layer": 0.2
+      }
     },
     {
       "id": "min_via_annular_ring",
       "kind": "via_ring",
       "threshold_mm": 0.1,
       "severity": "warning",
-      "source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
-      "copper": "1oz",
-      "note": "Single-sided ring; confirm specific service capability."
+      "copper": "any",
+      "note": "由最小外径减实际孔径后除2，非独立过孔焊环限值；threshold_mm为标准孔径下的名义值。",
+      "min_diameter_mm": 0.5,
+      "profile_min_diameters_mm": {
+        "2layer": 0.5,
+        "4layer": 0.45,
+        "6layer": 0.45
+      },
+      "profile_thresholds_mm": {
+        "2layer": 0.1,
+        "4layer": 0.125,
+        "6layer": 0.125
+      }
     },
     {
       "id": "min_silk_width",
@@ -60,7 +98,8 @@
       "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
       "note": "Conventional linear silkscreen: stroke >=0.15mm, height >=1mm; hollow text needs 0.2mm/1.5mm."
@@ -73,7 +112,8 @@
       "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
       "note": "Conventional linear silkscreen: stroke >=0.15mm, height >=1mm; hollow text needs 0.2mm/1.5mm."
@@ -81,80 +121,94 @@
     {
       "id": "copper_to_board_edge",
       "kind": "edge_clearance",
-      "threshold_mm": 0.4,
+      "threshold_mm": 0.3,
       "severity": "warning",
-      "source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
-      "copper": "1oz",
-      "note": "V-cut edge baseline; milling edge should be configured per order."
+      "copper": "any",
+      "note": "CNC板框中心线至铜边0.3；V割0.4。",
+      "edge_thresholds_mm": {
+        "cnc": 0.3,
+        "vcut": 0.4
+      }
     },
     {
       "id": "via_hole_spacing",
       "kind": "via_hole_spacing",
-      "threshold_mm": 0.2,
+      "threshold_mm": 0.254,
       "severity": "error",
-      "source_url": "https://jlcpcb.com/capabilities/Capabilities",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
-      "note": "Via hole-to-hole spacing"
+      "note": "过孔孔边至孔边0.254。"
     },
     {
       "id": "pth_hole_spacing",
       "kind": "pth_hole_spacing",
       "threshold_mm": 0.45,
       "severity": "error",
-      "source_url": "https://jlcpcb.com/capabilities/Capabilities",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
-      "note": "Pad hole-to-hole spacing"
+      "note": "含插件孔的孔边至孔边0.45。"
     },
     {
       "id": "pad_track_clearance",
       "kind": "pad_track",
-      "threshold_mm": 0.1,
+      "threshold_mm": 0.127,
       "severity": "warning",
-      "source_url": "https://jlcpcb.com/capabilities/Capabilities",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
-      "note": "Pad to track clearance; geometry approximate"
+      "note": "焊盘边到线边0.127；按页面单列要求，不随层数降低。"
     },
     {
       "id": "silk_pad_overlap",
       "kind": "silk_pad",
       "threshold_mm": 0.15,
       "severity": "warning",
-      "source_url": "https://jlcpcb.com/capabilities/Capabilities",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
-      "note": "Pad to silkscreen minimum distance; overlap reported at zero"
+      "note": "字符至焊盘0.15；当前仅近似筛查，真实字体边界待实现。"
     },
     {
       "id": "via_board_edge",
       "kind": "via_edge",
-      "threshold_mm": 0.2,
+      "threshold_mm": 0.3,
       "severity": "warning",
-      "source_url": "https://jlcpcb.com/blog/pcb-board-outline",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
-      "note": "Milled copper-to-edge clearance"
+      "note": "过孔铜盘边至板框中心线：CNC 0.3，V割0.4。",
+      "edge_thresholds_mm": {
+        "cnc": 0.3,
+        "vcut": 0.4
+      }
     },
     {
       "id": "acute_trace_angle",
@@ -164,7 +218,8 @@
       "source_url": "unverified",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
       "note": "Acute same-net bend heuristic; not a manufacturing limit"
@@ -177,10 +232,26 @@
       "source_url": "unverified",
       "layers": [
         2,
-        4
+        4,
+        6
       ],
       "copper": "any",
       "note": "Short isolated track heuristic; connectivity model is incomplete"
+    },
+    {
+      "id": "min_pth_annular_ring",
+      "kind": "pth_ring",
+      "threshold_mm": 0.25,
+      "limit_mm": 0.18,
+      "severity": "warning",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
+      "layers": [
+        2,
+        4,
+        6
+      ],
+      "copper": "any",
+      "note": "插件孔建议焊环0.25，极限0.18；仅检查有孔且有尺寸的焊盘，未区分镀铜。"
     }
   ]
 }

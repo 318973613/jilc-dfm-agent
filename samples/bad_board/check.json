@@ -1,0 +1,81 @@
+{
+  "units": "mm",
+  "layers": 2,
+  "copper": "1oz",
+  "profile": "2layer",
+  "edge": "cnc",
+  "violations": [
+    {
+      "rule_id": "min_track_width",
+      "severity": "warning",
+      "object": "track:0",
+      "measured_mm": 0.08,
+      "threshold_mm": 0.127,
+      "location": [
+        0,
+        0
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "outside_board",
+      "severity": "error",
+      "object": "track:0",
+      "measured_mm": -0.04,
+      "threshold_mm": 0,
+      "location": [
+        0,
+        0
+      ],
+      "source": "board_outline"
+    },
+    {
+      "rule_id": "outside_board",
+      "severity": "error",
+      "object": "track:1",
+      "measured_mm": -0.1,
+      "threshold_mm": 0,
+      "location": [
+        0,
+        0.22
+      ],
+      "source": "board_outline"
+    },
+    {
+      "rule_id": "outside_board",
+      "severity": "error",
+      "object": "track:2",
+      "measured_mm": -0.1,
+      "threshold_mm": 0,
+      "location": [
+        0,
+        2
+      ],
+      "source": "board_outline"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:0/track:1",
+      "measured_mm": 0.08,
+      "threshold_mm": 0.127,
+      "location": [
+        0,
+        0
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_via_annular_ring",
+      "severity": "warning",
+      "object": "via:0",
+      "measured_mm": 0.08,
+      "threshold_mm": 0.1,
+      "location": [
+        4,
+        4
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    }
+  ]
+}

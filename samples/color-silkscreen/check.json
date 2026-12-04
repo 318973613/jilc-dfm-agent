@@ -2,5 +2,7 @@
   "units": "mm",
   "layers": 2,
   "copper": "1oz",
+  "profile": "2layer",
+  "edge": "cnc",
   "violations": []
 }

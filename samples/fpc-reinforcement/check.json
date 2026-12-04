@@ -2,18 +2,8 @@
   "units": "mm",
   "layers": 2,
   "copper": "1oz",
-  "violations": [
-    {
-      "rule_id": "copper_to_board_edge",
-      "severity": "warning",
-      "object": "track:0",
-      "measured_mm": 0.314198,
-      "threshold_mm": 0.4,
-      "location": [
-        1.8120105999999998,
-        11.496801999999999
-      ],
-      "source": "https://www.jlc.com/portal/vtechnology.html"
-    }
-  ]
+  "profile": "2layer",
+  "edge": "cnc",
+  "violations": [],
+  "process_note": "FPC补强示例：本文件按要求仅为硬板2layer+cnc基线筛查，不是FPC工艺合格结论；FPC来源 https://www.jlc-fpc.com/technology ，详见 docs/rules.md。"
 }

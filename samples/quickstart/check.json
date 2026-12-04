@@ -2,5 +2,86 @@
   "units": "mm",
   "layers": 2,
   "copper": "1oz",
-  "violations": []
+  "profile": "2layer",
+  "edge": "cnc",
+  "violations": [
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:69",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        23.25000176,
+        -11.00000086
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    },
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:70",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        23.25000176,
+        -8.99848086
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    },
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:71",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        46.500000979999996,
+        -16.7484806
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    },
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:72",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        46.500000979999996,
+        -18.7500006
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    },
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:73",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        63.250003039999996,
+        -38.50000174
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    },
+    {
+      "rule_id": "min_pth_annular_ring",
+      "severity": "warning",
+      "object": "pad:74",
+      "measured_mm": 0.19939,
+      "threshold_mm": 0.25,
+      "location": [
+        65.25152304,
+        -38.50000174
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide",
+      "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+    }
+  ]
 }

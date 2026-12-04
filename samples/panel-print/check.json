@@ -1,4 +1,6 @@
 {
   "error": "project has no PCB document (documents.docType=3)",
+  "profile": "2layer",
+  "edge": "cnc",
   "violations": []
 }

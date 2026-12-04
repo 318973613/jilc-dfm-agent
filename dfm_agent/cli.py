@@ -28,6 +28,9 @@ def main():
     p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
     p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
     p_render = sub.add_parser("render", help="生成 SVG 几何预览"); p_render.add_argument("project"); p_render.add_argument("--check"); p_render.add_argument("-o", "--output", required=True); p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
+    for p in (p_check, p_agent):
+        p.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
+        p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
     if args.command == "render":
         from pathlib import Path
@@ -51,7 +54,7 @@ def main():
         from dfm_agent.agent.runner import run
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
         from dfm_agent.agent.client import OpenAIClient
-        path, _ = run(board,args.request,args.project,OpenAIClient(api=args.api))
+        path, _ = run(board,args.request,args.project,OpenAIClient(api=args.api), profile=args.profile, edge=args.edge)
         print(f"报告已写入 {path}")
         return
     if args.command == "bom":
@@ -64,7 +67,7 @@ def main():
         print(json.dumps(result,ensure_ascii=False,indent=2)); return
     board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
     if args.command == "stats": result = stats(board)
-    elif args.command == "check": result = check(board,args.rules,args.layers,args.copper)
+    elif args.command == "check": result = check(board,args.rules,args.layers,args.copper,profile=args.profile,edge=args.edge)
     else:
         fix_plan = plan(board,args.rules,args.layers,args.copper)
         _, verification = apply_plan(board,fix_plan,args.rules,args.layers,args.copper)

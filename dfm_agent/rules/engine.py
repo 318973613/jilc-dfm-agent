@@ -85,12 +85,35 @@ def _same_net(a,b):
     return bool(a) and a==b
 
 
-def check(board, rules_path=None, layers=2, copper="1oz"):
-    path=Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
-    config=json.loads(path.read_text(encoding="utf-8")); violations=[]
-    rules={r["kind"]:r for r in config["rules"] if layers in r["layers"] and r["copper"] in ("any",copper)}
+def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"):
+    if profile is not None:
+        if profile not in ("2layer", "4layer", "6layer"):
+            raise ValueError("unknown profile")
+        layers = int(profile[0])
+    if edge not in ("cnc", "vcut"):
+        raise ValueError("unknown edge process")
+    path = Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
+    config = json.loads(path.read_text(encoding="utf-8"))
+    selected = []
+    for original in config["rules"]:
+        if layers not in original["layers"] or original["copper"] not in ("any", copper):
+            continue
+        r = dict(original)
+        r["threshold_mm"] = r.get("profile_thresholds_mm", {}).get(f"{layers}layer", r["threshold_mm"])
+        r["threshold_mm"] = r.get("copper_thresholds_mm", {}).get(copper.lower(), r["threshold_mm"])
+        r["threshold_mm"] = r.get("edge_thresholds_mm", {}).get(edge, r["threshold_mm"])
+        if "min_diameter_mm" in r:
+            r["min_diameter_mm"] = r.get("profile_min_diameters_mm", {}).get(f"{layers}layer", r["min_diameter_mm"])
+        selected.append(r)
+    return layers, selected
+
+
+def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"):
+    layers, selected = load_rules(rules_path, layers, copper, profile, edge)
+    violations = []
+    rules = {r["kind"]: r for r in selected}
     def add(rule,obj,measured,location,approximation=None):
-        if measured < rule["threshold_mm"]:
+        if measured < rule["threshold_mm"] - 1e-9:
             item={"rule_id":rule["id"],"severity":rule["severity"],"object":obj,"measured_mm":round(measured,6),"threshold_mm":rule["threshold_mm"],"location":location,"source":rule["source_url"]}
             if approximation: item["approximation"]=approximation
             violations.append(item)
@@ -133,10 +156,22 @@ def check(board, rules_path=None, layers=2, copper="1oz"):
     holes += [(p.xy,p.hole/2,"pad",i) for i,p in enumerate(board.pads) if getattr(p,"hole",None)]
     for i,v in enumerate(board.vias):
         if "via_hole" in rules:add(rules["via_hole"],f"via:{i}",v.hole,v.xy)
-        if "via_ring" in rules:add(rules["via_ring"],f"via:{i}",(v.diameter-v.hole)/2,v.xy)
-        for j,(xy,rad,kind,k) in enumerate(holes[:i]):
-            key="via_hole_spacing" if kind=="via" else "pth_hole_spacing"
-            if key in rules:add(rules[key],f"via:{i}/{kind}:{k}",math.dist(v.xy,xy)-v.hole/2-rad,v.xy)
+        if "via_ring" in rules:
+            rule = dict(rules["via_ring"])
+            if "min_diameter_mm" in rule:
+                rule["threshold_mm"] = max(0., (rule["min_diameter_mm"] - v.hole) / 2)
+            add(rule,f"via:{i}",(v.diameter-v.hole)/2,v.xy)
+    for i, (xy, rad, kind, index) in enumerate(holes):
+        for other_xy, other_rad, other_kind, other_index in holes[:i]:
+            key = "via_hole_spacing" if kind == other_kind == "via" else "pth_hole_spacing"
+            if key in rules:
+                add(rules[key], f"{kind}:{index}/{other_kind}:{other_index}",
+                    math.dist(xy, other_xy)-rad-other_rad, xy)
+    if "pth_ring" in rules:
+        for i, p in enumerate(board.pads):
+            if p.hole and p.width and p.height:
+                add(rules["pth_ring"], f"pad:{i}", (min(p.width,p.height)-p.hole)/2, p.xy,
+                    "unrotated pad dimensions; hole plating and slot shape unavailable")
     if "pad_track" in rules:
         for pi,p in enumerate(board.pads):
             for ti,t in enumerate(board.tracks):
@@ -151,14 +186,14 @@ def check(board, rules_path=None, layers=2, copper="1oz"):
             for pi,p in enumerate(board.pads):
                 if p.layer in (x.layer-2,12):
                     if x.width is None or x.height is None: continue
-                    # Text bbox vs circular pad; conservative AABB overlap approximation.
-                    hit=abs(x.xy[0]-p.xy[0])<(x.width/2+.25) and abs(x.xy[1]-p.xy[1])<(x.height/2+.25)
-                    if hit: add(rules["silk_pad"],f"text:{xi}/pad:{pi}",0.,x.xy,"text bounding box and 0.5mm circular pad approximation")
+                    # Only the anchor stroke is known; full glyph geometry is unavailable.
+                    d = _pad_distance(x.xy, p) - x.width / 2
+                    add(rules["silk_pad"],f"text:{xi}/pad:{pi}",max(0., d),x.xy,
+                        "text anchor stroke only; glyph extent, alignment and rotation unavailable; incomplete screen")
     for i,v in enumerate(board.vias):
         if "via_edge" in rules:
-            for poly in board.board_outline:
-                d=min((_point_segment(v.xy,a,b) for a,b in zip(poly,poly[1:])),default=float("inf"))-v.diameter/2
-                add(rules["via_edge"],f"via:{i}",d,v.xy)
+            d=min((_point_segment(v.xy,a,b) for a,b in edges),default=float("inf"))-v.diameter/2
+            add(rules["via_edge"],f"via:{i}",d,v.xy)
     if "acute_angle" in rules:
         for i,t in enumerate(board.tracks):
             if len(t.points)==3:
@@ -190,4 +225,4 @@ def check(board, rules_path=None, layers=2, copper="1oz"):
         if t.layer not in (3,4): continue
         if t.width is not None and "silk_width" in rules:add(rules["silk_width"],f"text:{i}",t.width,t.xy)
         if t.height is not None and "silk_height" in rules:add(rules["silk_height"],f"text:{i}",t.height,t.xy)
-    return {"units":"mm","layers":layers,"copper":copper,"violations":violations}
+    return {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","edge":edge,"violations":violations}
