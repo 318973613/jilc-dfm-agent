@@ -107,3 +107,11 @@ CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统�
 工程创建探针 `scripts/create-project.js` 使用已查到的 `DMT_Project.createProject` 签名创建 `DFM-Agent-Third-Attempt`，但整体 invoke 在 120 秒后返回 `REQUEST_TIMEOUT`（`executionState: UNKNOWN_OR_STILL_RUNNING`，结果被丢弃）。随后 `scripts/check-project.js` 回读工程列表，未找到该名称。因此工程创建没有得到成功确认，后续建板、板框、两条不同网络走线（0.08mm/0.2mm）、过孔、丝印、保存、`PCB_Drc.checkDetailed` JSON 与 Gerber 导出均未执行，也没有声称产生这些结果。
 
 本次只读 API 调用和包装器参数传递验证成功。目标 `/workspace/work/eda/out` 不属于上述允许工程根目录；依照 CLI 技能“Write only inside the allowed project roots”的要求，没有向该目录导出。当前未确认任何工程或 Gerber 产物；未执行 git commit。
+
+## 第四次尝试：示例工程
+
+检测器未找到 CLI，但从前次记录的 `/workspace/work/eda/client/lceda-pro/lceda-pro` 找到 JLCEDA Pro 4.1.126.e878aa07。其 `--help` 明确支持 `open --path <project>`，且路径格式包含 `.eprj2`；`mode query` 起始结果为 `HALF_OFFLINE`，按要求执行 `mode switch --target offline` 后返回 `previous=HALF_OFFLINE, mode=OFFLINE, changed=true`。
+
+通过修改 `scripts/with-session.sh` 支持 `PROJECT_PATH`，将 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2` 直接传给 `open --headless true --path ...`。该会话成功返回 session `f424e9e8-3fcd-46eb-8ff4-5cc6e734c468`，同一会话的 invoke 返回运行时版本 `4.1.126`，随后包装脚本关闭会话成功。此验证确认工程可由 CLI 直接打开，无需转换为 `.eprj3`。
+
+本轮未能完成 PCB 文档图元统计、线宽/孔径分布、`PCB_Drc.checkDetailed` 或 Gerber 导出；没有调用这些操作，也没有相应真实结果。CLI 文档搜索确认存在 `PCB_Drc` 类及 `checkDetailed` 选项类型，`PCB_ManufactureData.getGerberFile` 也出现在 Gerber 搜索结果中，但仅凭名称不能据此声称已执行。结构化记录见 `/home/sandbox/LCEDA-Pro/projects/out/quick-start-attempt.json`；其中未取得的数据标为 `null`，DRC 与 Gerber 标为未执行。

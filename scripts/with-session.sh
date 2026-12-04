@@ -13,7 +13,9 @@ cleanup() {
   rm -f "$LOG"
 }
 trap cleanup EXIT INT TERM
-"$CLI" open --headless true >"$LOG" 2>&1 & APP_PID=$!
+OPEN_ARGS=(open --headless true)
+if [[ -n "${PROJECT_PATH:-}" ]]; then OPEN_ARGS+=(--path "$PROJECT_PATH"); fi
+"$CLI" "${OPEN_ARGS[@]}" >"$LOG" 2>&1 & APP_PID=$!
 for _ in $(seq 1 60); do
   LIST=$("$CLI" session list 2>/dev/null || true)
   SID=$(printf '%s' "$LIST" | sed -nE 's/.*"sessionId":"([^"]+)".*/\1/p' | head -1)
@@ -24,6 +26,6 @@ if [[ -z "$SID" ]]; then cat "$LOG"; echo 'session did not appear within 120 sec
 echo "SESSION=$SID"
 for step in "$@"; do
   echo "STEP=$step"
-  "$CLI" invoke --session "$SID" --code-file "$step" --timeout 120000
+  "$CLI" invoke --session "$SID" --code-file "$step" --timeout 180000
 done
 INNER
