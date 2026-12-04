@@ -142,3 +142,9 @@ CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统�
 复查官方快速入门板的 21 条 `min_clearance` 后，逐项打印了原始 `LINE` 记录。示例格式为 `['LINE', id, lock, net, layer, x1, y1, x2, y2, width, ...]`，net 是索引 3、layer 是索引 4；代码原先取的索引正确，示例线网值如 `VCC`、`$1N10436` 均与原记录相符。prodocs 的基础图元章节亦给出 `LINE` 记录含 net 字段的样例（PAD/VIA 记录），通用格式说明画布 unit 仅供显示；参考 [PCB 通用格式](https://prodocs.lceda.cn/cn/format/pcb/common/) 与 [基础图元](https://prodocs.lceda.cn/cn/format/pcb/primitive/)。
 
 根因是线段相交检测将共线但不相交的线段误认为相交（叉乘全为零），21 条记录对都是不同 net 的分离/相邻段；按线宽扣减后产生了 -0.381/-0.508 mm。已修正共线区间判定；net 为 null 时保留为空串，并对共享端点且一端 net 为空的情况不报异网间距。重跑官方样例 `python -m dfm_agent check ...` 后为 0 条违规，更新结果保存在 `samples/quickstart/check.json`。回归由 `python -m pytest -q` 验证，7 项通过。
+
+### API 签名及 `.eprj3` 导出核验（2026-12-04）
+
+本轮使用带 Xvfb/D-Bus 的 `doc api --class-name ... --method-name ...` 取到方法详情：线宽修改 `PCB_PrimitiveLine.modify(primitiveId, property)`，其中 `property.lineWidth`；过孔修改 `PCB_PrimitiveVia.modify(primitiveId, property)`，其中 `property.diameter`；`PCB_Drc.checkDetailed(options?)` 返回 `IPCB_DrcResult`；`PCB_ManufactureData.getGerberFile(...)` 返回 `File | undefined`；`SYS_FileSystem.saveFile(fileData, fileName?)` 会打开保存对话框，文档明确不推荐 CLI 使用。`DMT_Project.waitForReady(projectUuid?, timeoutMs?)` 返回 boolean；PCB 列表、打开文档和激活标签方法的签名及返回类型列于 [desktop-verify.md](desktop-verify.md) 附录。
+
+完整检查 `DMT_Project` 与 `SYS_FileSystem` 方法表未发现工程导出/另存为 `.eprj3` API。没有可据实调用的导出方法，故未向 `/home/sandbox/LCEDA-Pro/projects/out/` 生成工程，也无真实 `.eprj3` 可与 `.eprj2` 对比；不把文件流下载接口冒称工程保存。桌面 API 修改和 Gerber 保存仍未实机成功验证。
