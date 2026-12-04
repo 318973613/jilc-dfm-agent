@@ -5,8 +5,10 @@ from pathlib import Path
 
 from dfm_agent.models import Board, Pad, Text, Track, Via
 
-# PCB records use 0.01 mm in the stored numeric coordinates (e.g. width 25 = 0.25 mm).
-SCALE_MM = 0.01
+# PCB data coordinates in the official format are mil (not the CANVAS display unit).
+# Source: https://prodocs.lceda.cn/cn/format/pcb/common/ (PCB data unit is mil;
+# CANVAS `unit` is display-only) and https://prodocs.lceda.cn/cn/api/guide/cli.html.
+SCALE_MM = 0.0254
 
 
 def parse(path: str | Path) -> Board:

@@ -1,5 +1,9 @@
 # 嘉立创EDA专业版 CLI 环境安装记录
 
+## PCB 坐标单位修正
+
+PCB 源数据的几何数值以 mil 为单位，换算为毫米应乘 `0.0254`；格式章节注明 `CANVAS.unit` 仅是显示单位，不改变文件数据单位。依据：[PCB 通用格式](https://prodocs.lceda.cn/cn/format/pcb/common/)及[CLI 坐标系与单位](https://prodocs.lceda.cn/cn/api/guide/cli.html)。本示例板框原始跨度约 3149.606 × 2362.205 mil，换算后约 80 × 60 mm；线宽 15/25 mil 分别约 0.381/0.635 mm。解析器已采用该换算。
+
 ## 环境与文件
 
 - 系统：Debian GNU/Linux 13 (trixie)，aarch64；内核 `6.12.110+`；无可用图形桌面。

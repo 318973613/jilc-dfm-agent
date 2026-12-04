@@ -1,0 +1,259 @@
+{
+  "units": "mm",
+  "layers": 2,
+  "copper": "1oz",
+  "violations": [
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:11/track:16",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        23.25000176,
+        -11.00000086
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:11/track:34",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        23.25000176,
+        -11.00000086
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:11/track:35",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        23.25000176,
+        -11.00000086
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:14/track:38",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        35.54000004,
+        -20.25000014
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:22/track:28",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        33.00000004,
+        -20.25000014
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:40/track:53",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        29.5523666,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:40/track:61",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        29.5523666,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:48/track:53",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        37.0000022,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:48/track:61",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        37.0000022,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:49/track:53",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        37.0000022,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:49/track:61",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        37.0000022,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:50/track:51",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        46.500000979999996,
+        -25.0000008
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:53/track:61",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        50.5000006,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:54/track:55",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        55.25000126,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:54/track:86",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        55.25000126,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:55/track:78",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        55.25000126,
+        -40.498720119999994
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:55/track:86",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        55.25000126,
+        -40.498720119999994
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:77/track:79",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        56.00000229999999,
+        -38.50000174
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:77/track:80",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        56.00000229999999,
+        -38.50000174
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:77/track:81",
+      "measured_mm": -0.381,
+      "threshold_mm": 0.127,
+      "location": [
+        56.00000229999999,
+        -38.50000174
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "min_clearance",
+      "severity": "warning",
+      "object": "track:78/track:86",
+      "measured_mm": -0.508,
+      "threshold_mm": 0.127,
+      "location": [
+        55.25000126,
+        -35.500000119999996
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    }
+  ]
+}

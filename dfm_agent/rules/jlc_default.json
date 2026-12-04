@@ -1,0 +1,11 @@
+{
+  "rules": [
+    {"id":"min_track_width","kind":"track_width","threshold_mm":0.127,"severity":"warning","source_url":"https://www.jlc.com/portal/1/serviceGuide","layers":[2,4],"copper":"1oz","note":"Conservative recommended alert threshold; 0.10 mm listed as limit."},
+    {"id":"min_clearance","kind":"clearance","threshold_mm":0.127,"severity":"warning","source_url":"https://www.jlc.com/portal/1/serviceGuide","layers":[2,4],"copper":"1oz","note":"Conservative recommended alert threshold."},
+    {"id":"min_via_hole","kind":"via_hole","threshold_mm":0.30,"severity":"warning","source_url":"https://www.jlc.com/portal/vtechnology.html","layers":[2,4],"copper":"1oz","note":"Conservative common drill assumption; service capability varies."},
+    {"id":"min_via_annular_ring","kind":"via_ring","threshold_mm":0.10,"severity":"warning","source_url":"https://www.jlc.com/portal/vtechnology.html","layers":[2,4],"copper":"1oz","note":"Single-sided ring; confirm specific service capability."},
+    {"id":"min_silk_width","kind":"silk_width","threshold_mm":0.1524,"severity":"warning","source_url":"https://www.jlc.com/portal/q33i38752.html","layers":[2,4],"copper":"any","note":"6 mil minimum character stroke baseline."},
+    {"id":"min_silk_height","kind":"silk_height","threshold_mm":0.8128,"severity":"warning","source_url":"https://www.jlc.com/portal/q33i38752.html","layers":[2,4],"copper":"any","note":"32 mil prototype character height baseline."},
+    {"id":"copper_to_board_edge","kind":"edge_clearance","threshold_mm":0.40,"severity":"warning","source_url":"https://www.jlc.com/portal/vtechnology.html","layers":[2,4],"copper":"1oz","note":"V-cut edge baseline; milling edge should be configured per order."}
+  ]
+}

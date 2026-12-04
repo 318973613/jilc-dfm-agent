@@ -18,3 +18,12 @@ def test_quickstart_width_is_mm_scale():
     widths = [track.width for track in parse(PROJECT).tracks]
     assert min(widths) >= 0.05
     assert min(widths) <= 2.0
+
+
+def test_quickstart_outline_is_about_80_by_60_mm():
+    board = parse(PROJECT)
+    points = [p for outline in board.board_outline for p in outline]
+    assert points
+    width=max(p[0] for p in points)-min(p[0] for p in points)
+    height=max(p[1] for p in points)-min(p[1] for p in points)
+    assert sorted((width, height)) == pytest.approx([60, 80], abs=0.1)

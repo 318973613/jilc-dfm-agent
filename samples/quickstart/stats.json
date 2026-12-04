@@ -6,7 +6,7 @@
     "texts": 19,
     "board_outline": 1
   },
-  "min_track_width_mm": 0.15,
+  "min_track_width_mm": 0.381,
   "min_via_hole_mm": null,
   "min_via_diameter_mm": null,
   "layers": [

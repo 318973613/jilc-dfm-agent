@@ -1,6 +1,8 @@
 import json
 import sys
+import argparse
 from dfm_agent.parser.eprj2 import parse
+from dfm_agent.rules.engine import check
 
 
 def stats(board):
@@ -15,9 +17,14 @@ def stats(board):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] != "stats":
-        raise SystemExit("usage: python -m dfm_agent stats <project.eprj2>")
-    print(json.dumps(stats(parse(sys.argv[2])), ensure_ascii=False, indent=2))
+    parser = argparse.ArgumentParser(prog="python -m dfm_agent")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_stats = sub.add_parser("stats"); p_stats.add_argument("project")
+    p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz")
+    args = parser.parse_args()
+    board = parse(args.project)
+    result = stats(board) if args.command == "stats" else check(board,args.rules,args.layers,args.copper)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

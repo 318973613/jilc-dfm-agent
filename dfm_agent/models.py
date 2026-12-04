@@ -29,6 +29,8 @@ class Text:
     layer: int
     xy: tuple[float, float]
     text: str
+    width: float | None = None
+    height: float | None = None
 
 
 @dataclass
