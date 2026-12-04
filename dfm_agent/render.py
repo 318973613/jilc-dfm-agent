@@ -116,6 +116,19 @@ def render_svg(board: Board, check: dict | None = None) -> str:
             _n(x); _n(y)
             bounds.extend(((x - radius, y - radius), (x + radius, y + radius)))
 
+    for i, poly in enumerate(board.copper_polygons):
+        rings = _pour_loops({"points": poly.rings})
+        if not rings:
+            notes.append(f"铜多边形 {i + 1} 路径未归一，未绘制")
+            continue
+        d = " ".join("M " + _points(ring) + " Z" for ring in rings)
+        g = _el(geometry, "g", id=f"copper-polygon-{i}", **{"class": "copper-polygon"},
+                data_layer=poly.layer, data_net=poly.net, data_kind=poly.kind)
+        _el(g, "title", f"{poly.kind} 铜多边形 {poly.source_id or i}，网络 {poly.net}，层 {poly.layer}")
+        _el(g, "path", d=d, fill=_color(poly.layer), fill_opacity="0.38", fill_rule="evenodd",
+            stroke=_color(poly.layer), stroke_width="0.08")
+        include([p for ring in rings for p in ring])
+
     # Pours are outlines only: no claim to represent a solved copper fill.
     for i, pour in enumerate(board.pours):
         loops = _pour_loops(pour)
@@ -240,7 +253,7 @@ def render_svg(board: Board, check: dict | None = None) -> str:
     legend = _el(root, "g", id="legend", transform="translate(870 32)", fill="#25352e", font_size="14")
     _el(legend, "text", "PCB 几何预览", x="0", y="0", font_size="20")
     _el(legend, "text", "单位：mm；X 向右，Y 向上", x="0", y="28")
-    for j, (name, color) in enumerate((("顶层走线", COLORS[1]), ("底层走线", COLORS[2]), ("板框（按解析数据）", COLORS[11]), ("过孔 / 焊盘 / 丝印锚点", "#927025"))):
+    for j, (name, color) in enumerate((("顶层走线/填充", COLORS[1]), ("底层走线/填充", COLORS[2]), ("板框（按解析数据）", COLORS[11]), ("过孔 / 焊盘 / 丝印锚点", "#927025"))):
         _el(legend, "line", x1="0", x2="22", y1=str(54+j*23), y2=str(54+j*23), stroke=color, stroke_width="3")
         _el(legend, "text", name, x="32", y=str(59+j*23))
     _el(legend, "text", f"违规：{len(violations)} 项" if check is not None else "未加载检查报告", x="0", y="160", font_weight="bold")

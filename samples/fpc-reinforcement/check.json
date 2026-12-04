@@ -4,6 +4,5 @@
   "copper": "1oz",
   "profile": "2layer",
   "edge": "cnc",
-  "violations": [],
-  "process_note": "FPC补强示例：本文件按要求仅为硬板2layer+cnc基线筛查，不是FPC工艺合格结论；FPC来源 https://www.jlc-fpc.com/technology ，详见 docs/rules.md。"
+  "violations": []
 }

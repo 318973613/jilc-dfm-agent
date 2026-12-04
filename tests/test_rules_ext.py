@@ -1,7 +1,8 @@
 import random
 import time
+import pytest
 
-from dfm_agent.models import Board, Track, Via, Pad, Text
+from dfm_agent.models import Board, CopperPolygon, Track, Via, Pad, Text
 from dfm_agent.rules.engine import check
 
 
@@ -88,3 +89,48 @@ def test_unknown_native_pour_path_is_not_connection_evidence():
     b=Board(tracks=[Track(.1,1,'N',[(0,0),(.5,0)])],
             pours=[dict(net='N',layer=1,path=['R',-1,1,2,2,0,0])])
     assert 'isolated_short_trace' in ids(b)
+
+
+def test_track_polygon_clearance_matches_hand_calculation_and_same_net_exemption():
+    square = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+    polygon = CopperPolygon('FILL_NET', 1, [square], source_id='fill-a')
+    board = Board(copper_polygons=[polygon], tracks=[Track(.1, 1, 'TRACE_NET', [(-1, 1.1), (2, 1.1)])])
+    findings = [v for v in check(board)['violations'] if v['rule_id'] == 'min_clearance']
+    assert len(findings) == 1
+    assert findings[0]['object'] == 'track:0/fill:fill-a'
+    assert findings[0]['measured_mm'] == pytest.approx(.05)
+    board.tracks[0].net = 'FILL_NET'
+    assert not [v for v in check(board)['violations'] if v['rule_id'] == 'min_clearance']
+
+
+def test_polygon_polygon_clearance_and_same_net_exemption():
+    first = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+    second = [(1.1, 0), (2.1, 0), (2.1, 1), (1.1, 1), (1.1, 0)]
+    board = Board(copper_polygons=[CopperPolygon('A', 1, [first], source_id='a'),
+                                   CopperPolygon('B', 1, [second], kind='teardrop', source_id='b')])
+    findings = [v for v in check(board)['violations'] if v['rule_id'] == 'min_clearance']
+    assert len(findings) == 1
+    assert findings[0]['object'] == 'fill:a/teardrop:b'
+    assert findings[0]['measured_mm'] == pytest.approx(.1)
+    board.copper_polygons[1].net = 'A'
+    assert not [v for v in check(board)['violations'] if v['rule_id'] == 'min_clearance']
+
+
+def test_polygon_board_edge_clearance_and_outside_detection():
+    outline = [[(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]]
+    inside = [(0.2, 2), (1, 2), (1, 3), (0.2, 3), (0.2, 2)]
+    board = Board(board_outline=outline, copper_polygons=[CopperPolygon('N', 1, [inside], source_id='edge')])
+    edge = [v for v in check(board)['violations'] if v['rule_id'] == 'copper_to_board_edge']
+    assert len(edge) == 1 and edge[0]['object'] == 'fill:edge'
+    assert edge[0]['measured_mm'] == pytest.approx(.2)
+    outside = [(-.5, 2), (1, 2), (1, 3), (-.5, 3), (-.5, 2)]
+    board.copper_polygons = [CopperPolygon('N', 1, [outside], source_id='outside')]
+    assert any(v['rule_id'] == 'outside_board' and v['object'] == 'fill:outside'
+               for v in check(board)['violations'])
+
+
+def test_polygon_provides_same_net_short_trace_connectivity():
+    square = [(-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1)]
+    board = Board(tracks=[Track(.1, 1, 'N', [(0, 0), (.5, 0)])],
+                  copper_polygons=[CopperPolygon('N', 1, [square], kind='teardrop')])
+    assert 'isolated_short_trace' not in ids(board)

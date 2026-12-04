@@ -23,11 +23,12 @@
             "pads": 36,
             "vias": 0,
             "texts": 0,
-            "board_outline": 2
+            "board_outline": 2,
+            "fills": 0,
+            "teardrops": 0
           },
           "unknown_primitives": {
-            "FPC_FILL": 2,
-            "footprint:FILL": 40
+            "FPC_FILL": 2
           }
         }
       ]
@@ -48,7 +49,9 @@
             "pads": 11,
             "vias": 2,
             "texts": 0,
-            "board_outline": 1
+            "board_outline": 1,
+            "fills": 0,
+            "teardrops": 0
           },
           "unknown_primitives": {
             "OBJ": 2
@@ -66,7 +69,9 @@
             "pads": 11,
             "vias": 2,
             "texts": 0,
-            "board_outline": 1
+            "board_outline": 1,
+            "fills": 0,
+            "teardrops": 0
           },
           "unknown_primitives": {
             "OBJ": 2
@@ -90,14 +95,11 @@
             "pads": 83,
             "vias": 0,
             "texts": 52,
-            "board_outline": 1
+            "board_outline": 1,
+            "fills": 4,
+            "teardrops": 84
           },
-          "unknown_primitives": {
-            "FILL": 4,
-            "TEARDROP": 84,
-            "IMAGE": 2,
-            "footprint:FILL": 181
-          }
+          "unknown_primitives": {}
         }
       ]
     },

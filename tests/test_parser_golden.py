@@ -37,7 +37,15 @@ def test_official_per_pcb_golden(expected):
     assert len(boards) == expected['pcb_count']
     for board, golden in zip(boards, expected['pcbs']):
         assert (board.pcb_index, board.pcb_name) == (golden['index'], golden['name'])
-        assert {key: len(getattr(board, key)) for key in golden['counts']} == golden['counts']
+        actual = {}
+        for key in golden['counts']:
+            if key == 'fills':
+                actual[key] = sum(p.kind == 'fill' for p in board.copper_polygons)
+            elif key == 'teardrops':
+                actual[key] = sum(p.kind == 'teardrop' for p in board.copper_polygons)
+            else:
+                actual[key] = len(getattr(board, key))
+        assert actual == golden['counts']
         points = [p for ring in board.board_outline for p in ring]
         size = [max(p[i] for p in points) - min(p[i] for p in points) for i in (0, 1)] if points else None
         assert size == pytest.approx(golden['outline_size_mm'], abs=1e-5)

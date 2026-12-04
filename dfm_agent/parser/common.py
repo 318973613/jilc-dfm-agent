@@ -48,8 +48,9 @@ def legacy_board(boards, pcb=None):
     else:
         from dfm_agent.models import Board
         result = Board()
-        for key in ('tracks', 'vias', 'pads', 'texts', 'board_outline', 'layers', 'pours', 'arcs'):
+        for key in ('tracks', 'vias', 'pads', 'texts', 'board_outline', 'layers', 'pours', 'arcs', 'copper_polygons'):
             setattr(result, key, [item for b in selected for item in getattr(b, key)])
+        result.silkscreen_images = sum(b.silkscreen_images for b in selected)
         result.parser_info = {'unknown_primitives': dict(sum((Counter(b.parser_info['unknown_primitives']) for b in selected), Counter()))}
         warnings.warn('多 PCB 工程：旧 parse() 返回兼容性合并视图，禁止用于跨板 DFM；请使用 parse_all() 或 python -m dfm_agent.parser check 工程路径按板检查', UserWarning, stacklevel=3)
     result.pcbs = selected

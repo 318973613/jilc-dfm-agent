@@ -43,6 +43,15 @@ class Text:
 
 
 @dataclass
+class CopperPolygon:
+    net: str
+    layer: int
+    rings: list[list[tuple[float, float]]]
+    kind: str = "fill"
+    source_id: str | None = None
+
+
+@dataclass
 class Board:
     tracks: list[Track] = field(default_factory=list)
     vias: list[Via] = field(default_factory=list)
@@ -52,6 +61,8 @@ class Board:
     layers: list[str] = field(default_factory=list)
     pours: list[dict] = field(default_factory=list)
     arcs: list[dict] = field(default_factory=list)
+    copper_polygons: list[CopperPolygon] = field(default_factory=list)
+    silkscreen_images: int = 0
 
     def to_dict(self):
         return asdict(self)
@@ -69,7 +80,9 @@ class Board:
             vias=[Via(x["hole"], x["diameter"], x["net"], tuple(x["xy"]), x.get("layer")) for x in data.get("vias", [])],
             pads=[Pad(x["net"], x["layer"], tuple(x["xy"]), x.get("shape"), x.get("width"), x.get("height"), x.get("hole"), x.get("component")) for x in data.get("pads", [])],
             texts=[Text(x["layer"], tuple(x["xy"]), x["text"], x.get("width"), x.get("height")) for x in data.get("texts", [])],
-            board_outline=[[tuple(p) for p in poly] for poly in data.get("board_outline", [])], layers=data.get("layers", []), pours=data.get("pours", []), arcs=data.get("arcs", []))
+            board_outline=[[tuple(p) for p in poly] for poly in data.get("board_outline", [])], layers=data.get("layers", []), pours=data.get("pours", []), arcs=data.get("arcs", []),
+            copper_polygons=[CopperPolygon(x["net"], x["layer"], [[tuple(p) for p in ring] for ring in x["rings"]], x.get("kind", "fill"), x.get("source_id")) for x in data.get("copper_polygons", [])],
+            silkscreen_images=data.get("silkscreen_images", 0))
 
     @classmethod
     def from_json(cls, source):

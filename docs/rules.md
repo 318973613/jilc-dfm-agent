@@ -44,7 +44,7 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 
 ## 本次样例结果
 
-全部 `samples/*/check.json` 重新生成于2026-12-04，默认2layer+cnc，未改板。
+quickstart、彩色丝印、FPC补强的 `check.json` 与 SVG 预览于2026-12-04 按默认2layer+cnc重生成，未改板。FILL/TEARDROP 纳入铜检查后告警数分别为 6、0、0；quickstart 六条仍为 pad:69–74 的插件孔焊环提示，没有新增告警。
 
 | 示例 | 违规数 | 说明 |
 |---|---:|---|

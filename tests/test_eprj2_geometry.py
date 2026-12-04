@@ -102,3 +102,32 @@ def test_rotated_rounded_rectangle_and_negative_arc():
 def test_ngon_dimensions_do_not_use_vertex_count_as_height(tmp_path):
     b=parse(project(tmp_path,[['PAD','hex',0,'N',12,'1',0,0,0,None,['NGON',60,6],[]]]))
     assert b.pads[0].width==b.pads[0].height==pytest.approx(1.524)
+
+
+def test_fill_teardrop_and_silkscreen_image_legacy_fields(tmp_path):
+    fill=['FILL','fill-1',0,'GND',1,.2,0,[[0,0,'L',40,0,40,40,0,40,0,0]],0]
+    teardrop=['TEARDROP','td-1','GND',1,[40,0,'L',50,0,50,10,40,10,40,0],0]
+    image=['IMAGE','img-1',0,3,640,-2140,937.5327,157.4803,0,0,[]]
+    non_silk=['IMAGE','img-2',0,1,0,0,100,100,0,0,[]]
+    b=parse(project(tmp_path,[fill,teardrop,image,non_silk]))
+    assert [(p.kind,p.net,p.layer,p.source_id) for p in b.copper_polygons] == [
+        ('fill','GND',1,'fill-1'), ('teardrop','GND',1,'td-1')]
+    assert b.copper_polygons[0].rings[0][1] == pytest.approx((40*.0254,0))
+    assert b.copper_polygons[1].rings[0][0] == pytest.approx((40*.0254,0))
+    assert b.silkscreen_images == b.parser_info['silkscreen_images'] == 1
+    assert b.parser_info['unknown_primitives'] == {}
+
+
+def test_footprint_fill_uses_component_rotation_translation_and_bottom_layer(tmp_path):
+    fill=['FILL','fp-fill',0,'',1,.2,0,[[0,0,'L',10,0,10,5,0,5,0,0]],0]
+    rs=[['COMPONENT','top',0,1,100,200,90,{},0],
+        ['COMPONENT','bottom',0,2,100,200,90,{},0],
+        ['ATTR','at',0,'top',3,0,0,'Footprint','fp',0,0],
+        ['ATTR','ab',0,'bottom',4,0,0,'Footprint','fp',0,0]]
+    b=parse(project(tmp_path,rs,[fill]))
+    top,bottom=b.copper_polygons
+    assert (top.layer,bottom.layer)==(1,2)
+    assert top.rings[0][0] == pytest.approx((100*.0254,200*.0254))
+    assert top.rings[0][1] == pytest.approx((100*.0254,200*.0254+10*.0254))
+    assert top.rings[0][2] == pytest.approx((100*.0254-5*.0254,200*.0254+10*.0254))
+    assert bottom.rings[0][2] == pytest.approx((100*.0254+5*.0254,200*.0254+10*.0254))

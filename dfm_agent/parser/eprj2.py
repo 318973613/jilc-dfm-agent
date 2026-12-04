@@ -6,7 +6,7 @@ from contextlib import closing
 from collections import Counter
 from dfm_agent.parser.common import ProjectError, number, legacy_board, select_boards, report_unknown
 from pathlib import Path
-from dfm_agent.models import Board, Pad, Text, Track, Via
+from dfm_agent.models import Board, CopperPolygon, Pad, Text, Track, Via
 
 SCALE_MM = 0.0254
 
@@ -96,6 +96,37 @@ def _transform(x, y, component):
             number(component[5])+x*math.sin(a)+y*math.cos(a))
 
 
+def _transform_geometry(x, y, component):
+    """Transform an already millimetre-scaled footprint path."""
+    if component is None:
+        return x, y
+    if int(component[3]) == 2:
+        y = -y
+    a = math.radians(number(component[6]))
+    return (number(component[4])*SCALE_MM+x*math.cos(a)-y*math.sin(a),
+            number(component[5])*SCALE_MM+x*math.sin(a)+y*math.cos(a))
+
+
+def _copper_layer(layer):
+    return layer in (1, 2, 12) or 15 <= layer <= 46
+
+
+def _component_layer(layer, component):
+    if component is not None and int(component[3]) == 2:
+        if layer in (1, 2):
+            return 3-layer
+        if layer in (3, 4):
+            return 7-layer
+    return layer
+
+
+def _copper_path(path, component=None):
+    rings = path_points(path)
+    if component is None:
+        return rings
+    return [[_transform_geometry(x, y, component) for x, y in ring] for ring in rings]
+
+
 def _pad(r, component=None, net=None):
     shape, hole = r[10], r[9]
     x,y = _transform(number(r[6]),number(r[7]),component)
@@ -121,7 +152,8 @@ def _pad(r, component=None, net=None):
 # Metadata is deliberately separate from unsupported geometry.
 METADATA = set("DOCTYPE CANVAS LAYER_PHYS ACTIVE_LAYER NET RULE_TEMPLATE RULE RULE_SELECTOR PRIMITIVE SILK_OPTS CONNECT GROUP PREFERENCE PANELIZE PANELIZE_STAMP PANELIZE_SIDE PROP".split())
 MIN_FIELDS = {'LAYER': 4, 'LINE': 10, 'ARC': 11, 'VIA': 9, 'PAD': 11,
-              'STRING': 10, 'ATTR': 11, 'POUR': 9, 'POLY': 7, 'COMPONENT': 7, 'PAD_NET': 4}
+              'STRING': 10, 'ATTR': 11, 'POUR': 9, 'POLY': 7, 'COMPONENT': 7, 'PAD_NET': 4,
+              'FILL': 9, 'TEARDROP': 6, 'IMAGE': 11}
 
 
 def _read_project(path):
@@ -173,7 +205,8 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
     for index, (docid, display_title, title, data) in enumerate(rows, 1):
         board = Board()
         board.pcb_id, board.pcb_name, board.pcb_index = str(docid), str(display_title or title or docid), index
-        board.parser_info = {'unknown_primitives': Counter(), 'ignored_metadata': Counter(), 'missing_footprints': []}
+        board.parser_info = {'unknown_primitives': Counter(), 'ignored_metadata': Counter(), 'missing_footprints': [],
+                             'silkscreen_images': 0}
         boards.append(board)
     selected = select_boards(boards, pcb)
     for board in selected:
@@ -220,6 +253,20 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                     pour=dict(net=str(r[3] or ''),layer=int(r[4]),points=path_points(r[8]),filled=False)
                     pours[str(r[1])]=pour
                     board.pours.append(pour)
+                elif k == 'FILL':
+                    layer=int(r[4])
+                    if _copper_layer(layer):
+                        board.copper_polygons.append(CopperPolygon(str(r[3] or ''), layer,
+                                                    _copper_path(r[7]), 'fill', str(r[1])))
+                elif k == 'TEARDROP':
+                    layer=int(r[3])
+                    if _copper_layer(layer):
+                        board.copper_polygons.append(CopperPolygon(str(r[2] or ''), layer,
+                                                    _copper_path(r[4]), 'teardrop', str(r[1])))
+                elif k == 'IMAGE':
+                    if int(r[3]) in (3, 4):
+                        board.silkscreen_images += 1
+                        board.parser_info['silkscreen_images'] += 1
                 elif k == 'POLY' and int(r[4])==11:
                     board.board_outline.extend(path_points(r[6]))
                 elif k in METADATA:
@@ -247,6 +294,16 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
             for r in records(footprints.get(str(fp), ''), f'{context} 封装 {fp}'):
                 try:
                     if r[0]=='PAD': board.pads.append(_pad(r,component,nets.get((cid,str(r[5])),'')))
+                    elif r[0]=='FILL':
+                        layer=int(r[4])
+                        if _copper_layer(layer):
+                            layer=_component_layer(layer,component)
+                            board.copper_polygons.append(CopperPolygon('', layer,
+                                                        _copper_path(r[7],component), 'fill', str(r[1])))
+                    elif r[0]=='IMAGE':
+                        if _component_layer(int(r[3]),component) in (3,4):
+                            board.silkscreen_images += 1
+                            board.parser_info['silkscreen_images'] += 1
                     elif r[0] not in MIN_FIELDS and r[0] not in METADATA:
                         board.parser_info['unknown_primitives']['footprint:' + r[0]] += 1
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
