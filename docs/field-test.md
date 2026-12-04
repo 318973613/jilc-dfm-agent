@@ -153,4 +153,31 @@ done
 
 焊环抽样 `pad:64`、`pad:65`、`pad:66`（raw PAD `e9/e49`、`e9/e50`、`e9/e51`）均是 31.496 × 11.811 mil（约 0.8 × 0.3 mm）的矩形焊盘，孔字段同为 0.03937 mil。旧计算 `(0.3−0.001)/2 = 0.1495 mm`，低于 0.25 mm 限值；但空孔没有可判定的 PTH 焊环。该 PCB 的 561 个 PAD 中，491 个孔为零、64 个为此占位值、4 个实际圆孔为 78.7402 mil（约 2 mm），另有 2 个缺孔字段；原始 PAD 未见槽孔或 NPTH，记录的 plating 均为 true。4 个实际大孔仍有 4 条焊环告警：其原始外形约 2 mm、孔径约 2 mm，计算焊环为 0 mm。引擎继续排除显式 `plated=false` 的焊盘焊环检查。
 
-修复在 V3 解析处只把 ROUND 且宽、高均精确匹配 0.03937 mil 的字段归一为零，保留其它钻孔尺寸；回归同时确认两个相邻占位焊盘不会触发孔间距/焊环规则。修复后 PCB(2) 的 4 层 profile 仍报告 234 条过孔焊环、4 条真实 PTH 焊环及 1 条丝印高度告警，共 **239 条 warning**；误报的孔间距 27 条和焊环 64 条已消失。实跑命令：`python -m dfm_agent.cli check /workspace/work/fieldtest/01-OpenEMG_v0.01_DualBoard.epro2 --pcb 2 --profile 4layer --format text`。`pytest -q tests/test_rules* tests/test_parser*`：**126 passed**。
+修复在 V3 解析处只把 ROUND 且宽、高均精确匹配 0.03937 mil 的字段归一为零，保留其它钻孔尺寸；回归同时确认两个相邻占位焊盘不会触发孔间距/焊环规则。PCB(2) 检测为 4 层，建议显式使用 `--profile 4layer`；该档仍报告 234 条过孔焊环、4 条真实 PTH 焊环及 1 条丝印高度告警，共 **239 条 warning**；误报的孔间距 27 条和焊环 64 条已消失。实跑命令：`python -m dfm_agent.cli check /workspace/work/fieldtest/01-OpenEMG_v0.01_DualBoard.epro2 --pcb 2 --profile 4layer --format text`。`pytest -q tests/test_rules* tests/test_parser*`：**126 passed**。
+
+### 原始记录抽样与手算
+
+以下字段为原始 V3 记录值（尺寸和本地坐标单位均为 mil）；PAD 的板坐标是按所列器件实例变换后的 mm。VIA 记录本身没有 `layerId`，不据此猜层；其 `viaType` 为 `NORMAL`。三条 VIA 原始记录尺寸一致：
+
+```json
+{"type":"VIA","id":"e456","owner":null,"layerId":null,"netName":"AGND","center_mil":[716.0463,-318.95],"holeDiameter_mil":11.811,"viaDiameter_mil":15.748,"viaType":"NORMAL"}
+{"type":"VIA","id":"e457","owner":null,"layerId":null,"netName":"AGND","center_mil":[773.8888,-318.95],"holeDiameter_mil":11.811,"viaDiameter_mil":15.748,"viaType":"NORMAL"}
+{"type":"VIA","id":"e458","owner":null,"layerId":null,"netName":"AGND","center_mil":[832.9335,-318.95],"holeDiameter_mil":11.811,"viaDiameter_mil":15.748,"viaType":"NORMAL"}
+```
+
+手算任一条：孔径 `11.811×0.0254=0.2999994 mm`，外径 `15.748×0.0254=0.3999992 mm`，环宽 `(0.3999992−0.2999994)/2=0.0499999 mm`。4 层档最小外径 0.45 mm 对应所需环宽 `(0.45−0.2999994)/2=0.0750003 mm`，故确实告警；不是 VIA 字段对调或单位误读。
+
+前三条旧 `pth_hole_spacing` 告警均把空孔占位值当成实际钻孔。下面列出三组所涉原始 PAD；左右两焊盘分别属于不同器件 FPC3/FPC1，都是 1 层矩形 SMT 焊盘，不是同一器件安装孔：
+
+```json
+{"type":"PAD","id":"e49","owner":"FPC3","componentId":"e225","num":"1","layerId":1,"padAngle":0,"center_local_mil":[285.435,49.215],"center_board_mm":[16.218357,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+{"type":"PAD","id":"e75","owner":"FPC1","componentId":"e9","num":"27","layerId":1,"padAngle":0,"center_local_mil":[-226.375,49.215],"center_board_mm":[16.194329,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+{"type":"PAD","id":"e50","owner":"FPC3","componentId":"e225","num":"2","layerId":1,"padAngle":0,"center_local_mil":[265.755,49.215],"center_board_mm":[16.718229,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+{"type":"PAD","id":"e74","owner":"FPC1","componentId":"e9","num":"26","layerId":1,"padAngle":0,"center_local_mil":[-206.685,49.215],"center_board_mm":[16.694455,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+{"type":"PAD","id":"e51","owner":"FPC3","componentId":"e225","num":"3","layerId":1,"padAngle":0,"center_local_mil":[246.065,49.215],"center_board_mm":[17.218355,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+{"type":"PAD","id":"e73","owner":"FPC1","componentId":"e9","num":"25","layerId":1,"padAngle":0,"center_local_mil":[-187.005,49.215],"center_board_mm":[17.194327,-6.944792],"hole":{"holeType":"ROUND","width":0.03937,"height":0.03937},"defaultPad":{"padType":"RECT","width":31.496,"height":11.811},"plated":true}
+```
+
+占位孔直径换算为 `0.03937×0.0254≈0.001 mm`。以第一组为例，中心距约 `0.0240284 mm`，若错误地扣除两个半径则得 `0.0240284−0.001/2−0.001/2=0.0230284 mm`；另外两组分别为 `0.0237744−0.001=0.0227744 mm`、`0.0240284−0.001=0.0230284 mm`。实际孔径为空，不应对中心距扣孔半径，也不应检查孔间距。
+
+前三条旧 `min_pth_annular_ring` 告警的 PAD `e49/e50/e51` 属于 FPC1，孔字段也都是同一空孔占位值；外形为 `31.496×11.811 mil = 0.8×0.3 mm`。误把占位孔作为实钻时，近似最小环宽为 `(min(0.8,0.3)−0.001)/2=0.1495 mm < 0.25 mm`；归一为空孔后没有 PTH 焊环可判。所列实例化焊盘中没有槽孔或椭圆孔；压缩包里另有未被 PCB(2) 实例化的封装库槽孔 PAD，不参与本板检查。PCB(2) 没有显式 `plated=false` 的孔；4 个 SCREW 焊盘均在原始数据中标为 `plated=true`，孔和焊盘直径同为约 2 mm，因此保留其 4 条零环宽告警，不擅自按 NPTH 忽略。

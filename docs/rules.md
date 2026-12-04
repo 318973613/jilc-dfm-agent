@@ -1,6 +1,6 @@
 # 规则与工艺档位
 
-2026-12-04 直接通过 HTTPS 读取并核对[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)。默认配置 `dfm_agent/rules/jlc_default.json`，默认 **2layer + cnc + 1oz**。制造规则每条保留 `source_url`，违规输出的 `source` 与之对应。阈值采用常规/建议能力；低于建议值不等于超过极限。表中尺寸单位均为 mm。
+2026-12-04 直接通过 HTTPS 读取并核对[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)。默认配置 `dfm_agent/rules/jlc_default.json`，默认 **auto + cnc + 1oz**，按每块 PCB 的铜层数自动选择规则档位。制造规则每条保留 `source_url`，违规输出的 `source` 与之对应。阈值采用常规/建议能力；低于建议值不等于超过极限。表中尺寸单位均为 mm。
 
 ```bash
 python -m dfm_agent check tests/fixtures/bad_board.json --profile 2layer --edge cnc
@@ -8,9 +8,11 @@ python -m dfm_agent check tests/fixtures/bad_board.json --profile 4layer --edge 
 python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --profile 6layer --edge cnc --api responses
 ```
 
-`--profile {2layer,4layer,6layer}` 与 `--edge {cnc,vcut}` 用于 check/agent；不指定 profile 时 check 仍兼容旧 `--layers`，显式 profile 优先。Agent 的 check、explain_rule、fix_dry_run 使用同一份已解析工艺配置。独立 `fix` 命令保留旧参数，仍使用默认 CNC；本次没有扩展修复模块的接口。
+`--profile {auto,2layer,4layer,6layer}` 默认 `auto`，用于 check/fix/agent/report 及解析器检查入口；显式 `--profile 2layer/4layer/6layer` 始终优先。`--edge {cnc,vcut}` 默认 CNC。检查与 CLI 修复试算采用相同的档位。自动模式按工程层设置和实际铜对象统计，不由旧 `--layers` 默认值强制为双面板；需要指定档位时请使用 `--profile`。
 
-解析器在可用的已启用铜层记录中识别铜层数；缺少设置记录时退回到已用铜层集合。`stats` 会报告 4/6 层的建议 profile，`check` 也会附带该提示，但不会静默替换规则档位：不指定 profile 时仍按兼容默认值检查，使用者应结合实际板厂叠层明确选择。2 层不提示；除 2/4/6 层外，只给出人工选择建议。
+解析器合并已启用的信号层/内电层设置与实际走线、圆弧、焊盘、铺铜及铜多边形使用的铜层，按层 ID 去重；不把丝印、阻焊、介质层及多层焊盘/通孔的公共层 12 算作额外铜层。≤2 层选择 `2layer`，3–4 层选择 `4layer`，≥5 层选择 `6layer`；超过 6 层同时提示按 6 层阈值检查并需按实际叠层复核。只有单面铜或无法识别层数时使用双面档。多 PCB 工程逐板选择。
+
+JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `profile_source`：例如 `"auto(检测到4层)"` 或显式指定时的 `"user"`；CLI 修复结果也记录这些字段。中文检查/修复摘要首行说明选择来源及档位。quickstart 自动选择 `2layer`，违规结果保持原基线。
 
 | 规则 ID | 2layer | 4layer / 6layer | 核对与实现 |
 |---|---:|---:|---|

@@ -4,7 +4,7 @@ import math
 import sqlite3
 from contextlib import closing
 from collections import Counter
-from dfm_agent.parser.common import ProjectError, number, legacy_board, select_boards, report_unknown
+from dfm_agent.parser.common import ProjectError, number, legacy_board, select_boards, report_unknown, copper_layer_ids
 from pathlib import Path
 from dfm_agent.models import Board, CopperPolygon, Pad, Text, Track, Via
 
@@ -231,7 +231,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
         # In native layer settings, IDs 1/2 are the outer copper layers and
         # 15..46 are signal layers. The fourth LAYER field is the enabled/use
         # flag (3 for enabled, 0 for disabled in the observed EPRJ2 exports).
-        configured_copper_layers = set()
+        layer_settings = {}
         for r in rs:
             if r[0] != 'LAYER' or len(r) < 5:
                 continue
@@ -240,8 +240,11 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                 enabled = bool(int(r[4]))
             except (ValueError, TypeError, OverflowError):
                 continue
-            if enabled and (layer_id in (1, 2) or 15 <= layer_id <= 46):
-                configured_copper_layers.add(layer_id)
+            layer_type = str(r[2]).upper()
+            if layer_id in (1, 2) or 15 <= layer_id <= 46 or layer_type in (
+                    'SIGNAL', 'POWER', 'PLANE', 'INNER_POWER', 'INTERNAL_PLANE'):
+                layer_settings[layer_id] = enabled
+        configured_copper_layers = {layer for layer, enabled in layer_settings.items() if enabled}
         for r in rs:
             k = r[0]
             try:
@@ -327,9 +330,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                         board.parser_info['unknown_primitives']['footprint:' + r[0]] += 1
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
                     raise ProjectError(f'{context} 元件 {cid} 的封装 {fp} 损坏：{exc}；请更新封装后保存') from exc
-        used_copper_layers = {t.layer for t in board.tracks if t.layer in (1, 2, *range(15, 47))}
-        used_copper_layers.update(p.layer for p in board.copper_polygons if p.layer in (1, 2, *range(15, 47)))
-        actual_copper_layers = configured_copper_layers or used_copper_layers
+        actual_copper_layers = copper_layer_ids(board, configured_copper_layers)
         board.parser_info['copper_layer_count'] = len(actual_copper_layers) or None
         board.parser_info['copper_layer_ids'] = sorted(actual_copper_layers)
         board.parser_info['unknown_primitives'] = dict(board.parser_info['unknown_primitives'])

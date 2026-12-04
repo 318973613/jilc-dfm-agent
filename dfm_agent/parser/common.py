@@ -8,6 +8,28 @@ class ProjectError(ValueError):
     """An actionable project input error, safe to display without a traceback."""
 
 
+def copper_layer_ids(board, configured=()):
+    """Count physical copper layers, excluding multilayer pads/vias and artwork."""
+    info = getattr(board, 'parser_info', {}) or {}
+    configured = set(configured) | set(info.get('copper_layer_ids', []))
+    candidates = set(configured)
+    for key in ('tracks', 'pads', 'vias', 'copper_polygons', 'pours', 'arcs'):
+        for obj in getattr(board, key, []):
+            layer = obj.get('layer') if isinstance(obj, dict) else obj.layer
+            if layer in configured or layer in (1, 2) or isinstance(layer, int) and 15 <= layer <= 46:
+                candidates.add(layer)
+    return candidates
+
+
+def copper_layer_count(board):
+    info = getattr(board, 'parser_info', {}) or {}
+    count = info.get('copper_layer_count')
+    if type(count) is not int or count < 1:
+        count = 0
+    # A single populated surface (or no usable evidence) uses the two-layer tier.
+    return max(2, count, len(copper_layer_ids(board)))
+
+
 def number(value):
     """Bound native mil geometry before trigonometry or downstream operations."""
     if isinstance(value, bool):

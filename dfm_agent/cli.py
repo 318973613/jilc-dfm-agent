@@ -3,7 +3,7 @@ import sys
 import argparse
 from dfm_agent.parser import parse as _parse_project, parse_all as _parse_project_all
 
-from dfm_agent.rules.engine import check
+from dfm_agent.rules.engine import check, resolve_profile
 from dfm_agent.models import Board
 from dfm_agent.fix import plan, apply_plan
 
@@ -35,22 +35,23 @@ def _pcb_label(board, boards):
 def _check_board(board, args):
     result = check(board, args.rules, args.layers, args.copper,
                    profile=args.profile, edge=args.edge, process=args.process)
-    if args.profile is None:
-        notice = _layer_notice(board)
-        if notice:
-            result["detected_copper_layer_count"] = board.parser_info["copper_layer_count"]
-            result["layer_notice"] = notice
     return result
 
 
 def _fix_board(board, args):
+    profile, source, count = resolve_profile(board, args.profile, args.layers)
     fix_plan = plan(board, args.rules, args.layers, args.copper,
-                    profile=args.profile, edge=args.edge, process=args.process,
+                    profile=profile, edge=args.edge, process=args.process,
                     max_auto_actions=args.max_auto_actions)
     _, verification = apply_plan(board, fix_plan, args.rules, args.layers, args.copper,
-                                 profile=args.profile, edge=args.edge, process=args.process,
+                                 profile=profile, edge=args.edge, process=args.process,
                                  max_auto_actions=args.max_auto_actions)
-    return {"plan": fix_plan, "verification": verification}
+    result = {"plan": fix_plan, "verification": verification,
+              "profile": profile, "profile_source": source,
+              "detected_copper_layer_count": count}
+    if source != 'user' and count > 6:
+        result['layer_notice'] = f'检测到{count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核'
+    return result
 
 
 def _grouped_results(boards, values):
@@ -95,9 +96,10 @@ def _layer_notice(board):
 
 def _text_summary(command, result):
     limit = 6
+    source = '用户指定' if result['profile_source'] == 'user' else result['profile_source']
     if command == "check":
         findings = result["violations"]
-        lines = ["DFM 检查摘要", f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
+        lines = [f"DFM 检查摘要（{source} → {result['profile']}）", f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
                  f"发现违规：{len(findings)} 条（离线规则结果）"]
         if result.get("layer_notice"):
             lines.append(result["layer_notice"])
@@ -115,10 +117,12 @@ def _text_summary(command, result):
                      else "修复写回摘要（未生成副本）")
         else:
             title = "修复试算摘要（dry-run，未写回工程）"
-        lines = [title,
+        lines = [f"{title}（{source} → {result['profile']}）",
                  f"违规：{verification['violations_before']} → {verification['violations_after']} 条",
                  "；".join(f"{label}：{counts[key]}" for key, label in statuses.items()),
                  f"网络连接保持不变：{'是' if verification['network_unchanged'] else '否'}"]
+        if result.get('layer_notice'):
+            lines.append(result['layer_notice'])
         if writeback and writeback.get("output"):
             lines.append(f"副本：{writeback['output']}")
         if writeback and writeback.get("manual_actions"):
@@ -181,7 +185,7 @@ def _main():
     p_report = sub.add_parser("report", help="生成单文件中文 HTML DFM 报告")
     p_report.add_argument("source", help="工程路径或 Board JSON")
     p_report.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
-    p_report.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
+    p_report.add_argument("--profile", choices=["auto", "2layer", "4layer", "6layer"], default="auto")
     p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     p_report.add_argument("--process", choices=["standard", "fpc"], default="standard")
     p_report.add_argument("--max-auto-fix", type=int, default=None, metavar="N", help="每板自动修复候选上限，默认不限（可选时间保护）")
@@ -192,7 +196,8 @@ def _main():
         p.add_argument("--vendor", choices=VENDOR_CHOICES, default=None,
                        help="模型厂商，优先于 DFM_VENDOR；无密钥时使用离线模板")
     for p in (p_check, p_fix, p_agent):
-        p.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
+        p.add_argument("--profile", choices=["auto", "2layer", "4layer", "6layer"], default="auto",
+                       help="工艺档位；默认 auto 按检测到的铜层数选择，显式档位优先")
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
     if args.command == "fix":
@@ -257,7 +262,8 @@ def _main():
             client = OpenAIClient(api=args.api, vendor=args.vendor)
         except ValueError as exc:
             parser.error(str(exc))
-        path, _ = run(board,args.request,args.project,client, profile=args.profile, edge=args.edge)
+        profile, _, _ = resolve_profile(board, args.profile)
+        path, _ = run(board,args.request,args.project,client, profile=profile, edge=args.edge)
         print(f"报告已写入 {path}")
         return
     if args.command == "bom":

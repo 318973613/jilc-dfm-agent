@@ -126,7 +126,8 @@ def test_v3_archive_decodes_outline_tracks_vias_pads_and_component_transform(tmp
                              capture_output=True, text=True, check=True)
     check_result = json.loads(checked.stdout)['pcbs'][0]['result']
     assert check_result['detected_copper_layer_count'] == 4
-    assert check_result['layer_notice'] == summary['layer_notice']
+    assert check_result['profile'] == '4layer'
+    assert check_result['profile_source'] == 'auto(检测到4层)'
 
 
 def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted():
