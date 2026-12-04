@@ -123,3 +123,8 @@ CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统�
 实际执行结果没有拿到 PCB 数据。`getAllPcbsInfo()` 在工程会话中返回 `undefined`，而 `DMT_Project.waitForReady(undefined, 120000)` 返回 `false`；故没有可打开的首个 PCB UUID。图元读取调用出现 `Cannot read properties of null (reading 'map')`。DRC 调用返回 `UNSUPPORTED`，具体为“指定的主题消息在对应的画布内没有相关订阅”。Gerber API 实际返回 `undefined`，没有生成文件。额外探测当前工程属性/ready state 的 invoke 在约 3 分钟内没有返回，手动中断会话，终端出现 D-Bus 断连/X 连接错误；该次没有有效 JSON 结果。
 
 每个已完成 invoke 的原始输出保存在 `/home/sandbox/LCEDA-Pro/projects/out/step-1.json` 至 `step-4.json`，均小于 1 MB，副本在 `samples/quickstart/step-1.json` 至 `step-4.json`。这些 JSON 记录未包装/改写的 CLI invoke 响应。完整执行脚本为 `scripts/pcb-step1.js` 至 `scripts/pcb-step4.js`，`scripts/with-session.sh` 负责同会话顺序执行与输出存档。此次真实调用了 PCB 相关 API，但项目树就绪失败导致无法继续到图元/DRC/Gerber 的有效数据；未编造统计，也未 git commit。
+### 第六次尝试：离线解析
+
+将 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2` 复制到 `/tmp/quickstart.eprj2` 并用 Python `sqlite3` 检查。数据库含 `documents`、`boards`、`project_structures`；本例 `boards` 为空，PCB 位于 `documents` 中 `docType=3` 的 `dataStr`，内容为逐行 JSON 数组，无需解压或 base64 解码。PCB 文档首行为 `DOCTYPE PCB 1.7`。`LINE` 记录字段为 id/net/layer/起终点/宽度；`PAD` 含 net、layer、中心坐标及形状；`STRING` 含 layer、坐标、文字；板框可由 OUTLINE 层 `POLY` 路径提取。格式章节说明通用 PCB 坐标长度单位为 0.01 inch，但该样本的 `LINE` 宽度 15、25 按 0.01 mm 解释为 0.15、0.25 mm，与板图尺度相符；因此当前实现按样本记录采用 0.01 mm 缩放，须视为经过样例验证的假设，遇到不同版本应继续核验。官方格式：[PCB 通用格式](https://prodocs.lceda.cn/cn/format/pcb/common/)、[基础图元](https://prodocs.lceda.cn/cn/format/pcb/primitive/)、[焊盘与过孔](https://prodocs.lceda.cn/cn/format/pcb/pad-via/)、[文字体系](https://prodocs.lceda.cn/cn/format/pcb/text/)。
+
+离线统计命令：`python -m dfm_agent stats <工程.eprj2>`。当前验证样本统计为 98 条 LINE、1 个显式 PAD、19 条 STRING 和 1 个 OUTLINE 多边形，最小线宽 0.15 mm；未发现显式 VIA 记录。无头客户端画布/DRC仍走 GUI 客户端 CLI 路径复验。

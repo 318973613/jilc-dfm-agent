@@ -6,6 +6,8 @@
 
 ## 架构
 
+采用双路径：路径A是可在本机验证的离线解析，直接读取 `.eprj2` SQLite 的 `documents.dataStr`（逐行 JSON PCB 记录），以及后续支持的 `.eprj3` JSON 文件夹；解析器输出统一毫米数据模型供规则引擎做 DFM 检查。路径B是在有 GUI 的用户桌面客户端通过 CLI `invoke` 调用 DRC、修复与导出，并在客户端环境中复验。无头画布不作为路径A的数据前提。
+
 1. **入口与隔离**：接收工程路径和工艺配置；检测 CLI 版本、备份工程、建立 run-id 和输入哈希。CLI 用 `open` 建立专用会话，始终通过本机 `--help`/`doc` 发现能力。
 2. **工程适配器**：经 `invoke` 调用 `PCB_Source*` 与 `PCB_Drc`/制造数据 API，提取图元ID、层、几何、网络、器件属性及DRC；必要时只读解析 `.eprj3` JSON，字段以 `doc format` 为准。等待持久化/画布屏障后再读回。
 3. **规则引擎**：毫米单位归一、几何索引、板层/铜厚条件化规则；输出 `rule_id/severity/object_ids/measured/threshold/source/confidence`。设计规则和厂家 DRC 分开记录，避免混为一谈。
