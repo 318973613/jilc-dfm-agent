@@ -11,7 +11,8 @@
 | [Agent 配置与验证](agent.md) | 四家官方预设、环境变量、工具循环、真实调用边界 |
 | [单文件 HTML 报告](report.md) | report、窄屏浏览、板图与违规定位 |
 | [SVG 几何预览](render.md) | render、可选 PNG、图元及历史解析问题记录 |
-| [解析与样例](parser.md) | Board JSON / eprj2 覆盖范围和统计 |
+| [解析与样例](parser.md) | Board JSON、EPRJ2、旧版 EPRO、V3 日志覆盖范围、PCB 选择与统计 |
+| [真实工程实地测试](field-test.md) | 8 个公开工程包及 6 个 EPRU 日志的来源、逐样本结果、真实解析问题和修复核验 |
 | [规则说明](rules.md) | profile/edge、规则来源、几何近似及插件孔焊环 |
 | [修复规划](fix.md) | 内存试算、验证闸门及人工复核 |
 | [桌面验证](desktop-verify.md) | 路径 B、API 核验与待实机闭环项 |

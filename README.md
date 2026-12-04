@@ -2,9 +2,9 @@
 
 #嘉立创EDA AI生态热身赛
 
-面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取工程或离线夹具，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
+面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取 Board JSON、`.eprj2` SQLite、旧版 `.epro` ZIP，以及 V3 `.epro2`/`.epru`，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
 
-当前可运行的是**离线检查与内存修复试算**，不写回真实工程。已提供 SVG 预览、单文件 HTML 报告及 Windows 一键桌面验证脚本；桌面自动修复、原生 DRC 复验和 Gerber 落盘仍待用户桌面实测。项目不是厂家生产审核工具；规则阈值、几何近似和未验证项见[规则说明](docs/rules.md)。
+当前可运行离线检查、内存修复试算，以及对 `.eprj2` 使用 `fix --apply -o` 写入独立副本。写回只改通过安全闸门且能映射的 PCB 原生图元；封装内焊盘需人工处理。它不等于桌面原位保存、原生 DRC 或 Gerber 制造验证。项目不是厂家生产审核工具；规则阈值、几何近似和未验证项见[规则说明](docs/rules.md)。
 
 ## 架构与双路径
 
@@ -12,11 +12,12 @@
 flowchart TD
     U[用户：工程与自然语言需求] --> C[Python CLI / Agent]
     C --> A[路径 A：离线解析]
-    A --> A1[Board JSON / eprj2 SQLite]
+    A --> A1[Board JSON / eprj2 SQLite / epro ZIP / V3 epro2-epru]
     A1 --> B[统一毫米 Board 模型]
     B --> R[确定性 DFM 规则引擎]
     R --> F[修复规划与内存副本验证]
     F --> O[JSON / SVG / HTML与Markdown报告 / 人工复核项]
+    F --> W[仅 .eprj2：--apply 写入新副本]
     C --> M[OpenAI 兼容模型或离线模板]
     M --> R
     C --> Q[BOM 提取与本地库存快照检查]
@@ -25,7 +26,7 @@ flowchart TD
     D -.-> E[待验证：工程写回 / DRC / Gerber]
 ```
 
-- **路径 A（可运行）**：无需 EDA 桌面或模型密钥，读取 Board JSON 和 `.eprj2` SQLite PCB 数据，归一到毫米，输出统计、违规及修复试算结果。解析覆盖及原生几何局限见[解析文档](docs/parser.md)。`.eprj3` 目前只有目录 JSON 遍历原型，尚无真实样本验证，不能当作已支持格式。
+- **路径 A（可运行）**：无需 EDA 桌面或模型密钥，可读取 Board JSON、`.eprj2`、旧版 `.epro` ZIP 和 V3 `.epro2`/`.epru` 中已支持的 PCB 数据，归一到毫米并输出统计、违规及修复试算结果。EPRJ3 目录读取只覆盖旧数组 PCB 文档，现代 EPRJ3 未完整支持，也没有真实工程样本验证。解析覆盖及图元局限见[解析文档](docs/parser.md)与[实地测试记录](docs/field-test.md)。
 - **路径 B（待桌面验证）**：`desktop --dry-run` 生成计划；`scripts/desktop/run_windows.ps1` 提供工程副本、备份、修改与复验的入口。本机曾出现会话失效和 DRC `UNSUPPORTED`，真实改板、保存和导出尚未闭环。操作步骤与 API 核验记录见[桌面验证](docs/desktop-verify.md)。
 
 实现与目标设计需区分阅读：[方案设计](docs/design.md)包含后续目标，[环境记录](docs/env-setup.md)记录本机验证，[调研](docs/research.md)登记来源。`network_unchanged` 只比较现有模型中的网络名与走线/过孔坐标，不等于原生网表或电气连通性证明。
@@ -80,6 +81,15 @@ python -m pytest -q -rs
 
 `check`、`agent`、`report` 支持 `--profile 2layer|4layer|6layer` 和 `--edge cnc|vcut`；未指定 profile 时依层数参数选择（默认 2layer），板边默认 cnc。Agent 的检查、规则解释和修复工具共用所选阈值。独立 `fix` 使用 `--layers`、`--copper`、`--rules`，目前没有 `--profile/--edge`。
 
+主 CLI 对多 PCB 工程默认逐板检查，可用 `--pcb` 按板名或从 1 开始的序号选择一块；`--process fpc` 按柔性板工艺阈值检查，铜厚可用 `--copper` 指定：
+
+```bash
+dfm-agent check "工程.eprj2" --pcb 2
+dfm-agent check "软板.epro2" --process fpc --copper 0.5oz
+```
+
+2026-12-04 实测的 06 号 FPC 工程按 0.5 oz 的 0.0889 mm 间距限值检查为 0 条低于阈值的违规；工程本身未确认铜厚，不能将此结果当作该板制造参数结论。
+
 `render` 生成解析几何的 SVG，`--check` 叠加已有检查结果；`--png` 需要可选 cairosvg 或系统 rsvg-convert。SVG 不是原生 PCB 或 Gerber。详见[预览说明](docs/render.md)。
 
 Windows 在仓库根目录的 PowerShell 中执行（需 Python 3.10+ 和嘉立创 EDA 专业版）：
@@ -93,7 +103,13 @@ Windows 在仓库根目录的 PowerShell 中执行（需 Python 3.10+ 和嘉立�
 
 脚本已提供，但 **Windows GUI 实机闭环待用户桌面实测**。本地 mock 工作流通过不等于真实写回、保存、DRC 或 Gerber 已成功。操作与产物见 [Windows 指南](docs/user-guide-windows.md)和[桌面验证](docs/desktop-verify.md)。
 
-`fix --dry-run` 输出 `plan` 和 `verification`：`applied` 表示在内存副本中通过现有规则闸门，`manual_review` 表示需人工复核，`rolled_back` 表示候选变更未通过验证。当前 `fix` 不带 `--dry-run` 也只在内存中运行；尚无工程写回功能。
+`fix --dry-run` 输出 `plan` 和 `verification`：`applied` 表示在内存副本中通过现有规则闸门，`manual_review` 表示需人工复核，`rolled_back` 表示候选变更未通过验证。默认仍只试算；对 SQLite `.eprj2` 可显式 `--apply -o` 写出新副本：
+
+```bash
+dfm-agent fix "工程.eprj2" --apply -o "修复后.eprj2"
+```
+
+写回只改通过闸门且可映射的 PCB 原生 LINE、VIA、PAD 图元，其余工程字节保持不变；封装内焊盘列为需人工处理。输入工程不覆盖，输出副本会重新解析并复检。`.epro`、`.epro2`、`.epru`、Board JSON 暂不支持写回。细节见[修复说明](docs/fix.md)。
 
 BOM 快照 `data/jlc_parts_snapshot.csv` 是 10 行手工演示数据，`is_sample=true`，**不是实时库存或报价**。扩展件贴片费配置为 `null`、来源待核实；不会自动替换器件。支持 BOM JSON 或从 `.eprj2` 提取 PCB 元件属性。
 
@@ -103,18 +119,12 @@ BOM 快照 `data/jlc_parts_snapshot.csv` 是 10 行手工演示数据，`is_samp
 
 ```bash
 python -m pip install -e '.[dev]'
-python -m pytest -q tests/test_cli_smoke.py
 python -m pytest -q -rs
 ```
 
-2026-12-04 在 Python 3.12.16 实际执行，安装成功行为 `Successfully installed dfm-agent-0.1.0`；两条测试命令的真实输出摘要分别为：
+2026-12-04 在 Python 3.12.16 执行完整套件一次，pytest 实际输出为 **312 passed, 19 warnings in 28.02s**。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
 
-```text
-31 passed in 4.46s
-164 passed in 15.07s
-```
-
-本次没有跳过项；耗时会随环境变化。以下五例均由 [tests/test_cli_smoke.py](tests/test_cli_smoke.py) 使用 subprocess 实际运行，每例分别覆盖模块入口和安装后的 `dfm-agent`，对应 10 项测试；该文件还含中文摘要、vendor 离线降级、SVG 等测试，共 31 项。表内命令均预期退出码 0。
+以下五例均由 [tests/test_cli_smoke.py](tests/test_cli_smoke.py) 使用 subprocess 实际运行，每例分别覆盖模块入口和安装后的 `dfm-agent`；该文件还覆盖中文摘要、vendor 离线降级、SVG 等行为。表内命令均预期退出码 0。
 
 | 用例 | 命令 | 输入 | 预期输出与断言 |
 | --- | --- | --- | --- |
@@ -178,7 +188,13 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
 
-本次本地执行 `python -m pytest -q -rs`：**164 passed，0 skipped**（2026-12-04，Python 3.12.16），包括 MCP 子进程集成与变异基准测试；其他机器缺少官方示例时可能跳过相关测试。
+本次本地执行 `python -m pytest -q -rs`：**312 passed, 19 warnings in 28.02s**（2026-12-04，Python 3.12.16），包括 MCP 子进程集成、公开样例与变异基准测试；其他机器缺少官方工程时可能跳过相关测试。
+
+## 真实工程实测与近期修复
+
+[实地测试记录](docs/field-test.md)列出 8 个公开工程包（2 个旧版 `.epro`、6 个 V3 `.epro2`）及其中 6 个 `.epru` 的来源、散列和逐样本结果。按记录中的命令逐项运行未发生进程崩溃；不支持的 V3 工程会给出格式错误提示，尚未支持的图元会被警告并排除于检查之外，这些都不能记作完整兼容或零违规。
+
+实测发现并修复了 V3 `ATTR` 字号与笔画宽字段对调：真实板的丝印焊盘重叠近似告警由 65 条降至 7 条；剩余结果仍需字体轮廓或编辑器 DRC 核验。真实 C08B 板完整检查从 36.152 秒降至 3.309 秒，优化前后均为 389 条违规且内容逐项相同。修复安全闸门使用增量邻域复检后，01 号双板报告耗时从 36.5 秒降至 19.9 秒；候选复检仍与全板检查逐项对照，应用结束另做全板审计。详情、适用边界与复核命令见[现场记录](docs/field-test.md)和[修复说明](docs/fix.md)。
 
 ## 变异基准：准确性、修复率与性能
 
@@ -235,9 +251,14 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
 | pip 可编辑安装、CLI 双入口、无第三方运行依赖 | ✅ 已实测 | `python -m pip install -e '.[dev]'`；`python -m pytest -q tests/test_cli_smoke.py`；运行依赖见 `pyproject.toml` 的 `dependencies=[]` |
-| ≥3 个可运行用例 | ✅ 已实测 | `python -m pytest -q tests/test_cli_smoke.py`（31 passed）；上节前三例另有命令与实际输出 |
-| Board JSON / `.eprj2` 离线统计与规则检查 | ✅ 已实测 | `python -m pytest -q -rs tests/test_parser.py tests/test_eprj2_geometry.py tests/test_eprj2_examples.py tests/test_rules.py tests/test_rules_ext.py tests/test_rules_profiles.py`；含本机官方示例，解析局限见 [parser](docs/parser.md) |
+| ≥3 个可运行用例 | ✅ 已实测 | `python -m pytest -q -rs`（本次完整套件 312 passed）；上节列出实际运行命令与输出断言 |
+| Board JSON / `.eprj2` 离线统计与规则检查 | ✅ 已实测 | `python -m pytest -q -rs tests/test_parser.py tests/test_eprj2_geometry.py tests/test_eprj2_examples.py tests/test_rules.py tests/test_rules_ext.py tests/test_rules_profiles.py`；解析局限见 [parser](docs/parser.md) |
+| 旧版 `.epro` 与 V3 `.epro2`/`.epru` 解析（已覆盖的图元） | ✅ 已实测 | `python -m pytest -q tests/test_parser_archive.py tests/test_parser_epru.py`；部分实地 V3 工程仍会明确拒绝或报告未支持图元，见 [field-test](docs/field-test.md) |
+| 多 PCB 逐板检查、`--pcb` 选择与 FPC `--process fpc` 阈值 | ✅ 已实测 | `python -m pytest -q tests/test_cli_multi.py tests/test_rules_fpc.py`；铜厚须按实际工艺提供 |
 | 局部线宽/过孔及插件孔焊环修复规划与验证 | ✅ 已实测 | `python -m pytest -q tests/test_fix.py`；仅内存试算、安全闸门及人工复核，非工程写回 |
+| `.eprj2` 离线写回新副本 | ✅ 已实测 | `python -m pytest -q tests/test_writer_eprj2.py`；仅可映射的 PCB 原生图元，封装内焊盘需人工处理 |
+| 增量安全闸门复检与结束时全板审计 | ✅ 已实测 | `python -m pytest -q tests/test_fix_incremental.py`；01 号双板报告 36.5→19.9 秒，候选告警与全板逐项比对 |
+| 8 个公开工程包实地解析流程无崩溃 | ✅ 已实测 | `for f in /workspace/work/fieldtest/*.epro*; do python -m dfm_agent.cli stats "$f"; python -m dfm_agent.cli check "$f"; done`；部分 V3 输入按预期明确拒绝，不等同于全部兼容 |
 | BOM 提取与本地快照检查 | ✅ 已实测 | `python -m pytest -q -rs tests/test_bom.py`；JSON/SQLite 与手工演示快照，非实时库存或报价 |
 | 中文 Agent、离线模板和模型工具循环 | ✅ 已实测 | `python -m pytest -q tests/test_agent.py`；本地 HTTP mock / Fake 协议测试，不代表真实厂商兼容 |
 | SVG 预览、响应式单文件 HTML 报告 | ✅ 已实测 | `python -m pytest -q tests/test_render.py tests/test_report_html.py`；生成与结构测试，手机实机未验证 |
@@ -247,8 +268,8 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | Windows 一键桌面验证入口 | 🚧 待桌面 | `scripts/desktop/run_windows.ps1` 已提供；本地 mock / dry-run 通过，待 Windows GUI 实测 |
 | Python 3.10/3.11/3.12 CI 远端矩阵验收 | ⬜ 未开始 | 已配置 `.github/workflows/ci.yml`；本次仅本地 Python 3.12.16，未核验远端 Actions 结果 |
 | 至少两家模型实测兼容 | 🚧 待外部 key | 四家官方端点预设和本地 mock 已完成；四家均未带 key 调用真实服务 |
-| `.eprj3` 真实工程兼容 | 🚧 待桌面 | 目录遍历原型与合成记录测试；缺少真实桌面工程样本 |
-| 桌面写回、保存、原生 DRC 复验 | 🚧 待桌面 | 副本/备份与验证流程已实现；真实修改、保存和重开尚未闭环 |
+| EPRJ3 现代格式完整兼容 | 🚧 部分支持 | 仅有旧数组目录文档读取；现代格式未完整支持，也无真实工程样本，见 [parser](docs/parser.md) |
+| 桌面原位写回、保存、原生 DRC 复验 | 🚧 待桌面 | `scripts/desktop/run_windows.ps1 -ProjectPath <工程> -DryRun`；GUI 修改、保存、重开和原生 DRC 尚未闭环 |
 | Gerber 实际落盘及独立查看器复核 | 🚧 待桌面 | 已有交互导出入口与文件观测流程；尚无真实 Gerber 落盘及内容复核证据 |
 | 变异基准 P/R/F1、检查性能与自动修复复检通过率 | ✅ 已实测 | `python -m pytest -q -rs tests/test_benchmark.py`；完整基准复现命令见上节；七类标注检测各 100.0%，插件孔修复仅 33.3% |
 | 真实工程准确率/召回率、自动修复≥90%及原生 DRC 零新增 | ⬜ 未开始 | 变异基准不能替代真实缺陷盲审；插件孔变异修复也未达到 90%，网络比较不等于原生连通性证明 |
