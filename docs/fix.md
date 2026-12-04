@@ -12,6 +12,20 @@
 
 对其他已有自动建议，应用前仍会重跑规则检查，并拒绝引入新的走线间距违规或未消除目标违规的变更。`applied` 只表示内存副本通过当前规则闸门，不表示已修改工程、网表或获得制造验收。
 
+## 离线写回 EPRJ2 副本
+
+默认 `fix` 仍只试算。显式写回命令为：
+
+```bash
+dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
+```
+
+只把状态为 `applied` 且能映射到 PCB 原生图元的线宽、过孔外径和原生 PCB 焊盘尺寸写进新的 SQLite 副本；输入工程始终只读。输出路径与输入相同会拒绝，覆盖现存输出必须加 `--force`，且 `--force` 也不能覆盖输入。没有通过安全闸门的动作不会写入。封装内焊盘无法在 PCB 文档中修改，会跳过并在 JSON/中文摘要列为“需人工（封装内焊盘，需在封装编辑器修改）”；其他不能映射的已应用动作也会单独列入人工处理清单。若所有已应用动作都无法映射，则不生成副本，并在结果中说明原因。当前仅支持 SQLite `.eprj2`；`.epro`、`.epro2` 和 Board `.json` 暂不支持写回，会给出中文提示。
+
+写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径或 `PAD` 尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
+
+Headless 客户端验证通过：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
+
 ## 增量复检与可选预算
 
 默认不限制自动候选数量。`plan(..., max_auto_actions=None)` 与

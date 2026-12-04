@@ -1,0 +1,312 @@
+"""Apply safety-gated geometry changes to a copy of an EPRJ2 SQLite file."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from dfm_agent.parser import parse_all
+from dfm_agent.rules.engine import check
+
+_SCALE_MM = 0.0254
+_RULE_FOR_ACTION = {
+    "widen_track": "min_track_width",
+    "increase_via_diameter": "min_via_annular_ring",
+    "increase_pad_size": "min_pth_annular_ring",
+}
+_PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
+
+
+def _number(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("写回尺寸必须是数字")
+    value = float(value)
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("写回尺寸必须是有限的非负数")
+    return f"{value:.12f}".rstrip("0").rstrip(".") or "0"
+
+
+def _items(text: str, start: int) -> list[tuple[int, int]]:
+    """Return spans for direct children of a JSON array, retaining source text."""
+    decoder = json.JSONDecoder()
+    i = start
+    while i < len(text) and text[i].isspace():
+        i += 1
+    if i >= len(text) or text[i] != "[":
+        raise ValueError("目标字段不是 JSON 数组")
+    i += 1
+    spans = []
+    while True:
+        while i < len(text) and (text[i].isspace() or text[i] == ","):
+            i += 1
+        if i >= len(text):
+            raise ValueError("JSON 数组未闭合")
+        if text[i] == "]":
+            return spans
+        _, end = decoder.raw_decode(text, i)
+        spans.append((i, end))
+        i = end
+
+
+def _field_span(text: str, path: tuple[int, ...]) -> tuple[int, int]:
+    start = 0
+    span = None
+    for index in path:
+        children = _items(text, start)
+        if index < 0 or index >= len(children):
+            raise ValueError("目标图元字段不存在")
+        span = children[index]
+        start = span[0]
+    assert span is not None
+    return span
+
+
+def _patch_line(line: str, updates: list[tuple[tuple[int, ...], object]]) -> str:
+    spans = []
+    for path, value in updates:
+        start, end = _field_span(line, path)
+        old = json.loads(line[start:end])
+        if isinstance(old, bool) or not isinstance(old, (int, float)):
+            raise ValueError("目标尺寸字段不是数值，拒绝写回")
+        spans.append((start, end, _number(value)))
+    for start, end, value in sorted(spans, reverse=True):
+        line = line[:start] + value + line[end:]
+    return line
+
+
+def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
+    lines = data.splitlines(keepends=True)
+    tracks, vias, pads = [], [], []
+    for line_index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if not isinstance(record, list) or not record or not isinstance(record[0], str):
+            continue
+        kind = record[0]
+        if kind == "LINE" and int(record[4]) != 11:
+            tracks.append((line_index, "LINE"))
+        elif kind == "ARC":
+            tracks.append((line_index, "ARC"))
+        elif kind == "VIA":
+            vias.append((line_index, "VIA"))
+        elif kind == "PAD":
+            pads.append((line_index, "PAD"))
+
+    pending: dict[int, list[tuple[tuple[int, ...], object]]] = {}
+    for action in actions:
+        kind = action.get("action")
+        target = str(action.get("target", ""))
+        try:
+            category, raw_index = target.split(":", 1)
+            index = int(raw_index)
+        except (ValueError, TypeError):
+            raise ValueError(f"无法定位已应用动作目标：{target}") from None
+        if kind == "widen_track" and category == "track" and 0 <= index < len(tracks):
+            line_index, primitive = tracks[index]
+            if primitive != "LINE":
+                raise ValueError(f"{target} 是 ARC 曲线；当前写回仅支持 LINE 线宽")
+            pending.setdefault(line_index, []).append(((9,), float(action["after"]) / _SCALE_MM))
+        elif kind == "increase_via_diameter" and category == "via" and 0 <= index < len(vias):
+            line_index, _ = vias[index]
+            pending.setdefault(line_index, []).append(((8,), float(action["after"]) / _SCALE_MM))
+        elif kind == "increase_pad_size" and category == "pad" and 0 <= index < len(pads):
+            line_index, _ = pads[index]
+            record = json.loads(lines[line_index])
+            shape = record[10] if len(record) > 10 else None
+            after = action["after"]
+            if not isinstance(shape, list) or len(shape) < 2:
+                raise ValueError(f"{target} 没有可写回的原生 PAD 尺寸字段")
+            width, height = (float(after[0]) / _SCALE_MM, float(after[1]) / _SCALE_MM)
+            if shape[0] == "NGON":
+                if not math.isclose(width, height, rel_tol=0, abs_tol=1e-9):
+                    raise ValueError(f"{target} 的多边形焊盘不支持非等宽高写回")
+                paths = [(10, 1)]
+            else:
+                if len(shape) < 3:
+                    raise ValueError(f"{target} 的 PAD 尺寸字段不完整")
+                paths = [(10, 1), (10, 2)]
+            pending.setdefault(line_index, []).extend(zip(paths, (width, height)))
+        else:
+            raise ValueError(f"已应用动作无法映射到 PCB 原生图元：{target} / {kind}")
+
+    changed = set(pending)
+    for line_index, updates in pending.items():
+        lines[line_index] = _patch_line(lines[line_index], updates)
+    return "".join(lines), changed
+
+
+def _safe_destination(source: Path, output: Path) -> None:
+    source_real = source.resolve()
+    output_real = output.resolve()
+    if source_real == output_real:
+        raise ValueError("输出路径不能与输入工程相同")
+    if not output.parent.is_dir():
+        raise ValueError(f"输出目录不存在：{output.parent}")
+
+
+def _package_pad(board, action: dict) -> bool:
+    if action.get("action") != "increase_pad_size":
+        return False
+    try:
+        category, raw_index = str(action.get("target", "")).split(":", 1)
+        index = int(raw_index)
+        return category == "pad" and board.pads[index].component is not None
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return False
+
+
+def _attach_writeback(fix_result: dict, output: Path | None, skipped: list[dict], note=None):
+    fix_result["writeback"] = {
+        "output": str(output) if output is not None else None,
+        "manual_actions": skipped,
+    }
+    if note:
+        fix_result["writeback"]["note"] = note
+
+
+def _copy_database(source: Path, destination: Path) -> None:
+    uri = source.resolve().as_uri() + "?mode=ro"
+    with sqlite3.connect(uri, uri=True) as src, sqlite3.connect(destination) as dst:
+        src.backup(dst)
+
+
+def _document_rows(db: sqlite3.Connection):
+    columns = {row[1] for row in db.execute("PRAGMA table_info(documents)")}
+    if not {"docType", "dataStr"} <= columns:
+        raise ValueError("工程缺少 documents.docType/dataStr，暂不支持写回")
+    order = "sort_ticket, rowid" if "sort_ticket" in columns else "rowid"
+    return db.execute(f"SELECT rowid, dataStr FROM documents WHERE docType=3 ORDER BY {order}").fetchall()
+
+
+def _object_counts(board) -> tuple[int, int, int, int, int]:
+    return (len(board.tracks), len(board.vias), len(board.pads), len(board.texts),
+            len(board.board_outline))
+
+
+def write_applied_actions(source, output, board_results, *, rules=None, layers=2,
+                          copper="1oz", profile=None, edge="cnc", process="standard",
+                          force=False) -> Path | None:
+    """Write only `applied` actions to a verified copy and atomically publish it.
+
+    ``board_results`` is an iterable of ``(parsed_board, fix_result)`` pairs, with
+    each fix result containing the regular ``verification`` object from apply_plan.
+    """
+    source = Path(source).expanduser().resolve()
+    output = Path(output).expanduser().absolute()
+    if source.suffix.lower() != ".eprj2":
+        suffix = source.suffix.lower()
+        if suffix in (".epro", ".epro2", ".json"):
+            raise ValueError(f"暂不支持写回 {suffix}；目前仅支持 SQLite .eprj2 工程")
+        raise ValueError("目前仅支持写回 SQLite .eprj2 工程")
+    _safe_destination(source, output)
+    board_results = list(board_results)
+    if not board_results:
+        if output.exists() and not force:
+            raise ValueError(f"输出文件已存在：{output}；如需覆盖请显式使用 --force")
+        raise ValueError("没有可写回的 PCB")
+    baselines = {}
+    applied_by_board = {}
+    for board, fix_result in board_results:
+        verification = fix_result["verification"]
+        actions = [a for a in verification["actions"] if a.get("status") == "applied"]
+        key = (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", "")))
+        if key[0] is None or key in baselines:
+            raise ValueError("无法唯一识别需要写回的 PCB 文档")
+        baselines[key] = board
+        applied_by_board[key] = actions
+
+    # Stage token-level edits against the source before creating a destination.
+    # This lets an all-package-pad run report manual work without leaving a copy.
+    with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True) as db:
+        source_rows = _document_rows(db)
+    staged_docs = {}
+    mapped_by_board = {}
+    skipped_by_board = {key: [] for key in baselines}
+    mapped_count = 0
+    applied_count = sum(len(actions) for actions in applied_by_board.values())
+    for key, actions in applied_by_board.items():
+        index = key[0]
+        if index < 1 or index > len(source_rows):
+            raise ValueError("PCB 文档索引已变化，拒绝写回")
+        rowid, data = source_rows[index - 1]
+        mapped = []
+        for action in actions:
+            target = str(action.get("target", ""))
+            if _package_pad(baselines[key], action):
+                skipped_by_board[key].append({
+                    "target": target, "action": action.get("action"),
+                    "reason": _PACKAGE_PAD_REASON,
+                })
+                continue
+            try:
+                data, _ = _target_updates(data, [action])
+            except (ValueError, TypeError, IndexError, KeyError, json.JSONDecodeError) as exc:
+                skipped_by_board[key].append({
+                    "target": target, "action": action.get("action"),
+                    "reason": f"需人工（无法映射到 PCB 原生图元：{exc}）",
+                })
+                continue
+            mapped.append(action)
+            mapped_count += 1
+        if mapped:
+            staged_docs[rowid] = data
+        mapped_by_board[key] = mapped
+
+    if applied_count and not mapped_count:
+        note = "所有通过安全闸门的动作均无法映射到 PCB 原生图元；未生成副本。"
+        for key, fix_result in board_results:
+            result_key = (getattr(key, "pcb_index", None), str(getattr(key, "pcb_id", "")))
+            _attach_writeback(fix_result, None, skipped_by_board[result_key], note)
+        return None
+
+    if output.exists() and not force:
+        raise ValueError(f"输出文件已存在：{output}；如需覆盖请显式使用 --force")
+
+    fd, temp_name = tempfile.mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent)
+    os.close(fd)
+    temp = Path(temp_name)
+    try:
+        _copy_database(source, temp)
+        with sqlite3.connect(temp) as db:
+            rows = _document_rows(db)
+            source_rowids = {rowid for rowid, _ in rows}
+            for rowid, patched in staged_docs.items():
+                if rowid not in source_rowids:
+                    raise ValueError("PCB 文档索引已变化，拒绝写回")
+                db.execute("UPDATE documents SET dataStr=? WHERE rowid=?", (patched, rowid))
+
+        reparsed = parse_all(temp)
+        by_key = {(getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", ""))): board
+                  for board in reparsed}
+        for key, before in baselines.items():
+            after = by_key.get(key)
+            if after is None:
+                raise ValueError("写回副本重解析后找不到目标 PCB")
+            if _object_counts(before) != _object_counts(after):
+                raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
+            report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
+            remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
+            for action in mapped_by_board[key]:
+                expected = _RULE_FOR_ACTION[action["action"]]
+                if (expected, action["target"]) in remaining:
+                    raise ValueError(f"写回复检未消除目标违规：{action['target']} / {expected}")
+
+        # The source is never the destination; the verified temporary DB is now
+        # the only file eligible for publication.
+        if output.exists() and not force:
+            raise ValueError(f"输出文件已存在：{output}；如需覆盖请显式使用 --force")
+        os.replace(temp, output)
+        for board, fix_result in board_results:
+            key = (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", "")))
+            _attach_writeback(fix_result, output, skipped_by_board[key])
+        return output
+    finally:
+        try:
+            temp.unlink()
+        except FileNotFoundError:
+            pass

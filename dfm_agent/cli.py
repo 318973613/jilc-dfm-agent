@@ -109,16 +109,41 @@ def _text_summary(command, result):
         findings = verification["actions"]
         statuses = {"applied": "试算通过", "manual_review": "人工复核", "rolled_back": "已回滚"}
         counts = {key: sum(a['status'] == key for a in findings) for key in statuses}
-        lines = ["修复试算摘要（dry-run，未写回工程）",
+        writeback = result.get("writeback")
+        if writeback:
+            title = ("修复副本摘要（已写回并复检）" if writeback.get("output")
+                     else "修复写回摘要（未生成副本）")
+        else:
+            title = "修复试算摘要（dry-run，未写回工程）"
+        lines = [title,
                  f"违规：{verification['violations_before']} → {verification['violations_after']} 条",
                  "；".join(f"{label}：{counts[key]}" for key, label in statuses.items()),
                  f"网络连接保持不变：{'是' if verification['network_unchanged'] else '否'}"]
-        for item in findings[:limit]:
-            lines += [f"- {item['target']}：{statuses.get(item['status'], item['status'])}；"
-                      f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
-                      f"  原因：{item['reason']}"]
-    if len(findings) > limit:
-        lines.append(f"另有 {len(findings) - limit} 条；完整明细请使用 --format json。")
+        if writeback and writeback.get("output"):
+            lines.append(f"副本：{writeback['output']}")
+        if writeback and writeback.get("manual_actions"):
+            lines.append(f"需人工写回：{len(writeback['manual_actions'])} 项")
+        if writeback and writeback.get("note"):
+            lines.append(writeback["note"])
+        manual_by_target = {item["target"]: item["reason"]
+                            for item in (writeback or {}).get("manual_actions", [])}
+        visible_findings = findings[:limit]
+        visible_targets = {item["target"] for item in visible_findings}
+        visible_findings += [item for item in findings[limit:]
+                             if item["target"] in manual_by_target
+                             and item["target"] not in visible_targets]
+        for item in visible_findings:
+            if item["target"] in manual_by_target:
+                lines += [f"- {item['target']}：{manual_by_target[item['target']]}；"
+                          f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
+                          f"  原因：{item['reason']}"]
+            else:
+                lines += [f"- {item['target']}：{statuses.get(item['status'], item['status'])}；"
+                          f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
+                          f"  原因：{item['reason']}"]
+    hidden_count = len(findings) - len(visible_findings) if command == "fix" else len(findings) - limit
+    if hidden_count > 0:
+        lines.append(f"另有 {hidden_count} 条；完整明细请使用 --format json。")
     return "\n".join(lines)
 
 
@@ -144,7 +169,7 @@ def _main():
     sub = parser.add_subparsers(dest="command", required=True)
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project"); p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz"); p_check.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
-    p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
+    p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true", help="仅试算，不写回（默认）"); p_fix.add_argument("--apply",action="store_true", help="将通过安全闸门的动作写入工程副本"); p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用"); p_fix.add_argument("--force",action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
     p_fix.add_argument("--max-auto-actions", type=int, default=None, help="每板候选试算上限，默认不限")
     for p in (p_check, p_fix):
         p.add_argument("--format", choices=["json", "text"], default="json",
@@ -170,6 +195,15 @@ def _main():
         p.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
+    if args.command == "fix":
+        if args.apply and args.dry_run:
+            parser.error("fix 的 --apply 与 --dry-run 不能同时使用")
+        if args.apply and not args.output:
+            parser.error("fix --apply 需要指定 -o/--output 副本路径")
+        if not args.apply and args.output:
+            parser.error("fix -o/--output 需要与 --apply 一起使用")
+        if args.force and not args.apply:
+            parser.error("fix --force 需要与 --apply 一起使用")
     if args.command == "render":
         from pathlib import Path
         from dfm_agent.render import render, convert_png
@@ -242,6 +276,12 @@ def _main():
         result = _grouped_results(boards, values)
     else:
         values = [_fix_board(board, args) for board in boards]
+        if args.apply:
+            from dfm_agent.writer import write_applied_actions
+            write_applied_actions(
+                args.project, args.output, list(zip(boards, values)), rules=args.rules,
+                layers=args.layers, copper=args.copper, profile=args.profile, edge=args.edge,
+                process=args.process, force=args.force)
         result = _grouped_results(boards, values)
     result = _display_values(result)
     if getattr(args, "format", "json") == "text":
