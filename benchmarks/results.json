@@ -1,0 +1,2392 @@
+{
+  "schema_version": 1,
+  "seed": 20261204,
+  "n_per_class_per_board": 3,
+  "profile": {
+    "layers": 2,
+    "copper": "1oz",
+    "edge": "cnc"
+  },
+  "environment": {
+    "python": "3.12.16 (main, Nov  5 2026, 08:06:14) [GCC 14.2.0]",
+    "platform": "Linux-6.12.110+-aarch64-with-glibc2.41",
+    "processor": ""
+  },
+  "sources": {
+    "quickstart": {
+      "path": "/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2",
+      "sha256": "f478a9e3f881c381978b3e1fdb601815a79075cae4c66fdb5c5a11f56ef62520"
+    },
+    "color-silkscreen": {
+      "path": "/home/sandbox/LCEDA-Pro/example-projects/示例工程_彩色丝印设计.eprj2",
+      "sha256": "c512a03f36b35e3e8b78c839cc402027432de4a88108fab44f91438404e3d864"
+    },
+    "fpc-reinforcement": {
+      "path": "/home/sandbox/LCEDA-Pro/example-projects/示例工程_FPC补强设计.eprj2",
+      "sha256": "94de59b3f287ba09639a407f84959dcae219e8b64735a1fd16462379b518c49f"
+    }
+  },
+  "boards": {
+    "quickstart": {
+      "metrics": {
+        "min_track_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_clearance": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_via_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "copper_to_board_edge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_height": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_pth_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "timing": {
+        "repeats": 5,
+        "seconds": [
+          0.06615981900000634,
+          0.06946437400000605,
+          0.06633087500000556,
+          0.06619601200003444,
+          0.06554932399996005
+        ],
+        "median_seconds": 0.06619601200003444
+      },
+      "labels": [
+        {
+          "object": "track:98",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:99",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:100",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:101",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:102",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:103",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:104",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:105",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:106",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:107",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:108",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:109",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:110/track:111",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:112/track:113",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:114/track:115",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:116/track:117",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:118/track:119",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:120/track:121",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:0",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:1",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:2",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:3",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:4",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:5",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:52",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:53",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:54",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:55",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:56",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:57",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:58",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:59",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:60",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:61",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:62",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:63",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:83",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:84",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:85",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:86",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:87",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:88",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        }
+      ],
+      "ground_truth": [
+        {
+          "object": "track:98",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:99",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:100",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:104",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:105",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:106",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:110/track:111",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:112/track:113",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:114/track:115",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:0",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:1",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:2",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:52",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:53",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:54",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:58",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:59",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:60",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:83",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:84",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:85",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        }
+      ],
+      "false_negatives": [],
+      "false_positives": [],
+      "out_of_scope_violations": [
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:69",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            23.25000176,
+            -11.00000086
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        },
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:70",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            23.25000176,
+            -8.99848086
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        },
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:71",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            46.500000979999996,
+            -16.7484806
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        },
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:72",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            46.500000979999996,
+            -18.7500006
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        },
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:73",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            63.250003039999996,
+            -38.50000174
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        },
+        {
+          "rule_id": "min_pth_annular_ring",
+          "severity": "warning",
+          "object": "pad:74",
+          "measured_mm": 0.19939,
+          "threshold_mm": 0.25,
+          "location": [
+            65.25152304,
+            -38.50000174
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "unrotated pad dimensions; hole plating and slot shape unavailable"
+        }
+      ],
+      "repair": {
+        "min_track_width": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_via_annular_ring": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_pth_annular_ring": {
+          "eligible": 3,
+          "applied": 0,
+          "passed": 0,
+          "success_rate": 0.0
+        }
+      },
+      "gate_actions": [
+        {
+          "target": "track:104",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:105",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:106",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "via:0",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:1",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:2",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "pad:83",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        },
+        {
+          "target": "pad:84",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        },
+        {
+          "target": "pad:85",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        }
+      ],
+      "repair_regressions": [],
+      "network_unchanged": true,
+      "violations_before": 27,
+      "violations_after": 21,
+      "seed": 20261204,
+      "objects": {
+        "tracks": 122,
+        "vias": 6,
+        "pads": 89,
+        "texts": 64
+      }
+    },
+    "color-silkscreen": {
+      "metrics": {
+        "min_track_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_clearance": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_via_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "copper_to_board_edge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_height": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_pth_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "timing": {
+        "repeats": 5,
+        "seconds": [
+          0.09181211499998199,
+          0.0910022210000534,
+          0.09004690200004006,
+          0.0911605740000141,
+          0.09042309500000556
+        ],
+        "median_seconds": 0.0910022210000534
+      },
+      "labels": [
+        {
+          "object": "track:22",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:23",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:24",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:25",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:26",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:27",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:28",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:29",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:30",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:31",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:32",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:33",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:34/track:35",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:36/track:37",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:38/track:39",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:40/track:41",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:42/track:43",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:44/track:45",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:4",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:5",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:6",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:7",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:8",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:9",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:0",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:1",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:2",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:3",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:4",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:5",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:6",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:7",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:8",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:9",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:10",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:11",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:22",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:23",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:24",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:25",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:26",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:27",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        }
+      ],
+      "ground_truth": [
+        {
+          "object": "track:22",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:23",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:24",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:28",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:29",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:30",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:34/track:35",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:36/track:37",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:38/track:39",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:4",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:5",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:6",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:0",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:1",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:2",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:6",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:7",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:8",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:22",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:23",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:24",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        }
+      ],
+      "false_negatives": [],
+      "false_positives": [],
+      "out_of_scope_violations": [],
+      "repair": {
+        "min_track_width": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_via_annular_ring": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_pth_annular_ring": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        }
+      },
+      "gate_actions": [
+        {
+          "target": "track:28",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:29",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:30",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "via:4",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:5",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:6",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "pad:22",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "增大焊盘外径至建议焊环，并通过邻近铜间距保守闸门",
+          "action": "increase_pad_size",
+          "status": "applied"
+        },
+        {
+          "target": "pad:23",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "增大焊盘外径至建议焊环，并通过邻近铜间距保守闸门",
+          "action": "increase_pad_size",
+          "status": "applied"
+        },
+        {
+          "target": "pad:24",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "增大焊盘外径至建议焊环，并通过邻近铜间距保守闸门",
+          "action": "increase_pad_size",
+          "status": "applied"
+        }
+      ],
+      "repair_regressions": [],
+      "network_unchanged": true,
+      "violations_before": 21,
+      "violations_after": 12,
+      "seed": 20261205,
+      "objects": {
+        "tracks": 46,
+        "vias": 10,
+        "pads": 28,
+        "texts": 12
+      }
+    },
+    "fpc-reinforcement": {
+      "metrics": {
+        "min_track_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_clearance": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_via_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "copper_to_board_edge": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_height": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_silk_width": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "min_pth_annular_ring": {
+          "tp": 3,
+          "fp": 0,
+          "fn": 0,
+          "tn": 3,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "timing": {
+        "repeats": 5,
+        "seconds": [
+          0.009036122999987128,
+          0.00899519600000076,
+          0.009018735000040579,
+          0.009018954999987727,
+          0.008935899999983121
+        ],
+        "median_seconds": 0.009018735000040579
+      },
+      "labels": [
+        {
+          "object": "track:16",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:17",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:18",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:19",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:20",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:21",
+          "rule_id": "copper_to_board_edge",
+          "defective": false,
+          "measured_mm": 0.45,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:22",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:23",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:24",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:25",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:26",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:27",
+          "rule_id": "min_track_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:28/track:29",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:30/track:31",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:32/track:33",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:34/track:35",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:36/track:37",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:38/track:39",
+          "rule_id": "min_clearance",
+          "defective": false,
+          "measured_mm": 0.22,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:0",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:1",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:2",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:3",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:4",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:5",
+          "rule_id": "min_via_annular_ring",
+          "defective": false,
+          "measured_mm": 0.17500000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:0",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:1",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:2",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:3",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:4",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:5",
+          "rule_id": "min_silk_height",
+          "defective": false,
+          "measured_mm": 1.2,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:6",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:7",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:8",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:9",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:10",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:11",
+          "rule_id": "min_silk_width",
+          "defective": false,
+          "measured_mm": 0.2,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:36",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:37",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:38",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:39",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:40",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:41",
+          "rule_id": "min_pth_annular_ring",
+          "defective": false,
+          "measured_mm": 0.3,
+          "threshold_mm": 0.25
+        }
+      ],
+      "ground_truth": [
+        {
+          "object": "track:16",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:17",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:18",
+          "rule_id": "copper_to_board_edge",
+          "defective": true,
+          "measured_mm": 0.1,
+          "threshold_mm": 0.3
+        },
+        {
+          "object": "track:22",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:23",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:24",
+          "rule_id": "min_track_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:28/track:29",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:30/track:31",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "track:32/track:33",
+          "rule_id": "min_clearance",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.127
+        },
+        {
+          "object": "via:0",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:1",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "via:2",
+          "rule_id": "min_via_annular_ring",
+          "defective": true,
+          "measured_mm": 0.05000000000000002,
+          "threshold_mm": 0.1
+        },
+        {
+          "object": "text:0",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:1",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:2",
+          "rule_id": "min_silk_height",
+          "defective": true,
+          "measured_mm": 0.6,
+          "threshold_mm": 1.0
+        },
+        {
+          "object": "text:6",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:7",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "text:8",
+          "rule_id": "min_silk_width",
+          "defective": true,
+          "measured_mm": 0.08,
+          "threshold_mm": 0.15
+        },
+        {
+          "object": "pad:36",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:37",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        },
+        {
+          "object": "pad:38",
+          "rule_id": "min_pth_annular_ring",
+          "defective": true,
+          "measured_mm": 0.04999999999999999,
+          "threshold_mm": 0.25
+        }
+      ],
+      "false_negatives": [],
+      "false_positives": [],
+      "out_of_scope_violations": [
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:36/track:8",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            3.225583494589337,
+            7.1765725617350435
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:36/track:9",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            3.225583494589337,
+            7.1765725617350435
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:37/track:4",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            23.236740912990918,
+            9.147683693204568
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:37/track:5",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            23.236740912990918,
+            9.147683693204568
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:38/track:4",
+          "measured_mm": 0.063087,
+          "threshold_mm": 0.127,
+          "location": [
+            33.92393111531195,
+            8.956718898108916
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:38/track:5",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            33.92393111531195,
+            8.956718898108916
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:38/track:6",
+          "measured_mm": -0.017089,
+          "threshold_mm": 0.127,
+          "location": [
+            33.92393111531195,
+            8.956718898108916
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:39/track:0",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            55.831243584220104,
+            11.840218799880668
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:39/track:1",
+          "measured_mm": 0.116289,
+          "threshold_mm": 0.127,
+          "location": [
+            55.831243584220104,
+            11.840218799880668
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:40/track:1",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            31.969410327002834,
+            10.407226396423148
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:40/track:2",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            31.969410327002834,
+            10.407226396423148
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:40/track:3",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            31.969410327002834,
+            10.407226396423148
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:41/track:11",
+          "measured_mm": 0.069005,
+          "threshold_mm": 0.127,
+          "location": [
+            49.24895834458687,
+            5.200934674479258
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:41/track:12",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            49.24895834458687,
+            5.200934674479258
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:41/track:13",
+          "measured_mm": -0.127,
+          "threshold_mm": 0.127,
+          "location": [
+            49.24895834458687,
+            5.200934674479258
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        },
+        {
+          "rule_id": "pad_track_clearance",
+          "severity": "warning",
+          "object": "pad:41/track:14",
+          "measured_mm": -0.022881,
+          "threshold_mm": 0.127,
+          "location": [
+            49.24895834458687,
+            5.200934674479258
+          ],
+          "source": "https://www.jlc.com/portal/1/serviceGuide",
+          "approximation": "pad shape and nearest center projection approximation"
+        }
+      ],
+      "repair": {
+        "min_track_width": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_via_annular_ring": {
+          "eligible": 3,
+          "applied": 3,
+          "passed": 3,
+          "success_rate": 1.0
+        },
+        "min_pth_annular_ring": {
+          "eligible": 3,
+          "applied": 0,
+          "passed": 0,
+          "success_rate": 0.0
+        }
+      },
+      "gate_actions": [
+        {
+          "target": "track:22",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:23",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "track:24",
+          "before": 0.08,
+          "after": 0.127,
+          "reason": "加宽至规则阈值，试算未增加间距违规",
+          "action": "widen_track",
+          "status": "applied"
+        },
+        {
+          "target": "via:0",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:1",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "via:2",
+          "before": 0.4,
+          "after": 0.5,
+          "reason": "增大至满足焊环阈值，试算未增加间距违规",
+          "action": "increase_via_diameter",
+          "status": "applied"
+        },
+        {
+          "target": "pad:36",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        },
+        {
+          "target": "pad:37",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        },
+        {
+          "target": "pad:38",
+          "before": [
+            0.7,
+            0.7
+          ],
+          "after": [
+            1.1,
+            1.1
+          ],
+          "reason": "建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
+          "action": "manual_review",
+          "suggested_action": "increase_pad_size",
+          "status": "manual_review"
+        }
+      ],
+      "repair_regressions": [],
+      "network_unchanged": true,
+      "violations_before": 37,
+      "violations_after": 31,
+      "seed": 20261206,
+      "objects": {
+        "tracks": 40,
+        "vias": 6,
+        "pads": 42,
+        "texts": 12
+      }
+    }
+  },
+  "synthetic": {
+    "2000": {
+      "timing": {
+        "repeats": 5,
+        "seconds": [
+          0.06231871100004582,
+          0.06207899100002123,
+          0.06260244899999634,
+          0.06843272100002196,
+          0.0627854960000036
+        ],
+        "median_seconds": 0.06260244899999634
+      },
+      "violations": 0
+    },
+    "10000": {
+      "timing": {
+        "repeats": 5,
+        "seconds": [
+          0.3153115839999714,
+          0.3090598420000106,
+          0.32687955099999044,
+          0.31124175299999024,
+          0.3123283730000139
+        ],
+        "median_seconds": 0.3123283730000139
+      },
+      "violations": 0
+    }
+  },
+  "aggregate": {
+    "min_track_width": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "repair": {
+        "eligible": 9,
+        "passed": 9,
+        "success_rate": 1.0
+      }
+    },
+    "min_clearance": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "min_via_annular_ring": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "repair": {
+        "eligible": 9,
+        "passed": 9,
+        "success_rate": 1.0
+      }
+    },
+    "copper_to_board_edge": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "min_silk_height": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "min_silk_width": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "min_pth_annular_ring": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 9,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "repair": {
+        "eligible": 9,
+        "passed": 3,
+        "success_rate": 0.3333333333333333
+      }
+    }
+  },
+  "code_sha256": {
+    "benchmarks/mutate.py": "d448fecc16d02982a33ca64cefea69ec610c7484efc044923a9ee8fdb39715b8",
+    "benchmarks/run.py": "d88f8d70e66ff8cfbccae529226f8f06a6dc310a269c05d8f7a77b9f88c45633",
+    "dfm_agent/rules/engine.py": "6e629b6878b9aa13589b34dadd3ada3e8467ad88fa9fa205025fd5a1c6ae84bb",
+    "dfm_agent/rules/jlc_default.json": "18103a38bee38b6b79eb5239ecc903c11ed94666c56de55caeddeed5909087b0",
+    "dfm_agent/fix/planner.py": "5d8b06f25f96dfa91e440a80f14a36f942d864998bdff4b453886343b76ffed9",
+    "dfm_agent/fix/apply.py": "4518a2a645d8dc92a943fb40c7050d8f7cfc12057085a3d0d37a8429691d9397",
+    "dfm_agent/models.py": "f9650c3e755672b5a85f882c0ff28b7fedc8d2941feef39ac3cf815cac5a9e1b",
+    "dfm_agent/parser/eprj2.py": "9497f52205b7bc789953eddf91386a14a5e181ae8a192036c20d509397776e37"
+  }
+}
