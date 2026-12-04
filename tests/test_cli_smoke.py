@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -22,7 +24,17 @@ def cli(request, tmp_path):
         prefix = [sys.executable, "-m", "dfm_agent"]
     else:
         executable = shutil.which("dfm-agent")
-        assert executable, "Install first: python -m pip install -e '.[dev]'"
+        if executable is None:
+            scripts = [sysconfig.get_path("scripts")]
+            user_scheme = sysconfig.get_preferred_scheme("user")
+            scripts.append(sysconfig.get_path("scripts", scheme=user_scheme))
+            for directory in scripts:
+                candidate = Path(directory) / ("dfm-agent.exe" if os.name == "nt" else "dfm-agent")
+                if candidate.is_file() and os.access(candidate, os.X_OK):
+                    executable = str(candidate)
+                    break
+        if executable is None:
+            pytest.skip("Console entry point unavailable; install with python -m pip install -e '.[dev]'")
         prefix = [executable]
     env = os.environ.copy()
     env["OPENAI_API_KEY"] = ""  # Explicitly force offline mode, even on a developer's machine.
@@ -97,3 +109,55 @@ def test_cli_agent_offline(cli, tmp_path):
     assert request in text and str(BOARD) in text
     assert "条违规" in text and "修复计划摘要" in text and "dry-run" in text
     assert "模型调用失败" not in text
+
+
+def test_cli_render(cli, tmp_path):
+    report = tmp_path / "check.json"
+    report.write_text(cli("check", BOARD), encoding="utf-8")
+    output = tmp_path / "preview.svg"
+    stdout = cli("render", BOARD, "--check", report, "-o", output)
+    assert "SVG 已写入" in stdout
+    root = ET.parse(output).getroot()
+    assert root.tag == "{http://www.w3.org/2000/svg}svg"
+    findings = json.loads(report.read_text(encoding="utf-8"))["violations"]
+    assert len(root.findall(".//*[@class='violation']")) == len(findings)
+
+
+def test_cli_render_without_check(cli, tmp_path):
+    output = tmp_path / "board.svg"
+    cli("render", BOARD, "-o", output)
+    root = ET.parse(output).getroot()
+    assert root.find(".//*[@id='legend']") is not None
+    assert not root.findall(".//*[@class='violation']")
+
+
+def test_console_fixture_falls_back_to_scripts(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    default_scripts = tmp_path / "default"
+    user_scripts = tmp_path / "user"
+    user_scripts.mkdir()
+    executable = user_scripts / ("dfm-agent.exe" if os.name == "nt" else "dfm-agent")
+    executable.write_text("placeholder", encoding="utf-8")
+    executable.chmod(0o755)
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(sysconfig, "get_preferred_scheme", lambda _: "test_user")
+    monkeypatch.setattr(sysconfig, "get_path", lambda name, scheme=None: str(user_scripts if scheme else default_scripts))
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+    monkeypatch.setattr(subprocess, "run", run)
+    invoke = cli.__wrapped__(SimpleNamespace(param="console"), tmp_path)
+    assert invoke("--help") == "ok"
+    assert calls[0][0] == str(executable)
+
+
+def test_console_fixture_skips_if_uninstalled(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(sysconfig, "get_preferred_scheme", lambda _: "test_user")
+    monkeypatch.setattr(sysconfig, "get_path", lambda *args, **kwargs: str(tmp_path / "missing"))
+    with pytest.raises(pytest.skip.Exception, match="Console entry point unavailable"):
+        cli.__wrapped__(SimpleNamespace(param="console"), tmp_path)

@@ -27,7 +27,23 @@ def main():
     p_agent = sub.add_parser("agent"); p_agent.add_argument("project"); p_agent.add_argument("request"); p_agent.add_argument("--api",choices=["chat","responses"],default="chat")
     p_bom = sub.add_parser("bom"); p_bom.add_argument("source"); p_bom.add_argument("--snapshot",default="data/jlc_parts_snapshot.csv"); p_bom.add_argument("--output")
     p_desktop = sub.add_parser("desktop"); p_desktop.add_argument("project"); p_desktop.add_argument("--dry-run",action="store_true")
+    p_render = sub.add_parser("render", help="生成 SVG 几何预览"); p_render.add_argument("project"); p_render.add_argument("--check"); p_render.add_argument("-o", "--output", required=True); p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
     args = parser.parse_args()
+    if args.command == "render":
+        from pathlib import Path
+        from dfm_agent.parser import parse as parse_project
+        from dfm_agent.render import render, convert_png
+        board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse_project(args.project)
+        report = json.loads(Path(args.check).read_text(encoding="utf-8")) if args.check else None
+        output = render(board, args.output, report)
+        print(f"SVG 已写入 {output}")
+        if args.png is not None:
+            png = convert_png(output, args.png or None)
+            if png is None:
+                print("PNG 未生成：请安装可选 cairosvg 或系统 rsvg-convert；SVG 已保留。", file=sys.stderr)
+            else:
+                print(f"PNG 已写入 {png}")
+        return
     if args.command == "desktop":
         from dfm_agent.desktop import main as desktop_main
         desktop_main(args.project); return
