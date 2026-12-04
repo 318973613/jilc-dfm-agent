@@ -43,6 +43,8 @@ def glyph_supported(path: str, index: int, char: str) -> bool:
 
 def draw_text(draw, position, text, *, font, **kwargs):
     """Check every rendered character with Pillow before writing any frame."""
+    if re.search(r"/(?:workspace|home/sandbox|tmp)/", text):
+        raise RuntimeError("Absolute sandbox path in rendered frame text")
     path, index = str(font.path), font.index
     for char in set(text):
         if not char.isspace() and not glyph_supported(path, index, char):
@@ -365,7 +367,7 @@ def make_report_frame(
     return target
 
 
-def browser_screenshots(html: Path, stem: str) -> tuple[Path, Path]:
+def browser_screenshots(html: Path, stem: str, *, comparison: bool = False) -> tuple[Path, Path]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
@@ -380,8 +382,18 @@ def browser_screenshots(html: Path, stem: str) -> tuple[Path, Path]:
         page = browser.new_page(viewport={"width": 1920, "height": 900}, device_scale_factor=1)
         page.goto(html.resolve().as_uri(), wait_until="networkidle")
         page.evaluate("document.fonts.ready")
+        if comparison:
+            section = page.locator("#fix-comparison")
+            section.wait_for(state="visible")
+            total = section.locator('[data-rule="total"]')
+            if total.get_attribute("data-before") != "6" or total.get_attribute("data-after") != "4":
+                raise RuntimeError("Expected the real report comparison to show 6 → 4 violations")
+            section.evaluate("element => element.scrollIntoView({block: 'start'})")
         page.screenshot(path=str(desktop))
         page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("document.fonts.ready")
+        if comparison:
+            section.evaluate("element => element.scrollIntoView({block: 'start'})")
         page.screenshot(path=str(mobile), full_page=False)
         browser.close()
     return desktop, mobile
@@ -390,15 +402,15 @@ def browser_screenshots(html: Path, stem: str) -> tuple[Path, Path]:
 def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont, frame_no: int) -> Path:
     data = json.loads(source.read_text(encoding="utf-8"))
     aggregate = data["aggregate"]
-    if set(aggregate) != set(RULE_LABELS):
-        raise RuntimeError("benchmarks/results.json must contain exactly the seven displayed rule classes")
+    if not set(RULE_LABELS).issubset(aggregate):
+        raise RuntimeError("benchmarks/results.json must contain the seven displayed rule classes")
 
     image = Image.new("RGB", SIZE, "#0c1220")
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, 1919, 12), fill="#53d6b2")
     draw_text(draw, (96, 66), "可信度 · 变异基准结果", font=load_font(find_font(), 48), fill="#f4f7fb")
     draw_text(
-        draw, (100, 137), "来源：benchmarks/results.json   ·   变异基准，非真实缺陷分布", font=font_cjk, fill="#aebed2"
+        draw, (100, 137), "来源：benchmarks/results.json   ·   选取七类规则；变异基准，非真实缺陷分布", font=font_cjk, fill="#aebed2"
     )
 
     left, right = 96, 1824
@@ -535,22 +547,49 @@ def main() -> int:
     entries: list[tuple[Path, float]] = []
     frame_no = 1
 
-    title_image = card(
-        "DFM Agent：嘉立创EDA AI辅助可制造性检查与自动修复",
-        TAG,
-        ["quickstart：真实工程样例  ·  bad_board：故意违规夹具", "检查、修复试算、预览和中文报告"],
-        font_cjk,
-        font_mono,
+    # The first scene is an actual public CLI run in a clean, relative directory.
+    try_folder = OUT / "work" / "one_command"
+    try_folder.mkdir(parents=True, exist_ok=True)
+    stdout = run_cli(
+        [*cli, "try", "-o", "out/"],
+        "dfm-agent try -o out/",
+        try_folder / "try.txt",
+        try_folder,
+        try_folder / "out" / "demo.eprj2",
     )
-    title_path = OUT / "frames" / f"{frame_no:03d}.png"
-    title_image.save(title_path)
-    entries.append((title_path, 4))
+    summary = json.loads((try_folder / "out" / "summary.json").read_text(encoding="utf-8"))
+    if (summary["violations_before"], summary["violations_after"], summary["original_unchanged"]) != (6, 4, True):
+        raise RuntimeError("The one-command demo must independently verify 6 → 4 and preserve the original")
+    entries.extend(
+        terminal_frames(
+            "评委视角 · 一条命令体验",
+            "dfm-agent try -o out/",
+            stdout,
+            "一条命令完成离线体验：违规 6 → 4；原工程未改动，剩余项需人工复核。",
+            10,
+            font_cjk,
+            font_mono,
+            frame_no,
+        )
+    )
     frame_no += 1
+    desktop, mobile = browser_screenshots(try_folder / "out" / "report.html", "try_comparison", comparison=True)
+    for screenshot, is_mobile in ((desktop, False), (mobile, True)):
+        frame = make_report_frame(
+            screenshot,
+            "report.html · 修复前后对比 · " + ("手机宽度" if is_mobile else "桌面宽度"),
+            "原板与写回副本独立复检：6 → 4；" + (
+                "390 px 浏览器响应式预览。" if is_mobile else "真实报告截图，展示计数与已写回尺寸。"
+            ),
+            is_mobile,
+            font_cjk,
+            font_mono,
+            frame_no,
+        )
+        entries.append((frame, 8))
+        frame_no += 1
 
-    samples = [
-        ("quickstart", args.quickstart.expanduser().resolve()),
-        ("bad_board", ROOT / "tests" / "fixtures" / "bad_board.json"),
-    ]
+    samples = [("quickstart", args.quickstart.expanduser().resolve())]
     scene_subtitles = {
         "stats": "先看板级对象统计，确认模型规模和关键几何尺寸。",
         "check": "规则引擎给出结构化违规证据；检查完成不等于板子可生产。",
@@ -733,6 +772,12 @@ def main() -> int:
     total_duration = sum(seconds for _, seconds in entries)
     if not 100 <= total_duration <= 120:
         raise RuntimeError(f"Expected a 100–120-second timeline, got {total_duration:g}s")
+    elapsed = 0.0
+    timeline = []
+    for path, seconds in entries:
+        timeline.append({"start": round(elapsed, 3), "duration": seconds, "frame": str(path.relative_to(OUT))})
+        elapsed += seconds
+    (OUT / "timeline.json").write_text(json.dumps(timeline, indent=2) + "\n", encoding="utf-8")
     concat_file = OUT / "frames.txt"
     lines = []
     for path, seconds in entries:
