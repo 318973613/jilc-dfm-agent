@@ -34,6 +34,10 @@ def main():
     p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     p_report.add_argument("--agent", action="store_true", help="加入 Agent 中文解读；无密钥时使用离线模板")
     p_report.add_argument("-o", "--output", required=True, help="HTML 输出路径")
+    from dfm_agent.agent.client import VENDOR_CHOICES
+    for p in (p_agent, p_report):
+        p.add_argument("--vendor", choices=VENDOR_CHOICES, default=None,
+                       help="模型厂商，优先于 DFM_VENDOR；无密钥时使用离线模板")
     for p in (p_check, p_agent):
         p.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
@@ -60,15 +64,21 @@ def main():
         from dfm_agent.parser import parse as parse_project
         from dfm_agent.report_html import create_report
         board = Board.from_json(args.source) if str(args.source).lower().endswith(".json") else parse_project(args.source)
-        output = create_report(board, args.source, args.output, profile=args.profile,
-                               edge=args.edge, agent=args.agent)
+        from dfm_agent.agent.client import vendor_context
+        with vendor_context(args.vendor):
+            output = create_report(board, args.source, args.output, profile=args.profile,
+                                   edge=args.edge, agent=args.agent)
         print(f"HTML 报告已写入 {output}")
         return
     if args.command == "agent":
         from dfm_agent.agent.runner import run
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
         from dfm_agent.agent.client import OpenAIClient
-        path, _ = run(board,args.request,args.project,OpenAIClient(api=args.api), profile=args.profile, edge=args.edge)
+        try:
+            client = OpenAIClient(api=args.api, vendor=args.vendor)
+        except ValueError as exc:
+            parser.error(str(exc))
+        path, _ = run(board,args.request,args.project,client, profile=args.profile, edge=args.edge)
         print(f"报告已写入 {path}")
         return
     if args.command == "bom":

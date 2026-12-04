@@ -116,26 +116,26 @@ BOM 快照 `data/jlc_parts_snapshot.csv` 是 10 行手工演示数据，`is_samp
 
 当前开发中转仅允许指定编程客户端，独立 Agent 请求返回 HTTP 403 `client_not_allowed`。最新 `samples/bad_board/agent_report.md` 和 `samples/quickstart/agent_report.md` 均为 **offline**，HTTP 请求各 1 次、工具调用 0 次，不能作为模型成功证据。旧中转成功记录不代表当前链路可用，不通过伪装客户端绕过限制。
 
-Agent 真实模型调用待接入 DeepSeek、通义千问、智谱或 Kimi 的官方 OpenAI 兼容端点。客户端 vendor 预设和 `DFM_VENDOR` 已可用；命令行 `--vendor` 尚待在范围外的 `dfm_agent/cli.py` 注册与传参。四家预设均使用 POST `/chat/completions`（`--api chat`），发送嵌套 `function` 工具定义，按 `tool_calls[].id` 回传 `role=tool`、`tool_call_id` 和 JSON 字符串结果。已验证：离线模板、Chat Completions 多轮/多工具本地 HTTP mock、Responses 协议 Fake 测试；**四家均未做带密钥的真实服务验证，也未完成两家模型实测兼容验收**。
+Agent 真实模型调用待接入 DeepSeek、通义千问、智谱或 Kimi 的官方 OpenAI 兼容端点。客户端 vendor 预设和 `DFM_VENDOR` 已可用；`agent` 与 `report --agent` 均支持 `--vendor {openai,deepseek,dashscope,glm,kimi}`，优先于 `DFM_VENDOR`。四家预设均使用 POST `/chat/completions`（`--api chat`），发送嵌套 `function` 工具定义，按 `tool_calls[].id` 回传 `role=tool`、`tool_call_id` 和 JSON 字符串结果。已验证：离线模板、Chat Completions 多轮/多工具本地 HTTP mock、Responses 协议 Fake 测试；**四家均未做带密钥的真实服务验证，也未完成两家模型实测兼容验收**。
 
 | vendor（`DFM_VENDOR`） | 官方 base_url | 默认模型 | 密钥环境变量 | 来源 |
 | --- | --- | --- | --- | --- |
 | `deepseek` | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_API_KEY` | [DeepSeek 官方文档](https://api-docs.deepseek.com/) |
-| `dashscope` | `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [百炼官方文档](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) |
+| `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [百炼官方文档](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) |
 | `glm` | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.3-flash` | `ZHIPU_API_KEY` | [智谱 OpenAI 兼容文档](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) |
-| `kimi` | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [Moonshot 官方文档](https://platform.moonshot.cn/docs/guide/start-using-kimi-api) |
+| `kimi` | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [Moonshot 官方文档](https://platform.kimi.com/docs/get-api-key) |
 
 ```bash
 # 密钥在环境中注入；示例不包含实际密钥
 export DEEPSEEK_API_KEY='替换为自己的密钥'
-DFM_VENDOR=deepseek dfm-agent agent tests/fixtures/bad_board.json '总结违规并提出修复顺序' --profile 2layer --edge cnc
-# HTML 的可选 Agent 解读也可通过环境选择厂商
-DFM_VENDOR=deepseek dfm-agent report tests/fixtures/bad_board.json --agent -o /tmp/report.html
+dfm-agent agent tests/fixtures/bad_board.json '总结违规并提出修复顺序' --vendor deepseek --profile 2layer --edge cnc
+# HTML 的可选 Agent 解读同样支持 --vendor
+dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp/report.html
 ```
 
-官方文档于 2026-12-04 读取核对。百炼当前文档使用工作空间域名，需设置 `DASHSCOPE_WORKSPACE_ID` 替换 `{WorkspaceId}`，并使用同地域密钥；其他地域可在 Python 客户端显式指定 `base_url`。
+2026-12-04 联网逐项读取官方文档，四个模型 ID 均有明确示例，予以保留。百炼官方说明公共域名仍可使用，默认无需 Workspace ID；设置 `DASHSCOPE_WORKSPACE_ID` 可切换北京工作空间域名，并须使用同地域密钥。逐项出处与核对记录见 [Agent 文档](docs/agent.md)。
 
-`DFM_MODEL` 可覆盖默认模型，`DFM_API_KEY_ENV` 指定密钥变量名；选 vendor 后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`，避免误发到旧中转。不选 vendor 时仍支持原有通用配置和 `--api responses`。默认模型只是配置预设，可用性、地域与工具能力以控制台为准。缺密钥或调用失败会标注离线降级。完整优先级、地域配置和验证记录见 [Agent 文档](docs/agent.md)。
+`DFM_MODEL` 可覆盖默认模型，`DFM_API_KEY_ENV` 指定密钥变量名；选择四家厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`，避免误发到旧中转。不选 vendor 或指定 `--vendor openai` 时支持原有通用配置和 `--api responses`。默认模型只是配置预设，可用性、地域与工具能力以控制台为准。缺密钥或调用失败会标注离线降级。完整优先级、地域配置和验证记录见 [Agent 文档](docs/agent.md)。
 
 ## 目标验收表
 

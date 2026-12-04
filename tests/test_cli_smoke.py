@@ -37,7 +37,10 @@ def cli(request, tmp_path):
             pytest.skip("Console entry point unavailable; install with python -m pip install -e '.[dev]'")
         prefix = [executable]
     env = os.environ.copy()
-    env["OPENAI_API_KEY"] = ""  # Explicitly force offline mode, even on a developer's machine.
+    for key in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "ZHIPU_API_KEY", "MOONSHOT_API_KEY"):
+        env[key] = ""  # Force offline mode, even on a developer's machine.
+    for key in ("DFM_VENDOR", "DFM_API_KEY_ENV", "DFM_MODEL", "DASHSCOPE_WORKSPACE_ID"):
+        env.pop(key, None)
     env["PYTHONIOENCODING"] = "utf-8"
     env.pop("PYTHONPATH", None)
 
@@ -109,6 +112,18 @@ def test_cli_agent_offline(cli, tmp_path):
     assert request in text and str(BOARD) in text
     assert "条违规" in text and "修复计划摘要" in text and "dry-run" in text
     assert "模型调用失败" not in text
+
+
+@pytest.mark.parametrize('vendor', ['openai', 'deepseek', 'dashscope', 'glm', 'kimi'])
+def test_cli_vendor_offline(cli, tmp_path, vendor):
+    stdout = cli('agent', BOARD, '检查', '--vendor', vendor)
+    assert '报告已写入' in stdout
+    text = (tmp_path / 'reports/bad_board_agent_report.md').read_text(encoding='utf-8')
+    assert '离线模板' in text and 'status=offline' in text and 'HTTP 请求=0' in text
+    output = tmp_path / 'report.html'
+    stdout = cli('report', BOARD, '--agent', '--vendor', vendor, '-o', output)
+    assert 'HTML 报告已写入' in stdout
+    assert '未调用模型；当前未配置 API 密钥' in output.read_text(encoding='utf-8')
 
 
 def test_cli_render(cli, tmp_path):

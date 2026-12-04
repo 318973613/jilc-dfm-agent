@@ -55,7 +55,7 @@ def run(board, request, project, client=None, output_dir='reports', profile=None
       result=tool(c['function']['name'],json.loads(c['function'].get('arguments') or '{}'));msgs.append({'role':'tool','tool_call_id':c['id'],'content':json.dumps(result,ensure_ascii=False)})
   except Exception as e: text=f'模型调用失败（{type(e).__name__}: {e}），以下采用离线模板。\n\n'
  if not text or '以下采用离线模板' in text:
-  prefix=text or ''
+  prefix=text or ('离线模板（模型未返回正文）。\n\n' if client.key else '离线模板（未调用模型；当前未配置 API 密钥）。\n\n')
   count=len(report['violations']); actions=fix['actions']; summary='；'.join(a.get('reason','需人工复核') for a in actions) or '当前无修复动作。'
   text=prefix+f'# DFM 检查报告\n\n项目：`{project}`\n\n需求：{request}\n\n规则引擎发现 **{count} 条违规**。\n\n修复计划摘要：{summary}\n\n规则引擎结果为准，所有修复仅为 dry-run。'
  completed = datetime.now(timezone.utc).isoformat()

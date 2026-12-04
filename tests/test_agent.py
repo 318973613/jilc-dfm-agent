@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -199,5 +200,50 @@ def test_dashscope_workspace(monkeypatch):
  assert OpenAIClient(vendor='dashscope', base_url='http://127.0.0.1/v1').base == 'http://127.0.0.1/v1'
  monkeypatch.delenv('DASHSCOPE_WORKSPACE_ID')
  c = OpenAIClient(vendor='dashscope')
- with pytest.raises(ValueError, match='DASHSCOPE_WORKSPACE_ID'):
-  c.post({})
+ assert c.base == 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+
+
+def test_openai_selection_overrides_vendor_environment(monkeypatch):
+ from dfm_agent.agent.client import vendor_context
+ monkeypatch.setenv('DFM_VENDOR', 'deepseek')
+ monkeypatch.delenv('DFM_API_KEY_ENV', raising=False)
+ monkeypatch.setenv('OPENAI_BASE_URL', 'https://openai-compatible.invalid/v1')
+ monkeypatch.setenv('OPENAI_API_KEY', 'openai-key')
+ c = OpenAIClient(vendor='openai', api='responses')
+ assert c.vendor == 'openai' and c.api == 'responses'
+ assert c.base == 'https://openai-compatible.invalid/v1' and c.key == 'openai-key'
+ with vendor_context('kimi'):
+  assert OpenAIClient().vendor == 'kimi'
+  assert OpenAIClient(vendor='openai').vendor == 'openai'
+ assert OpenAIClient().vendor == 'deepseek'
+
+
+@pytest.mark.parametrize('vendor', ['openai', *VENDORS])
+@pytest.mark.parametrize('command', ['agent', 'report'])
+def test_cli_vendor_reaches_client_without_network(vendor, command, monkeypatch, tmp_path):
+ import sys
+ from dfm_agent.cli import main
+ monkeypatch.chdir(tmp_path)
+ monkeypatch.setenv('DFM_VENDOR', 'invalid-env-overridden-by-cli')
+ monkeypatch.delenv('DFM_API_KEY_ENV', raising=False)
+ for key in ('OPENAI_API_KEY', *(v['key_env'] for v in VENDORS.values())):
+  monkeypatch.setenv(key, '')
+ def forbidden(*args, **kwargs):
+  pytest.fail('无密钥时不应联网')
+ monkeypatch.setattr(urllib.request, 'urlopen', forbidden)
+ seen = []
+ original = OpenAIClient.__init__
+ def capture(self, *args, **kwargs):
+  original(self, *args, **kwargs)
+  seen.append(self.vendor)
+ monkeypatch.setattr(OpenAIClient, '__init__', capture)
+ board = str(Path(__file__).resolve().parent / 'fixtures/bad_board.json')
+ args = ['agent', board, '检查'] if command == 'agent' else ['report', board, '--agent', '-o', str(tmp_path / 'report.html')]
+ monkeypatch.setattr(sys, 'argv', ['dfm-agent', *args, '--vendor', vendor])
+ main()
+ assert seen == [vendor]
+ output = tmp_path / ('reports/bad_board_agent_report.md' if command == 'agent' else 'report.html')
+ assert '离线模板' in output.read_text(encoding='utf-8')
+ # CLI context must be restored even though DFM_VENDOR contains an invalid value.
+ with pytest.raises(ValueError, match='Unknown vendor'):
+  OpenAIClient()

@@ -4,30 +4,34 @@ Agent 通过兼容 OpenAI 的 Chat Completions 或 Responses 接口调用模型�
 
 四家预设使用 `chat.completions`（内部 wire 名为 `chat`），不使用 Responses。厂商名为 `deepseek`、`dashscope`、`glm`、`kimi`。真实服务均待验证；预设与本地 mock 通过不代表账户权限或模型能力已验证。
 
-| vendor | base_url | 默认模型 | 密钥变量 | 官方来源 |
-| --- | --- | --- | --- | --- |
-| deepseek | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_API_KEY` | [文档](https://api-docs.deepseek.com/) |
-| dashscope | `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [兼容模式](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) |
-| glm | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.3-flash` | `ZHIPU_API_KEY` | [OpenAI 兼容](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) |
-| kimi | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [入门文档](https://platform.moonshot.cn/docs/guide/start-using-kimi-api) |
+以下逐项核对日期均为 **2026-12-04**。联网检索后直接读取官方页面正文与代码示例；这是文档核对，不是带密钥的服务实测。
 
-上述端点与模型名于 2026-12-04 直接读取官方文档核对。百炼需额外设置 `DASHSCOPE_WORKSPACE_ID`；未配置且实际发起请求时明确失败，报告降级。地域密钥必须与端点匹配，其他地域可通过 Python 客户端的 `base_url` 参数指定。模型可用性以账户控制台为准。
+| vendor | base_url | 默认模型 | 密钥变量 | 官方出处与核对结论 | 核对日期 |
+| --- | --- | --- | --- | --- | --- |
+| deepseek | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_API_KEY` | [首次调用](https://api-docs.deepseek.com/) 的参数表与 Python/curl 示例明确列出该端点及 ID，保留 | 2026-12-04 |
+| dashscope | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [OpenAI Chat 兼容](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) 的调用示例明确使用该 ID，保留；同页说明公共旧域名仍可正常使用 | 2026-12-04 |
+| glm | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.3-flash` | `ZHIPU_API_KEY` | [OpenAI 兼容](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) 明确列出端点与该 ID；另见 [Flash 模型页](https://docs.bigmodel.cn/cn/guide/models/vlm/glm-5.3-flash)，保留 | 2026-12-04 |
+| kimi | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [快速开始](https://platform.kimi.com/docs/get-api-key) 的 Python/curl 示例明确列出端点与该 ID；另见 [K3.1 Pro](https://platform.kimi.com/docs/guide/kimi-k3-1-pro-quickstart)，保留 | 2026-12-04 |
+
+四个原有模型名均找到官方明确出处，无需替换或标注待核实。Kimi 原文档地址已重定向到 `platform.kimi.com`，上表使用当前地址。智谱示例的密钥变量名为 `ZAI_API_KEY`；本项目保留 `ZHIPU_API_KEY` 约定，也可通过 `DFM_API_KEY_ENV=ZAI_API_KEY` 指定。
+
+百炼默认使用北京公共端点，不要求 Workspace ID。官方推荐工作空间专属域名，并说明公共域名仍可正常使用：设置 `DASHSCOPE_WORKSPACE_ID` 后自动选择 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`；显式 `base_url` 优先。地域密钥必须与端点匹配，其他地域可通过 Python 客户端的 `base_url` 参数指定。模型可用性以账户控制台为准。
 
 ```bash
 # 先在环境中设置对应密钥，以下命令不含实际密钥
-DFM_VENDOR=deepseek python -m dfm_agent agent tests/fixtures/bad_board.json '调用 stats、check、fix_dry_run，报告原始违规数' --profile 2layer --edge cnc
-# report --agent 通过环境选择厂商
-DFM_VENDOR=kimi python -m dfm_agent report tests/fixtures/bad_board.json --agent -o /tmp/report.html
+python -m dfm_agent agent tests/fixtures/bad_board.json '调用 stats、check、fix_dry_run，报告原始违规数' --vendor deepseek --profile 2layer --edge cnc
+# report --agent 同样支持 --vendor
+python -m dfm_agent report tests/fixtures/bad_board.json --agent --vendor kimi -o /tmp/report.html
 ```
 
 客户端 `OpenAIClient(vendor='glm', base_url=..., model=..., api_key=...)` 支持显式覆盖。优先级为：
 
-- 厂商：构造参数 `vendor` 优先于 `DFM_VENDOR`。命令行 `--vendor` 尚待在本任务范围外的 cli.py 注册和传参。
+- 厂商：显式构造参数 `vendor` > 命令行 `--vendor`（agent 与 report --agent）> `DFM_VENDOR`。可选 `openai/deepseek/dashscope/glm/kimi`；显式 `--vendor openai` 可覆盖环境中的其他厂商。
 - 模型：显式 `model` > `DFM_MODEL` > 厂商默认模型。
 - 密钥：显式 `api_key` > `DFM_API_KEY_ENV` 指定的变量 > 厂商约定变量；显式空字符串强制离线。命名变量不存在时不回退其他密钥。
-- 端点：显式 `base_url` > 厂商预设。选择厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`。
+- 端点：显式 `base_url` > 百炼工作空间端点（若配置）> 厂商预设。选择四家厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`。
 
-未选择厂商时保留原行为：`OPENAI_BASE_URL` 默认 `https://api.openai.com/v1`，`OPENAI_API_KEY`，默认模型 `gpt-4o-mini`，并可选择 `--api responses`。预设与 `--api responses` 同用时明确拒绝。密钥由环境注入，不写进报告或版本库；`DFM_USER_AGENT` 可覆盖默认 `dfm-agent/0.1`，不用于绕过网关限制。
+未选择厂商或显式选择 `openai` 时保留通用配置：`OPENAI_BASE_URL` 默认 `https://api.openai.com/v1`，`OPENAI_API_KEY`，默认模型 `gpt-4o-mini`，并可选择 `--api responses`。四家预设与 `--api responses` 同用时用中文提示拒绝；`openai` 支持 Responses。无密钥时报告明确标注离线模板，不发起 HTTP 请求。密钥由环境注入，不写进报告或版本库；`DFM_USER_AGENT` 可覆盖默认 `dfm-agent/0.1`，不用于绕过网关限制。
 
 工具定义采用 OpenAI Chat Completions 嵌套 `{"type":"function","function":{...}}`，参数为 JSON Schema；模型返回 `tool_calls` 后保留完整 assistant 消息（含可能的 reasoning_content），逐个执行本地工具，按对应 ID 追加 `role=tool`、`tool_call_id` 与 JSON 字符串 `content`，再请求模型。支持单轮多工具、连续多轮，最多 5 次模型请求；异常或未得到正文时使用离线模板。Responses 的 function_call/function_call_output 循环保持独立。
 
@@ -52,4 +56,4 @@ quickstart 输入为 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快�
 
 `python -m pytest tests/test_agent.py -q` 覆盖四家预设与变量隔离、显式覆盖、缺密钥、无效配置、HTTP 错误脱敏、Responses Fake 回传、工具共用 profile/edge。四家均通过标准库本地 HTTP 服务器执行两轮工具调用（三次请求）：首轮 stats/check，次轮 fix_dry_run，最后生成正文；断言请求路径、鉴权头、函数 Schema、消息关联 ID、规则结果及调用记录。测试只连接 127.0.0.1，不请求真实模型服务。
 
-全套 pytest 的最终数量见 [README](../README.md)。本地 mock/Fake、无密钥模板均不能证明真实厂商模型接入成功。Windows 桌面实机验证仍待用户完成。
+`tests/test_cli_smoke.py` 覆盖两个 CLI 入口、全部五种 `--vendor` 的 Agent 与 HTML 离线报告；客户端传参测试禁止网络请求，并核对 CLI 覆盖环境及作用域恢复。完整回归使用 `python -m pytest -q`。本地 mock/Fake、无密钥模板均不能证明真实厂商模型接入成功。Windows 桌面实机验证仍待用户完成。
