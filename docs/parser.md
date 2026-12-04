@@ -1,5 +1,15 @@
 # EasyEDA Pro PCB 解析
 
+## eprj3 现状
+
+2026-12-04 的调查确认，现代 `.eprj3` 是文件夹工程，而不是 ZIP 或 SQLite：根目录有同名的 JSON 索引（`format: "folder"`、`profile.pcbs`），PCB 数据在 `pcb/<标题>.epcb2`。`.epcb2` 是 `DOCHEAD||JSON|` 逐行容器，最后一个 `PCB` 文档是主板，记录字段采用命名形式（例如 `LINE.layerId/startX/endX`、`POLY.path`、`PAD.defaultPad`）。解析器复用 `epru` 的严格分隔记录、嵌入 `FOOTPRINT`/`DEVICE` 收集和 EPRJ2 几何解码；旧版目录中的数组 JSON 仍兼容，板名优先从索引 `profile.pcbs` 映射。
+
+资料核查：本地 `/workspace/work/eda/easyeda-cli-skill` 全文 grep 只确认 `.eprj3` 为双向同步的文件夹工程及 `open --path` 支持；官方格式字段与路径说明来自 [嘉立创EDA Pro 文档](https://prodocs.lceda.cn/cn/format/pcb/shape/) 和客户端 `doc format --search PCB`。GitHub 代码搜索 `extension:eprj3` 找到官方 [easyeda/easyeda-eprj3-skill](https://github.com/easyeda/easyeda-eprj3-skill)，其 MIT 许可样本已下载到 `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/`（仅实地调查，不入库），其中 `templates/project-index.eprj3` 与 `templates/pcb.epcb2` 已用解析器烟测。
+
+本机 JLCEDA Pro `4.1.126.e878aa07` 的 `--help` 接受 `.eprj3` 的 `open --path`；`doc api --search eprj3` 只有坐标轴方向类型，`doc api --search save` 只有 `PCB_Document.save`、`SCH_Document.save` 和文件流保存接口，没有工程新建/另存为 `.eprj3` 方法。因而没有把未核实的 API 当作导出证据，也没有生成客户端另存样本；真实样本结构以 GitHub 许可样本和上述官方格式查询为依据。
+
+对下载的 `templates/pcb.epcb2` 运行 `lceda-pro format validate` 返回顶层 `ok:true` 但嵌套 `value.ok:false`，报告 5 个旧模板缺少 `PREFERENCE/PRIMITIVE` 必填字段；这属于样本与 4.1.126 校验器版本差异，不影响其 `DOCHEAD`、PCB 记录和解析烟测结果。`python -m dfm_agent.parser stats/check` 均已对该样本执行完成。
+
 ## 工程格式识别与 ZIP 导出
 
 `parse_all()` 优先识别 SQLite 文件头（即使后缀是 `.epro2`），ZIP 则交给 `archive.py`；目录和 `.eprj3` 仍走 EPRJ3 读取器。旧版 `.epro/.epro2` ZIP 必须包含 `project.json` 的 `pcbs` 映射及 `PCB/<uuid>.epcb`，封装来自 `FOOTPRINT/<uuid>.efoo` 或 PCB 文件前置的 `DOCTYPE FOOTPRINT`/`HEAD.uuid` 文档。这些逐行 JSON 数组复用 EPRJ2 解码器，不把封装行混作 PCB 图元；Device 属性可通过 project.json 的器件属性查找封装。旧版空数组占位忽略，HEAD 作为元数据；POURED 缓存按所属 PCB 及父 POUR 处理，仍使用 10 mil 单位。

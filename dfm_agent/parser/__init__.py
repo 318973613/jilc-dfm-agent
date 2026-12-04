@@ -14,7 +14,7 @@ def parse_all(path, pcb=None):
         raise ProjectError(f"工程路径不存在：{p}；请检查文件名，中文或含空格的路径请用引号包围")
     if p.suffix.lower() == ".epru":
         from dfm_agent.parser.epru import parse_file_all as reader
-    elif p.is_dir() or p.suffix.lower() == ".eprj3":
+    elif p.is_dir() or p.suffix.lower() in (".eprj3", ".epcb2"):
         from dfm_agent.parser.eprj3 import parse_all as reader
     else:
         try:

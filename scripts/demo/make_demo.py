@@ -410,7 +410,11 @@ def make_benchmark_frame(source: Path, font_cjk: ImageFont.FreeTypeFont, frame_n
     draw.rectangle((0, 0, 1919, 12), fill="#53d6b2")
     draw_text(draw, (96, 66), "可信度 · 变异基准结果", font=load_font(find_font(), 48), fill="#f4f7fb")
     draw_text(
-        draw, (100, 137), "来源：benchmarks/results.json   ·   选取七类规则；变异基准，非真实缺陷分布", font=font_cjk, fill="#aebed2"
+        draw,
+        (100, 137),
+        "来源：benchmarks/results.json   ·   选取七类规则；变异基准，非真实缺陷分布",
+        font=font_cjk,
+        fill="#aebed2",
     )
 
     left, right = 96, 1824
