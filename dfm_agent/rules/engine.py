@@ -1,56 +1,108 @@
 import json
 import math
+from collections import defaultdict
 from pathlib import Path
 
 
 def _point_segment(p, a, b):
     dx, dy = b[0]-a[0], b[1]-a[1]
     if dx == dy == 0: return math.dist(p, a)
-    t = max(0.0, min(1.0, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy)))
-    return math.dist(p, (a[0]+t*dx, a[1]+t*dy))
+    t=max(0.0,min(1.0,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy)))
+    return math.dist(p,(a[0]+t*dx,a[1]+t*dy))
 
 
 def _segment_distance(a,b,c,d):
     def orient(p,q,r): return (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])
-    def on_segment(p,q,r):
-        return (min(p[0],r[0])-1e-12 <= q[0] <= max(p[0],r[0])+1e-12 and
-                min(p[1],r[1])-1e-12 <= q[1] <= max(p[1],r[1])+1e-12)
-    o1,o2,o3,o4=orient(a,b,c),orient(a,b,d),orient(c,d,a),orient(c,d,b)
-    if ((o1*o2<0 and o3*o4<0) or
-        (abs(o1)<=1e-12 and on_segment(a,c,b)) or
-        (abs(o2)<=1e-12 and on_segment(a,d,b)) or
-        (abs(o3)<=1e-12 and on_segment(c,a,d)) or
-        (abs(o4)<=1e-12 and on_segment(c,b,d))): return 0.0
+    def on(p,q,r): return min(p[0],r[0])-1e-12<=q[0]<=max(p[0],r[0])+1e-12 and min(p[1],r[1])-1e-12<=q[1]<=max(p[1],r[1])+1e-12
+    o=[orient(a,b,c),orient(a,b,d),orient(c,d,a),orient(c,d,b)]
+    if (o[0]*o[1]<0 and o[2]*o[3]<0) or any(abs(x)<=1e-12 and on(*args) for x,args in zip(o,[(a,c,b),(a,d,b),(c,a,d),(c,b,d)])): return 0.
     return min(_point_segment(a,c,d),_point_segment(b,c,d),_point_segment(c,a,b),_point_segment(d,a,b))
 
 
 def check(board, rules_path=None, layers=2, copper="1oz"):
-    path = Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
+    path=Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
     config=json.loads(path.read_text(encoding="utf-8")); violations=[]
-    rules={r["kind"]:r for r in config["rules"] if layers in r["layers"] and (r["copper"] in ("any",copper))}
-    def add(rule,obj,measured,location):
+    rules={r["kind"]:r for r in config["rules"] if layers in r["layers"] and r["copper"] in ("any",copper)}
+    def add(rule,obj,measured,location,approximation=None):
         if measured < rule["threshold_mm"]:
-            violations.append({"rule_id":rule["id"],"severity":rule["severity"],"object":obj,"measured_mm":round(measured,6),"threshold_mm":rule["threshold_mm"],"location":location,"source":rule["source_url"]})
+            item={"rule_id":rule["id"],"severity":rule["severity"],"object":obj,"measured_mm":round(measured,6),"threshold_mm":rule["threshold_mm"],"location":location,"source":rule["source_url"]}
+            if approximation: item["approximation"]=approximation
+            violations.append(item)
+    # Uniform grid limits pairwise geometry work to nearby objects.
+    cell=max(.5,max((r["threshold_mm"] for r in rules.values()),default=.5)+.5)
+    def cells(box):
+        x0,y0,x1,y1=box
+        for x in range(math.floor(x0/cell),math.floor(x1/cell)+1):
+            for y in range(math.floor(y0/cell),math.floor(y1/cell)+1): yield (x,y)
+    tracks=[]; grid=defaultdict(list)
     for i,t in enumerate(board.tracks):
+        segs=list(zip(t.points,t.points[1:])); tracks.append(segs)
+        if len(t.points)>=2 and t.width:
+            box=(min(p[0] for p in t.points)-t.width/2,min(p[1] for p in t.points)-t.width/2,max(p[0] for p in t.points)+t.width/2,max(p[1] for p in t.points)+t.width/2)
+            for c in cells(box): grid[c].append(i)
         if "track_width" in rules: add(rules["track_width"],f"track:{i}",t.width,t.points[0] if t.points else None)
         for poly in board.board_outline:
-            for p,q in zip(poly,poly[1:]):
-                dist=min((_segment_distance(a,b,p,q) for a,b in zip(t.points,t.points[1:])),default=float("inf"))-t.width/2
-                if "edge_clearance" in rules and dist < 0:
-                    violations.append({"rule_id":"outside_board","severity":"error","object":f"track:{i}","measured_mm":round(dist,6),"threshold_mm":0,"location":t.points[0] if t.points else None,"source":"board_outline"})
-                elif "edge_clearance" in rules: add(rules["edge_clearance"],f"track:{i}",dist,t.points[0] if t.points else None)
+            dist=min((_segment_distance(a,b,p,q) for a,b in segs for p,q in zip(poly,poly[1:])),default=float("inf"))-t.width/2
+            if "edge_clearance" in rules and dist<0: violations.append({"rule_id":"outside_board","severity":"error","object":f"track:{i}","measured_mm":round(dist,6),"threshold_mm":0,"location":t.points[0] if t.points else None,"source":"board_outline"})
+            elif "edge_clearance" in rules: add(rules["edge_clearance"],f"track:{i}",dist,t.points[0] if t.points else None)
     if "clearance" in rules:
-        for i,a in enumerate(board.tracks):
-            for j,b in enumerate(board.tracks[i+1:],i+1):
-                shared_endpoint = any(math.dist(p, q) <= 1e-6 for p in a.points for q in b.points)
-                unknown_net_at_junction = shared_endpoint and (not a.net or not b.net)
-                if a.layer==b.layer and a.net!=b.net and not unknown_net_at_junction:
-                    d=min((_segment_distance(p,q,r,s) for p,q in zip(a.points,a.points[1:]) for r,s in zip(b.points,b.points[1:])),default=float("inf"))-(a.width+b.width)/2
-                    add(rules["clearance"],f"track:{i}/track:{j}",d,a.points[0] if a.points else None)
+        pairs=set()
+        for ids in grid.values():
+            for a in ids:
+                for b in ids:
+                    if a<b:pairs.add((a,b))
+        for i,j in pairs:
+            a,b=board.tracks[i],board.tracks[j]
+            if a.layer==b.layer and a.net!=b.net:
+                shared=any(math.dist(p,q)<=1e-6 for p in a.points for q in b.points)
+                if shared and (not a.net or not b.net): continue
+                d=min((_segment_distance(p,q,r,s) for p,q in tracks[i] for r,s in tracks[j]),default=float("inf"))-(a.width+b.width)/2
+                add(rules["clearance"],f"track:{i}/track:{j}",d,a.points[0] if a.points else None)
+    # Drill-to-drill uses center distance less radii; via and through-hole pads have separate thresholds.
+    holes=[(v.xy,v.hole/2,"via",i) for i,v in enumerate(board.vias)]
+    holes += [(p.xy,.5,"pad",i) for i,p in enumerate(board.pads) if getattr(p,"hole",None)]
     for i,v in enumerate(board.vias):
-        if "via_hole" in rules: add(rules["via_hole"],f"via:{i}",v.hole,v.xy)
-        if "via_ring" in rules: add(rules["via_ring"],f"via:{i}",(v.diameter-v.hole)/2,v.xy)
+        if "via_hole" in rules:add(rules["via_hole"],f"via:{i}",v.hole,v.xy)
+        if "via_ring" in rules:add(rules["via_ring"],f"via:{i}",(v.diameter-v.hole)/2,v.xy)
+        for j,(xy,rad,kind,k) in enumerate(holes[:i]):
+            key="via_hole_spacing" if kind=="via" else "pth_hole_spacing"
+            if key in rules:add(rules[key],f"via:{i}/{kind}:{k}",math.dist(v.xy,xy)-v.hole/2-rad,v.xy)
+    if "pad_track" in rules:
+        for pi,p in enumerate(board.pads):
+            for ti,t in enumerate(board.tracks):
+                if p.net and t.net and p.net!=t.net and p.layer==t.layer:
+                    radius=getattr(p,"diameter",None)
+                    if radius is None: radius=.5
+                    d=min((_point_segment(p.xy,a,b) for a,b in tracks[ti]),default=float("inf"))-radius/2-t.width/2
+                    add(rules["pad_track"],f"pad:{pi}/track:{ti}",d,p.xy,"pad dimensions unavailable; circular 0.5mm diameter approximation")
+    if "silk_pad" in rules:
+        for xi,x in enumerate(board.texts):
+            if x.layer not in (1,2):continue
+            for pi,p in enumerate(board.pads):
+                if x.layer==p.layer:
+                    if x.width is None or x.height is None: continue
+                    # Text bbox vs circular pad; conservative AABB overlap approximation.
+                    hit=abs(x.xy[0]-p.xy[0])<(x.width/2+.25) and abs(x.xy[1]-p.xy[1])<(x.height/2+.25)
+                    if hit: add(rules["silk_pad"],f"text:{xi}/pad:{pi}",0.,x.xy,"text bounding box and 0.5mm circular pad approximation")
+    for i,v in enumerate(board.vias):
+        if "via_edge" in rules:
+            for poly in board.board_outline:
+                d=min((_point_segment(v.xy,a,b) for a,b in zip(poly,poly[1:])),default=float("inf"))-v.diameter/2
+                add(rules["via_edge"],f"via:{i}",d,v.xy)
+    if "acute_angle" in rules:
+        for i,t in enumerate(board.tracks):
+            if len(t.points)==3:
+                a,b,c=t.points; u=(a[0]-b[0],a[1]-b[1]); w=(c[0]-b[0],c[1]-b[1])
+                angle=math.degrees(math.acos(max(-1,min(1,(u[0]*w[0]+u[1]*w[1])/(math.hypot(*u)*math.hypot(*w))))))
+                if angle>90:add(rules["acute_angle"],f"track:{i}",180-angle,b)
+    if "isolated_track" in rules:
+        endpoints=defaultdict(int)
+        for t in board.tracks:
+            for p in (t.points[0],t.points[-1]):endpoints[p]+=1
+        for i,t in enumerate(board.tracks):
+            if len(t.points)==2 and math.dist(*t.points)<1 and all(endpoints[p]==1 for p in (t.points[0],t.points[-1])):
+                add(rules["isolated_track"],f"track:{i}",math.dist(*t.points),t.points[0])
     for i,t in enumerate(board.texts):
-        if t.width is not None and "silk_width" in rules: add(rules["silk_width"],f"text:{i}",t.width,t.xy)
-        if t.height is not None and "silk_height" in rules: add(rules["silk_height"],f"text:{i}",t.height,t.xy)
+        if t.width is not None and "silk_width" in rules:add(rules["silk_width"],f"text:{i}",t.width,t.xy)
+        if t.height is not None and "silk_height" in rules:add(rules["silk_height"],f"text:{i}",t.height,t.xy)
     return {"units":"mm","layers":layers,"copper":copper,"violations":violations}
