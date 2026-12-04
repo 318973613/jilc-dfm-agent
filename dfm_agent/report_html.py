@@ -4,6 +4,7 @@ from __future__ import annotations
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import re
 
 from dfm_agent.fix import plan, apply_plan
 from dfm_agent.models import Board
@@ -132,11 +133,11 @@ def _fix_html(fix_plan, verification):
             '</tbody></table></div><p class="note">修复计划仅在内存副本中试算，不会写回工程。</p>')
 
 
-def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False):
+def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False, process="standard"):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
-    report = check(board, profile=profile, edge=edge)
-    fix_plan = plan(board, profile=profile, edge=edge)
-    _, verification = apply_plan(board, fix_plan, profile=profile, edge=edge)
+    report = check(board, profile=profile, edge=edge, process=process)
+    fix_plan = plan(board, profile=profile, edge=edge, process=process)
+    _, verification = apply_plan(board, fix_plan, profile=profile, edge=edge, process=process)
     bom = _bom_result(source)
     count = len(report["violations"])
     error_count = sum(v.get("severity") == "error" for v in report["violations"])
@@ -182,4 +183,48 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(document, encoding="utf-8")
     return output
+
+
+def create_multi_report(boards, source, output, profile=None, edge="cnc", agent=False, process="standard"):
+    """Write one HTML report with a distinct, complete section for every PCB."""
+    if not boards:
+        raise ValueError("工程没有可报告的 PCB")
+    if len(boards) == 1:
+        return create_report(boards[0], source, output, profile, edge, agent, process)
+    with TemporaryDirectory(prefix="dfm-agent-multi-report-") as temp:
+        paths = []
+        for index, board in enumerate(boards):
+            paths.append(create_report(board, source, Path(temp) / f"pcb-{index}.html",
+                                       profile, edge, agent, process))
+        documents = [path.read_text(encoding="utf-8") for path in paths]
+    first = documents[0]
+    main_match = re.search(r"<main>(.*?)</main>", first, re.S)
+    if not main_match:
+        raise ValueError("无法组装多 PCB HTML 报告")
+    source_name = Path(source).name
+    body = []
+    for index, (board, document) in enumerate(zip(boards, documents), 1):
+        match = re.search(r"<main>(.*?)</main>", document, re.S)
+        content = match.group(1)
+        content = re.sub(r"^<header><h1>.*?</h1>", '<section><h3>PCB 概览</h3>',
+                         content, count=1, flags=re.S)
+        content = content.replace("</header>", "</section>", 1)
+        content = re.sub(r"<footer>.*?</footer>$", "", content, count=1, flags=re.S)
+        prefix = f"pcb-{index}-"
+        content = re.sub(r'\bid="([^"]+)"', lambda m: f'id="{prefix}{m[1]}"', content)
+        content = re.sub(r'\bhref="#([^"]+)"', lambda m: f'href="#{prefix}{m[1]}"', content)
+        content = re.sub(r'aria-labelledby="([^"]+)"',
+                         lambda m: 'aria-labelledby="' + ' '.join(prefix + v for v in m[1].split()) + '"', content)
+        name = getattr(board, "pcb_name", None) or "PCB"
+        if sum((getattr(item, "pcb_name", None) or "PCB") == name for item in boards) > 1:
+            name = f"{name} ({getattr(board, 'pcb_index', index)})"
+        body.append(f'<section class="pcb-report"><h2>PCB：{_e(name)}</h2>{content}</section>')
+    document = re.sub(r"<main>.*?</main>",
+                      lambda _: f'<main><header><h1>DFM 检查报告 · {_e(source_name)}</h1>'
+                      f'<p class="muted">来源：{_e(source_name)} · 共 {len(boards)} 块 PCB；以下按板分节显示。</p></header>'
+                      + "".join(body) + "</main>", first, count=1, flags=re.S)
+    target = Path(output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(document, encoding="utf-8")
+    return target
 

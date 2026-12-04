@@ -24,7 +24,12 @@ def _inside(point, rings):
     x,y = point
     for ring in rings:
         for a,b in zip(ring,ring[1:]):
-            if _point_segment(point,a,b) < 1e-8: return True
+            # A point within 1e-8 mm of a segment must also lie in this tiny
+            # expanded segment box; reject the usual far-away case cheaply.
+            if (min(a[0],b[0])-1e-8 <= x <= max(a[0],b[0])+1e-8 and
+                    min(a[1],b[1])-1e-8 <= y <= max(a[1],b[1])+1e-8 and
+                    _point_segment(point,a,b) < 1e-8):
+                return True
             if (a[1]>y) != (b[1]>y) and x < (b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]:
                 inside = not inside
     return inside
@@ -42,11 +47,19 @@ def _segment_polygon_distance(a, b, rings):
     return min((_segment_distance(a, b, p, q) for p, q in _ring_segments(rings)), default=float("inf"))
 
 
-def _polygon_distance(first, second):
+def _polygon_distance(first, second, first_box=None, second_box=None):
     if not first or not second:
         return float("inf")
-    if any(_inside(p, second) for ring in first for p in ring) or any(_inside(p, first) for ring in second for p in ring):
-        return 0.0
+    if first_box is None:
+        first_box = _polygon_box(first)
+    if second_box is None:
+        second_box = _polygon_box(second)
+    # Disjoint bounding boxes prove neither polygon can contain a vertex of
+    # the other, so skip the expensive point-in-polygon checks.
+    if _boxes_near(first_box, second_box):
+        if (any(_inside(p, second) for ring in first for p in ring) or
+                any(_inside(p, first) for ring in second for p in ring)):
+            return 0.0
     return min((_segment_distance(a, b, c, d)
                 for a, b in _ring_segments(first) for c, d in _ring_segments(second)), default=float("inf"))
 
@@ -60,6 +73,16 @@ def _polygon_box(rings):
 
 def _boxes_near(a, b, margin=0.0):
     return a[0] - margin <= b[2] and b[0] - margin <= a[2] and a[1] - margin <= b[3] and b[1] - margin <= a[3]
+
+
+def _segment_box(a, b):
+    return min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])
+
+
+def _box_distance(a, b):
+    dx = max(0.0, a[0] - b[2], b[0] - a[2])
+    dy = max(0.0, a[1] - b[3], b[1] - a[3])
+    return math.hypot(dx, dy)
 
 
 _COPPER_LAYERS = {1, 2, 12, *range(15, 47)}
@@ -171,13 +194,15 @@ def _grid_distance_limit(rules):
                 if _is_distance_rule(r)), default=0.0)
 
 
-def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"):
+def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
     if profile is not None:
         if profile not in ("2layer", "4layer", "6layer"):
             raise ValueError("unknown profile")
         layers = int(profile[0])
     if edge not in ("cnc", "vcut"):
         raise ValueError("unknown edge process")
+    if process not in ("standard", "fpc"):
+        raise ValueError("unknown board process")
     path = Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
     config = json.loads(path.read_text(encoding="utf-8"))
     selected = []
@@ -190,12 +215,18 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
         r["threshold_mm"] = r.get("edge_thresholds_mm", {}).get(edge, r["threshold_mm"])
         if "min_diameter_mm" in r:
             r["min_diameter_mm"] = r.get("profile_min_diameters_mm", {}).get(f"{layers}layer", r["min_diameter_mm"])
+        if process == "fpc" and r["kind"] in ("track_width", "clearance"):
+            fpc_limits = {"1oz": .1016, "0.5oz": .0889, "0.33oz": .0762, "1/3oz": .0762}
+            if copper.lower() not in fpc_limits:
+                raise ValueError(f"FPC 工艺不支持铜厚参数：{copper}")
+            r["threshold_mm"] = fpc_limits[copper.lower()]
+            r["source_url"] = "https://jlcpcb.com/pcb-fabrication/flexible-pcb"
         selected.append(r)
     return layers, selected
 
 
-def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"):
-    layers, selected = load_rules(rules_path, layers, copper, profile, edge)
+def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
+    layers, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     violations = []
     rules = {r["kind"]: r for r in selected}
     # Coordinates are stored in mil and converted to mm; allow one micrometre
@@ -220,6 +251,14 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
     tracks=[]; grid=defaultdict(list)
     outline_rings=_outline_rings(board.board_outline)
     edges=[(a,b) for poly in board.board_outline for a,b in zip(poly,poly[1:])]
+    edge_boxes=[_segment_box(a,b) for a,b in edges]
+    edge_limit=rules.get("edge_clearance", {}).get("threshold_mm", 0.0)
+    edge_grid=defaultdict(list)
+    if "edge_clearance" in rules:
+        for edge_index,box in enumerate(edge_boxes):
+            expanded=(box[0]-edge_limit,box[1]-edge_limit,box[2]+edge_limit,box[3]+edge_limit)
+            for c in cells(expanded):
+                edge_grid[c].append(edge_index)
     for i,t in enumerate(board.tracks):
         segs=list(zip(t.points,t.points[1:])); tracks.append(segs)
         if len(t.points)>=2 and t.width:
@@ -230,8 +269,25 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             for c in cells(box): grid[c].append(i)
         if "track_width" in rules: add(rules["track_width"],f"track:{i}",t.width,t.points[0] if t.points else None)
         if "edge_clearance" in rules and t.layer in (1,2,*range(15,47)):
-            dist=min((_segment_distance(a,b,p,q) for a,b in segs for p,q in edges),default=float("inf"))-t.width/2
             outside = outline_rings and any(not _inside(p,outline_rings) for p in t.points)
+            if outside:
+                dist=min((_segment_distance(a,b,p,q) for a,b in segs for p,q in edges),default=float("inf"))-t.width/2
+            else:
+                # Only edge segments within the clearance plus half-width can
+                # affect either the edge rule or the outside-board result.
+                dist=float("inf")
+                radius=edge_limit+t.width/2
+                for a,b in segs:
+                    box=_segment_box(a,b)
+                    expanded=(box[0]-radius,box[1]-radius,box[2]+radius,box[3]+radius)
+                    candidates={index for c in cells(expanded) for index in edge_grid.get(c,())}
+                    for edge_index in candidates:
+                        p,q=edges[edge_index]
+                        edge_box=edge_boxes[edge_index]
+                        lower_bound=_box_distance(box,edge_box)
+                        if lower_bound < min(radius,dist):
+                            dist=min(dist,_segment_distance(a,b,p,q))
+                dist-=t.width/2
             if outside or dist<0:
                 violations.append({"rule_id":"outside_board","severity":"error","object":f"track:{i}","measured_mm":round(-abs(dist),6),"threshold_mm":0,"location":t.points[0] if t.points else None,"source":"board_outline"})
             else: add(rules["edge_clearance"],f"track:{i}",dist,t.points[0] if t.points else None)
@@ -243,8 +299,25 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             polygons.append((i,poly,poly_rings,box,_polygon_name(poly,i)))
     if "edge_clearance" in rules and outline_rings and edges:
         for i,poly,poly_rings,box,name in polygons:
-            dist=min((_segment_distance(a,b,p,q) for a,b in _ring_segments(poly_rings) for p,q in edges),default=float("inf"))
             outside=any(not _inside(point,outline_rings) for ring in poly_rings for point in ring)
+            if outside:
+                dist=min((_segment_distance(a,b,p,q) for a,b in _ring_segments(poly_rings) for p,q in edges),default=float("inf"))
+            else:
+                # Most fill boundary segments are far from the board edge. Their
+                # axis-aligned boxes prove they cannot violate the edge limit,
+                # avoiding millions of full segment-distance calculations.
+                limit=rules["edge_clearance"]["threshold_mm"]
+                dist=float("inf")
+                for a,b in _ring_segments(poly_rings):
+                    seg_box=_segment_box(a,b)
+                    expanded=(seg_box[0]-limit,seg_box[1]-limit,seg_box[2]+limit,seg_box[3]+limit)
+                    candidate_indices={index for c in cells(expanded) for index in edge_grid.get(c,())}
+                    for edge_index in candidate_indices:
+                        p,q=edges[edge_index]
+                        edge_box=edge_boxes[edge_index]
+                        lower_bound=_box_distance(seg_box,edge_box)
+                        if lower_bound < min(limit,dist):
+                            dist=min(dist,_segment_distance(a,b,p,q))
             if outside:
                 violations.append({"rule_id":"outside_board","severity":"error","object":name,
                                    "measured_mm":round(-abs(dist),6),"threshold_mm":0,
@@ -280,7 +353,9 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             for j,other,b_rings,b_box,b_name in polygons[:pos]:
                 if not _layers_overlap(poly.layer,other.layer) or _same_net(poly.net,other.net) or not _boxes_near(a_box,b_box,grid_margin):
                     continue
-                d=_polygon_distance(a_rings,b_rings)
+                if _box_distance(a_box,b_box) >= rules["clearance"]["threshold_mm"]:
+                    continue
+                d=_polygon_distance(a_rings,b_rings,a_box,b_box)
                 add(rules["clearance"],f"{b_name}/{a_name}",d,_polygon_anchor(a_rings))
     # Drill-to-drill uses center distance less radii; via and through-hole pads have separate thresholds.
     holes=[(v.xy,v.hole/2,"via",i) for i,v in enumerate(board.vias)]
@@ -358,4 +433,4 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
         if t.layer not in (3,4): continue
         if t.width is not None and "silk_width" in rules:add(rules["silk_width"],f"text:{i}",t.width,t.xy)
         if t.height is not None and "silk_height" in rules:add(rules["silk_height"],f"text:{i}",t.height,t.xy)
-    return {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","edge":edge,"violations":violations}
+    return {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","edge":edge,"process":process,"violations":violations}

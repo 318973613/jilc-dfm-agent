@@ -68,3 +68,16 @@ def test_pth_ring_with_unverified_nearby_pour_stays_manual():
     b = Board(pads=[Pad("PTH", 12, (0, 0), "RECT", .9, .9, .5)],
               pours=[{"layer": 1, "net": "OTHER", "points": [[-2, -2], [2, -2], [2, 2], [-2, 2]]}])
     assert plan(b)["actions"][0]["action"] == "manual_review"
+
+
+def test_sequential_fix_gate_uses_last_accepted_geometry():
+    # Each widening is safe alone; the second conflicts with the first widening.
+    board = Board(tracks=[Track(.08, 1, net, [(0, y), (1, y)])
+                          for net, y in [('A', 0), ('B', .24), ('C', 2)]])
+    original = board.to_dict()
+    fixed, result = apply_plan(board, plan(board))
+    assert [a['status'] for a in result['actions']] == ['applied', 'rolled_back', 'applied']
+    assert [t.width for t in fixed.tracks] == [.127, .08, .127]
+    assert result['remaining_violations'] == check(fixed)['violations']
+    assert result['violations_before'] == 3 and result['violations_after'] == 1
+    assert board.to_dict() == original

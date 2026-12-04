@@ -112,8 +112,8 @@ def test_cli_rounds_output_only(monkeypatch, capsys, command):
     report = {"measured_mm": precise, "threshold_mm": 0.123456,
               "location": [precise, -0.00000001], "count": 2, "ok": True}
     snapshot = deepcopy((plan, report))
-    monkeypatch.setattr(module, "plan", lambda *a: plan)
-    def apply(board, received, *args):
+    monkeypatch.setattr(module, "plan", lambda *a, **k: plan)
+    def apply(board, received, *args, **kwargs):
         assert received is plan
         assert received["actions"][0]["before"][0] == precise
         return board, report

@@ -60,3 +60,18 @@ def test_report_cli_writes_html(tmp_path):
                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True)
     assert "HTML 报告已写入" in result.stdout
     assert "<!doctype html>" in output.read_text(encoding="utf-8")
+
+
+def test_multi_report_disambiguates_duplicate_names_and_escapes_source(tmp_path):
+    from dfm_agent.models import Track
+    from dfm_agent.report_html import create_multi_report
+    boards = [Board(tracks=[Track(.08, 1, 'N', [(0, 0), (1, 0)])]) for _ in range(2)]
+    for index, board in enumerate(boards, 1):
+        board.pcb_name = 'PCB <重复>'
+        board.pcb_index = index
+    source = tmp_path / r'project\1<&.epro2'
+    destination = create_multi_report(boards, source, tmp_path / 'multi.html')
+    text = destination.read_text(encoding='utf-8')
+    assert 'PCB：PCB &lt;重复&gt; (1)' in text
+    assert 'PCB：PCB &lt;重复&gt; (2)' in text
+    assert r'project\1&lt;&amp;.epro2' in text

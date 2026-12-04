@@ -40,11 +40,11 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 
 短线检查：长度不足1mm的两点走线，任一端点接触同层同网走线、同网焊盘/过孔或实际填铜，就不判孤立。未填充 POUR 边界不提供连接证据；填铜外环与洞分别处理。空网络不能证明同网，其他层/网络不能消除告警。该规则不能证明整个网络连通。
 
-## FPC 示例
+## FPC 工艺
 
-`fpc-reinforcement` 是FPC补强设计，应按FPC订单工艺复核。已读取[嘉立创FPC官方工艺参数](https://www.jlc-fpc.com/technology)：线宽线距随铜厚为12µm的3/3mil、18µm的3.5/3.5mil、35µm的4/4mil；常规推荐过孔内/外径0.3/0.55；字符粗细0.1、高度1，字符至露铜焊盘0.15；激光/模冲成型时线路和焊盘距板边及槽孔边0.3；金手指、半孔另有要求。
+[嘉立创柔性板工艺页](https://jlcpcb.com/pcb-fabrication/flexible-pcb)列出的最小线宽/线距为：12µm（1/3oz）3/3mil，页面另列绝对极限2/2mil；18µm（0.5oz）3.5/3.5mil；35µm（1oz）4/4mil。规则引擎的 `--process fpc` 会按 `--copper` 将 `min_track_width` 与 `min_clearance` 设为建议值：1/3oz 为0.0762mm、0.5oz 为0.0889mm、1oz 为0.1016mm。绝对极限不作为常规告警阈值，页面未列出的铜厚会拒绝处理。其他规则仍用现有通用阈值；这不是完整的FPC制造检查。
 
-当前模型没有可靠的基材、铜厚、成型方式和金手指类型，尚无完整FPC profile，不能套用硬板检查宣称FPC合格。按本次统一重生成要求，`samples/fpc-reinforcement/check.json` 保留 **硬板2layer+cnc基线**并显式加 `process_note`；其0条告警仅表示这组已实现规则未报警，旧V割0.4下那条0.314198边距提示在CNC 0.3基线下消失。
+例如：`python -m dfm_agent check <工程> --process fpc --copper 0.5oz`。检查器不会从工程猜铜厚；请按订单叠层显式提供。FPC补强示例 `samples/fpc-reinforcement/check.json` 仍保留硬板2layer+cnc基线并显式标注 `process_note`，不能将该基线结果解释成FPC工艺通过。
 
 ## 本次样例结果
 

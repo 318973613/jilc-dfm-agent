@@ -207,9 +207,12 @@ def test_multi_pcb_cli_groups_and_selects(multi):
         one = invoke('stats', multi, '--pcb', selector, parser_cli=True)
         assert one.returncode == 0, one.stderr
         assert json.loads(one.stdout)['pcbs'][0]['pcb']['name'] == '控制'
-    old = invoke('check', multi)
-    assert old.returncode == 2 and 'python -m dfm_agent.parser check' in old.stderr
-    assert 'Traceback' not in old.stderr
+    grouped = invoke('check', multi)
+    assert grouped.returncode == 0, grouped.stderr
+    grouped_report = json.loads(grouped.stdout)
+    assert len(grouped_report['pcbs']) == 2
+    assert [g['name'] for g in grouped_report['pcbs']] == ['电源', '控制']
+    assert all(not g['check']['violations'] for g in grouped_report['pcbs'])
 
 
 def test_legacy_empty_record_placeholder_is_valid(tmp_path):
