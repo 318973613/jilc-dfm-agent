@@ -1,10 +1,12 @@
 import json
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import urllib.request
+import pytest
 from dfm_agent.models import Board
 from dfm_agent.agent.runner import run
-from dfm_agent.agent.client import OpenAIClient
-import json
-import urllib.request
-from pathlib import Path
+from dfm_agent.agent.client import OpenAIClient, VENDORS, TOOLS
 
 class Fake:
  key='x'; api='chat'; model='fake'
@@ -94,3 +96,108 @@ def test_http_error_preserves_gateway_reason_and_redacts_key(monkeypatch):
  with pytest.raises(RuntimeError,match='HTTP 403: client_not_allowed') as error:
   OpenAIClient(api_key='secret-key').post({})
  assert 'secret-key' not in str(error.value)
+
+
+@pytest.mark.parametrize('vendor', VENDORS)
+def test_vendor_configuration(vendor, monkeypatch):
+ preset = VENDORS[vendor]
+ for env in ('DFM_VENDOR', 'DFM_MODEL', 'DFM_API_KEY_ENV'):
+  monkeypatch.delenv(env, raising=False)
+ monkeypatch.setenv('OPENAI_BASE_URL', 'https://unrelated.invalid/v1')
+ monkeypatch.setenv('OPENAI_API_KEY', 'unrelated-key')
+ monkeypatch.delenv(preset['key_env'], raising=False)
+ assert OpenAIClient(vendor=vendor).key == ''
+ monkeypatch.setenv(preset['key_env'], 'vendor-secret')
+ c = OpenAIClient(vendor=vendor)
+ assert (c.base, c.model, c.key, c.api) == (preset['base_url'], preset['model'], 'vendor-secret', 'chat')
+
+
+def test_vendor_overrides(monkeypatch):
+ monkeypatch.setenv('DFM_VENDOR', 'deepseek')
+ monkeypatch.setenv('DFM_MODEL', 'configured-model')
+ monkeypatch.setenv('DFM_API_KEY_ENV', 'MY_VENDOR_KEY')
+ monkeypatch.setenv('MY_VENDOR_KEY', 'configured-key')
+ c = OpenAIClient()
+ assert c.vendor == 'deepseek' and c.model == 'configured-model' and c.key == 'configured-key'
+ c = OpenAIClient(vendor='glm', base_url='http://localhost:1234/v1/', model='explicit', api_key='')
+ assert c.base == 'http://localhost:1234/v1' and c.model == 'explicit' and c.key == ''
+ monkeypatch.delenv('MY_VENDOR_KEY')
+ assert OpenAIClient().key == ''
+
+
+def test_vendor_rejects_invalid_configuration():
+ with pytest.raises(ValueError, match='Unknown vendor'):
+  OpenAIClient(vendor='unknown')
+ with pytest.raises(ValueError, match='chat.completions'):
+  OpenAIClient(vendor='deepseek', api='responses')
+
+
+@contextmanager
+def mock_chat_server():
+ requests = []
+ class Handler(BaseHTTPRequestHandler):
+  def log_message(self, *args):
+   pass
+  def do_POST(self):
+   payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+   requests.append((self.path, self.headers.get('Authorization'), payload))
+   if len(requests) == 1:
+    # Multiple tools in one reply, followed by another tool round.
+    message = {'role':'assistant', 'content':None, 'reasoning_content':'mock reasoning',
+               'tool_calls':[{'id':f'call_{name}', 'type':'function',
+                              'function':{'name':name, 'arguments':'{}'}} for name in ('stats', 'check')]}
+   elif len(requests) == 2:
+    message = {'role':'assistant', 'content':None,
+               'tool_calls':[{'id':'call_fix', 'type':'function',
+                              'function':{'name':'fix_dry_run', 'arguments':'{}'}}]}
+   else:
+    message = {'role':'assistant', 'content':'# HTTP 模型报告\n已核对本地规则。'}
+   body = json.dumps({'choices':[{'message':message}]}).encode()
+   self.send_response(200)
+   self.send_header('Content-Type', 'application/json')
+   self.send_header('Content-Length', str(len(body)))
+   self.end_headers()
+   self.wfile.write(body)
+ server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+ thread = Thread(target=server.serve_forever, daemon=True)
+ thread.start()
+ try:
+  yield f'http://127.0.0.1:{server.server_port}/v1', requests
+ finally:
+  server.shutdown()
+  server.server_close()
+  thread.join(timeout=5)
+
+
+@pytest.mark.parametrize('vendor', VENDORS)
+def test_vendor_http_tool_loop(vendor, tmp_path, monkeypatch):
+ monkeypatch.delenv('DFM_MODEL', raising=False)
+ monkeypatch.setenv('no_proxy', '127.0.0.1')
+ with mock_chat_server() as (base, requests):
+  client = OpenAIClient(vendor=vendor, base_url=base, api_key='local-only-key')
+  board = Board.from_json('tests/fixtures/bad_board.json')
+  path, report = run(board, '检查', 'bad_board.json', client, tmp_path)
+ assert len(requests) == 3
+ assert all(url == '/v1/chat/completions' and auth == 'Bearer local-only-key' for url, auth, _ in requests)
+ assert all(p['model'] == VENDORS[vendor]['model'] and p['tools'] == TOOLS and p['tool_choice'] == 'auto'
+            for _, _, p in requests)
+ second = requests[1][2]['messages']
+ assert second[2]['reasoning_content'] == 'mock reasoning'
+ outputs = {m['tool_call_id']:json.loads(m['content']) for m in second if m['role'] == 'tool'}
+ assert outputs['call_stats']['counts']['tracks'] == 3
+ assert outputs['call_check']['violations']
+ final = requests[2][2]['messages']
+ assert final[-1]['role'] == 'tool' and final[-1]['tool_call_id'] == 'call_fix'
+ assert 'verification' in json.loads(final[-1]['content'])
+ assert 'HTTP 模型报告' in report and 'status=live' in report and '工具调用=3' in report
+ assert path.read_text() == report + '\n'
+
+
+def test_dashscope_workspace(monkeypatch):
+ monkeypatch.setenv('DASHSCOPE_WORKSPACE_ID', 'workspace-test')
+ assert OpenAIClient(vendor='dashscope').base == 'https://workspace-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'
+ assert OpenAIClient(vendor='dashscope', base_url='http://127.0.0.1/v1').base == 'http://127.0.0.1/v1'
+ monkeypatch.delenv('DASHSCOPE_WORKSPACE_ID')
+ c = OpenAIClient(vendor='dashscope')
+ with pytest.raises(ValueError, match='DASHSCOPE_WORKSPACE_ID'):
+  c.post({})

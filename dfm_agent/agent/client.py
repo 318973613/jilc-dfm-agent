@@ -1,5 +1,13 @@
 import json, os, urllib.request, urllib.error
 
+# OpenAI-compatible, non-streaming function tools; real vendor calls are unverified.
+VENDORS = {
+ 'deepseek': {'base_url': 'https://api.deepseek.com', 'model': 'deepseek-flash', 'key_env': 'DEEPSEEK_API_KEY'},
+ 'dashscope': {'base_url': 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', 'model': 'qwen4-max', 'key_env': 'DASHSCOPE_API_KEY'},
+ 'glm': {'base_url': 'https://open.bigmodel.cn/api/paas/v4', 'model': 'glm-5.3-flash', 'key_env': 'ZHIPU_API_KEY'},
+ 'kimi': {'base_url': 'https://api.moonshot.cn/v1', 'model': 'kimi-k3.1-pro', 'key_env': 'MOONSHOT_API_KEY'},
+}
+
 TOOLS = [
  {"type":"function","function":{"name":"stats","description":"工程对象统计","parameters":{"type":"object","properties":{},"additionalProperties":False}}},
  {"type":"function","function":{"name":"check","description":"执行确定性 DFM 规则检查","parameters":{"type":"object","properties":{},"additionalProperties":False}}},
@@ -8,12 +16,24 @@ TOOLS = [
  {"type":"function","function":{"name":"explain_rule","description":"解释规则阈值及来源","parameters":{"type":"object","properties":{"rule_id":{"type":"string"}},"required":["rule_id"],"additionalProperties":False}}}
 ]
 class OpenAIClient:
- def __init__(self, base_url=None, api_key=None, model=None, api="chat"):
-  self.base=os.getenv('OPENAI_BASE_URL','https://api.openai.com/v1').rstrip('/')
-  if base_url:self.base=base_url.rstrip('/')
-  self.key=api_key if api_key is not None else os.getenv(os.getenv('DFM_API_KEY_ENV', 'OPENAI_API_KEY'),'')
-  self.model=model or os.getenv('DFM_MODEL','gpt-4o-mini'); self.api=api
+ def __init__(self, base_url=None, api_key=None, model=None, api="chat", vendor=None):
+  self.vendor=vendor or os.getenv('DFM_VENDOR') or None
+  if self.vendor is not None and self.vendor not in VENDORS:
+   raise ValueError(f"Unknown vendor: {self.vendor}; choose from {', '.join(VENDORS)}")
+  if self.vendor and api != 'chat':
+   raise ValueError('Vendor presets require chat.completions (--api chat)')
+  preset=VENDORS.get(self.vendor, {})
+  # A vendor selection must not inherit another provider's generic base/key.
+  self.base=(base_url or preset.get('base_url') or os.getenv('OPENAI_BASE_URL','https://api.openai.com/v1')).rstrip('/')
+  if self.vendor == 'dashscope' and os.getenv('DASHSCOPE_WORKSPACE_ID'):
+   self.base=self.base.replace('{WorkspaceId}', os.environ['DASHSCOPE_WORKSPACE_ID'])
+  key_env=os.getenv('DFM_API_KEY_ENV', preset.get('key_env', 'OPENAI_API_KEY'))
+  self.key=api_key if api_key is not None else os.getenv(key_env,'')
+  self.model=model or os.getenv('DFM_MODEL') or preset.get('model','gpt-4o-mini')
+  self.api=api
  def post(self,payload):
+  if '{WorkspaceId}' in self.base:
+   raise ValueError('Set DASHSCOPE_WORKSPACE_ID or supply an explicit base_url for DashScope')
   endpoint='/responses' if self.api=='responses' else '/chat/completions'
   user_agent=os.getenv('DFM_USER_AGENT','dfm-agent/0.1')
   req=urllib.request.Request(self.base+endpoint,json.dumps(payload).encode(),{'Authorization':'Bearer '+self.key,'Content-Type':'application/json','User-Agent':user_agent})

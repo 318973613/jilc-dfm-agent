@@ -2,14 +2,34 @@
 
 Agent 通过兼容 OpenAI 的 Chat Completions 或 Responses 接口调用模型，用本地工具生成事实依据。模型只规划和解释，确定性规则引擎结论为准，不执行板文件修改。
 
+四家预设使用 `chat.completions`（内部 wire 名为 `chat`），不使用 Responses。厂商名为 `deepseek`、`dashscope`、`glm`、`kimi`。真实服务均待验证；预设与本地 mock 通过不代表账户权限或模型能力已验证。
+
+| vendor | base_url | 默认模型 | 密钥变量 | 官方来源 |
+| --- | --- | --- | --- | --- |
+| deepseek | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_API_KEY` | [文档](https://api-docs.deepseek.com/) |
+| dashscope | `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [兼容模式](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) |
+| glm | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.3-flash` | `ZHIPU_API_KEY` | [OpenAI 兼容](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) |
+| kimi | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [入门文档](https://platform.moonshot.cn/docs/guide/start-using-kimi-api) |
+
+上述端点与模型名于 2026-12-04 直接读取官方文档核对。百炼需额外设置 `DASHSCOPE_WORKSPACE_ID`；未配置且实际发起请求时明确失败，报告降级。地域密钥必须与端点匹配，其他地域可通过 Python 客户端的 `base_url` 参数指定。模型可用性以账户控制台为准。
+
 ```bash
-export DFM_API_KEY_ENV=XINGCHI_API_KEY
-export OPENAI_BASE_URL=https://api.xingchiapi.com/v1
-export DFM_MODEL=gpt-6.1-sol
-python -m dfm_agent agent tests/fixtures/bad_board.json '调用 stats、check、fix_dry_run，报告原始违规数' --api responses --profile 2layer --edge cnc
+# 先在环境中设置对应密钥，以下命令不含实际密钥
+DFM_VENDOR=deepseek python -m dfm_agent agent tests/fixtures/bad_board.json '调用 stats、check、fix_dry_run，报告原始违规数' --profile 2layer --edge cnc
+# report --agent 通过环境选择厂商
+DFM_VENDOR=kimi python -m dfm_agent report tests/fixtures/bad_board.json --agent -o /tmp/report.html
 ```
 
-密钥由环境注入，不要写进命令行、报告或版本库。`DFM_API_KEY_ENV` 是密钥环境变量的**名称**，不设置时仍读取 `OPENAI_API_KEY`；显式传入客户端的 api_key 优先，空字符串强制离线。命名变量不存在时不回退读取其他密钥。`DFM_USER_AGENT` 可覆盖默认 `dfm-agent/0.1`。
+客户端 `OpenAIClient(vendor='glm', base_url=..., model=..., api_key=...)` 支持显式覆盖。优先级为：
+
+- 厂商：构造参数 `vendor` 优先于 `DFM_VENDOR`。命令行 `--vendor` 尚待在本任务范围外的 cli.py 注册和传参。
+- 模型：显式 `model` > `DFM_MODEL` > 厂商默认模型。
+- 密钥：显式 `api_key` > `DFM_API_KEY_ENV` 指定的变量 > 厂商约定变量；显式空字符串强制离线。命名变量不存在时不回退其他密钥。
+- 端点：显式 `base_url` > 厂商预设。选择厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`。
+
+未选择厂商时保留原行为：`OPENAI_BASE_URL` 默认 `https://api.openai.com/v1`，`OPENAI_API_KEY`，默认模型 `gpt-4o-mini`，并可选择 `--api responses`。预设与 `--api responses` 同用时明确拒绝。密钥由环境注入，不写进报告或版本库；`DFM_USER_AGENT` 可覆盖默认 `dfm-agent/0.1`，不用于绕过网关限制。
+
+工具定义采用 OpenAI Chat Completions 嵌套 `{"type":"function","function":{...}}`，参数为 JSON Schema；模型返回 `tool_calls` 后保留完整 assistant 消息（含可能的 reasoning_content），逐个执行本地工具，按对应 ID 追加 `role=tool`、`tool_call_id` 与 JSON 字符串 `content`，再请求模型。支持单轮多工具、连续多轮，最多 5 次模型请求；异常或未得到正文时使用离线模板。Responses 的 function_call/function_call_output 循环保持独立。
 
 check、explain_rule 和 fix_dry_run 共用所选 profile/edge 阈值。报告末尾记录请求模型、wire、UTC开始/结束时间、HTTP请求次数、实际执行的工具名称和次数、确定性违规数。`status=live` 表示收到模型正文，`status=offline` 表示离线模板；单纯生成报告文件不能证明模型调用成功。
 
@@ -24,12 +44,12 @@ check、explain_rule 和 fix_dry_run 共用所选 profile/edge 阈值。报告�
 | tests/fixtures/bad_board.json | 16:55:33.273764→16:55:34.369019 | 1（403） | 0 | 6 | 离线模板为6，一致；模型一致性未验证 |
 | quickstart 原始eprj2 | 16:55:34.370785→16:55:35.669716 | 1（403） | 0 | 6 | 离线模板为6，一致；模型一致性未验证 |
 
-保存结果：[bad_board](../samples/bad_board/agent_report.md)、[quickstart](../samples/quickstart/agent_report.md)。两份文件均在开头写明调用失败，并在结尾标记 `status=offline`。它们不能当作真实模型工具调用成功证据；需要网关允许本项目客户端接入后，使用相同命令重新验证。历史 docs/env-setup.md、README.md 所记载 gpt-6-astra 在另一网关的成功记录属于旧运行，不代表本次星驰网关已成功；本次覆盖后的 bad_board 样例以本页和报告自身记录为准。
+保存结果：[bad_board](../samples/bad_board/agent_report.md)、[quickstart](../samples/quickstart/agent_report.md)。两份文件均在开头写明调用失败，并在结尾标记 `status=offline`。它们不能当作真实模型工具调用成功证据；下一步应接入上述官方端点，记录真实模型与工具调用结果。历史 docs/env-setup.md 所记载 gpt-6-astra 在另一网关的成功记录属于旧运行，不代表本次星驰网关已成功；本次覆盖后的 bad_board 样例以本页和报告自身记录为准。
 
 quickstart 输入为 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`，六项违规都是插件孔焊环实测0.199390低于建议0.25，仍高于极限0.18；不是六项硬极限超标。bad_board 输入为仓库夹具，报告与各自同目录的 check.json 使用相同2layer+cnc基线。
 
 ## 回归测试
 
-本次新增测试覆盖命名环境变量取密钥、显式密钥优先级、结构化HTTP错误与密钥脱敏、Responses工具回传、模型工具共用profile/edge、档位/板边精确阈值及孔距组合。Fake客户端测试只证明协议处理，不等于真实模型调用成功。
+`python -m pytest tests/test_agent.py -q` 覆盖四家预设与变量隔离、显式覆盖、缺密钥、无效配置、HTTP 错误脱敏、Responses Fake 回传、工具共用 profile/edge。四家均通过标准库本地 HTTP 服务器执行两轮工具调用（三次请求）：首轮 stats/check，次轮 fix_dry_run，最后生成正文；断言请求路径、鉴权头、函数 Schema、消息关联 ID、规则结果及调用记录。测试只连接 127.0.0.1，不请求真实模型服务。
 
-2026-12-04 最新全套 `python -m pytest -q`：**89 passed，1 failed**。唯一失败为另一并行任务范围的 `tests/test_desktop_workflow.py::test_mock_workflow_copies_and_backs_up_before_reporting_observed_results`；桌面运行报告中 apply_fix_1 原因为 `_set_step() got multiple values for argument 'status'`。本任务按约定未修改 desktop.py、scripts/desktop/ 或 tests/test_desktop*，故不能声称pytest全过。规则和Agent相关测试共34项，全部通过。
+全套 pytest 的最终数量见 [README](../README.md)。本地 mock/Fake、无密钥模板均不能证明真实厂商模型接入成功。Windows 桌面实机验证仍待用户完成。

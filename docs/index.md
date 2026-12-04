@@ -1,0 +1,20 @@
+# 文档导航
+
+从 [README](../README.md) 安装并运行离线示例，再按需要阅读以下文档。实现状态和最新测试数量以 README 为准，历史调查记录不等于当前验证结论。
+
+| 文档 | 内容 |
+| --- | --- |
+| [三分钟演示](demo.md) | 分镜、可复现命令、HTML 手机视口展示 |
+| [Windows 使用指南](user-guide-windows.md) | 一键桌面验证入口与环境准备，待用户桌面实测 |
+| [Agent 配置与验证](agent.md) | 四家官方预设、环境变量、工具循环、真实调用边界 |
+| [单文件 HTML 报告](report.md) | report、窄屏浏览、板图与违规定位 |
+| [SVG 几何预览](render.md) | render、可选 PNG、图元及历史解析问题记录 |
+| [解析与样例](parser.md) | Board JSON / eprj2 覆盖范围和统计 |
+| [规则说明](rules.md) | profile/edge、规则来源、几何近似及插件孔焊环 |
+| [修复规划](fix.md) | 内存试算、验证闸门及人工复核 |
+| [桌面验证](desktop-verify.md) | 路径 B、API 核验与待实机闭环项 |
+| [方案设计](design.md) | 目标架构；尚未验收的设计不能当作实现 |
+| [环境记录](env-setup.md) | 历史环境与调用记录，当前模型状态见 Agent 文档 |
+| [调研来源](research.md) | 规则与接口调研参考 |
+
+官方示例当前检查结果见 [samples](../samples/) 下各自的 check.json；3D 外壳与面板打印没有 PCB 文档，其空 violations 不代表检查通过。测试使用 `python -m pytest -q -rs`，缺少外部工程时按实际输出记录跳过项。
