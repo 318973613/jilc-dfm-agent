@@ -1,0 +1,10 @@
+{
+  "tracks": [
+    {"width":0.08,"layer":1,"net":"N1","points":[[0,0],[2,0]]},
+    {"width":0.2,"layer":1,"net":"N2","points":[[0,0.22],[2,0.22]]},
+    {"width":0.2,"layer":1,"net":"N3","points":[[0,2],[2,2]]}
+  ],
+  "vias": [{"hole":0.3,"diameter":0.46,"net":"N1","xy":[4,4]}],
+  "pads": [], "texts": [{"layer":1,"xy":[1,1],"text":"X","width":0.1,"height":0.5}],
+  "board_outline": [[[0,-0.3],[5,-0.3],[5,5],[0,5],[0,-0.3]]], "layers": ["Top"]
+}

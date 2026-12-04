@@ -3,6 +3,8 @@ import sys
 import argparse
 from dfm_agent.parser.eprj2 import parse
 from dfm_agent.rules.engine import check
+from dfm_agent.models import Board
+from dfm_agent.fix import plan, apply_plan
 
 
 def stats(board):
@@ -21,9 +23,15 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz")
+    p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz")
     args = parser.parse_args()
-    board = parse(args.project)
-    result = stats(board) if args.command == "stats" else check(board,args.rules,args.layers,args.copper)
+    board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
+    if args.command == "stats": result = stats(board)
+    elif args.command == "check": result = check(board,args.rules,args.layers,args.copper)
+    else:
+        fix_plan = plan(board,args.rules,args.layers,args.copper)
+        _, verification = apply_plan(board,fix_plan,args.rules,args.layers,args.copper)
+        result = {"plan":fix_plan,"verification":verification}
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
