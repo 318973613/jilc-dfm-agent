@@ -24,8 +24,18 @@ for _ in $(seq 1 60); do
 done
 if [[ -z "$SID" ]]; then cat "$LOG"; echo 'session did not appear within 120 seconds' >&2; exit 1; fi
 echo "SESSION=$SID"
+OUT_DIR=/home/sandbox/LCEDA-Pro/projects/out
+mkdir -p "$OUT_DIR"
+N=0
 for step in "$@"; do
+  N=$((N+1))
   echo "STEP=$step"
-  "$CLI" invoke --session "$SID" --code-file "$step" --timeout 180000
+  RAW="$OUT_DIR/step-$N.json"
+  "$CLI" invoke --session "$SID" --code-file "$step" --timeout 180000 >"$RAW" || true
+  cat "$RAW"
+  if [[ $(wc -c <"$RAW") -lt 1048576 ]]; then
+    mkdir -p "$(pwd)/samples/quickstart"
+    cp "$RAW" "$(pwd)/samples/quickstart/step-$N.json"
+  fi
 done
 INNER

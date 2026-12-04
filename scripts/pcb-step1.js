@@ -1,0 +1,10 @@
+const treeReady = await eda.dmt_Project.waitForReady(undefined, 120000);
+const pcbs = await eda.dmt_Pcb.getAllPcbsInfo();
+const isArray = Array.isArray(pcbs);
+const list = isArray ? pcbs : [];
+const target = list[0];
+if (!target) return {treeReady, returnedType: typeof pcbs, isArray, raw: pcbs, pcbCount: list.length};
+const tabId = await eda.dmt_EditorControl.openDocument(target.uuid);
+const activated = tabId ? await eda.dmt_EditorControl.activateDocument(tabId) : false;
+const ready = tabId ? await eda.dmt_EditorControl.waitForDocumentReady(tabId) : false;
+return {treeReady, pcbCount:list.length, pcbs:list, openedUuid:target.uuid, tabId, activated, ready};

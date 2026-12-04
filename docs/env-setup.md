@@ -115,3 +115,11 @@ CLI 二进制可运行，版本 **4.1.126.e878aa07**；已安装缺少的系统�
 通过修改 `scripts/with-session.sh` 支持 `PROJECT_PATH`，将 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2` 直接传给 `open --headless true --path ...`。该会话成功返回 session `f424e9e8-3fcd-46eb-8ff4-5cc6e734c468`，同一会话的 invoke 返回运行时版本 `4.1.126`，随后包装脚本关闭会话成功。此验证确认工程可由 CLI 直接打开，无需转换为 `.eprj3`。
 
 本轮未能完成 PCB 文档图元统计、线宽/孔径分布、`PCB_Drc.checkDetailed` 或 Gerber 导出；没有调用这些操作，也没有相应真实结果。CLI 文档搜索确认存在 `PCB_Drc` 类及 `checkDetailed` 选项类型，`PCB_ManufactureData.getGerberFile` 也出现在 Gerber 搜索结果中，但仅凭名称不能据此声称已执行。结构化记录见 `/home/sandbox/LCEDA-Pro/projects/out/quick-start-attempt.json`；其中未取得的数据标为 `null`，DRC 与 Gerber 标为未执行。
+
+### 第五次尝试：读取PCB与DRC
+
+按要求通过 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2 scripts/with-session.sh ...` 打开示例工程，并在单个会话中按序执行多份 JS。CLI 为 JLCEDA Pro 4.1.126.e878aa07。先用客户端 `doc api` 核实：工程 PCB 列表为 `DMT_Pcb.getAllPcbsInfo()`，打开和激活为 `DMT_EditorControl.openDocument(uuid)` / `activateDocument(tabId)`；图元类为 `PCB_PrimitiveLine/Via/Pad/String`，均提供 `getAll`；DRC 为 `PCB_Drc.checkDetailed(options?)`；Gerber 为 `PCB_ManufactureData.getGerberFile(...)`，签名返回 `File | undefined`。文档也指出画布遍历、DRC 仅对已打开且激活的文档有效。
+
+实际执行结果没有拿到 PCB 数据。`getAllPcbsInfo()` 在工程会话中返回 `undefined`，而 `DMT_Project.waitForReady(undefined, 120000)` 返回 `false`；故没有可打开的首个 PCB UUID。图元读取调用出现 `Cannot read properties of null (reading 'map')`。DRC 调用返回 `UNSUPPORTED`，具体为“指定的主题消息在对应的画布内没有相关订阅”。Gerber API 实际返回 `undefined`，没有生成文件。额外探测当前工程属性/ready state 的 invoke 在约 3 分钟内没有返回，手动中断会话，终端出现 D-Bus 断连/X 连接错误；该次没有有效 JSON 结果。
+
+每个已完成 invoke 的原始输出保存在 `/home/sandbox/LCEDA-Pro/projects/out/step-1.json` 至 `step-4.json`，均小于 1 MB，副本在 `samples/quickstart/step-1.json` 至 `step-4.json`。这些 JSON 记录未包装/改写的 CLI invoke 响应。完整执行脚本为 `scripts/pcb-step1.js` 至 `scripts/pcb-step4.js`，`scripts/with-session.sh` 负责同会话顺序执行与输出存档。此次真实调用了 PCB 相关 API，但项目树就绪失败导致无法继续到图元/DRC/Gerber 的有效数据；未编造统计，也未 git commit。
