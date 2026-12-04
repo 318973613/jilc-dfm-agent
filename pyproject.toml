@@ -21,5 +21,6 @@ dfm-agent-mcp = "dfm_agent.mcp_server:main"
 include = ["dfm_agent*"]
 
 [tool.setuptools.package-data]
+"dfm_agent" = ["data/*.json"]
 "dfm_agent.rules" = ["*.json"]
 "dfm_agent.bom" = ["*.json"]

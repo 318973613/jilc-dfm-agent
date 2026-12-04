@@ -11,6 +11,7 @@ import pytest
 from dfm_agent.models import Board, CopperPolygon, Pad, Track, Via
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.engine import check
+from .conftest import example_project
 
 
 def invoke(source, *args, module='dfm_agent', command='check'):
@@ -81,11 +82,8 @@ def test_pads_pours_polygons_and_arcs_count_but_multilayer_and_silk_do_not():
     assert result['profile_source'] == 'auto(检测到4层)'
 
 
-def test_quickstart_stays_two_layers_and_findings_unchanged():
-    import os
-    source = Path(os.environ.get('DFM_EPRJ2', '/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2'))
-    if not source.exists():
-        pytest.skip('quickstart 工程未安装')
+def test_quickstart_stays_two_layers_and_findings_unchanged(example_projects_dir):
+    source = example_project(example_projects_dir, '示例工程_快速入门.eprj2')
     board = parse_all(source)[0]
     auto, explicit = check(board), check(board, profile='2layer')
     assert auto['profile'] == '2layer'
@@ -99,14 +97,15 @@ def test_quickstart_stays_two_layers_and_findings_unchanged():
     assert _display_values(findings(auto['violations'])) == _display_values(findings(baseline['violations']))
 
 
-@pytest.mark.parametrize('source', list(Path('/workspace/work/fieldtest').glob('01*.epro2')) or [None])
-def test_optional_fieldtest_pcb_two_selects_four_layers(source):
-    if source is None:
-        pytest.skip('可选 fieldtest 工程不存在')
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore', UserWarning)
-        board = parse_all(source, pcb='2')[0]
-    result = check(board)
-    assert result['profile'] == '4layer'
-    assert result['profile_source'] == 'auto(检测到4层)'
-    assert check(board, profile='2layer')['profile_source'] == 'user'
+def test_optional_fieldtest_pcb_two_selects_four_layers(fieldtest_dir):
+    sources = sorted(fieldtest_dir.glob('01*.epro2'))
+    if not sources:
+        pytest.skip(f'No 01*.epro2 fieldtest board found in {fieldtest_dir}')
+    for source in sources:
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            board = parse_all(source, pcb='2')[0]
+        result = check(board)
+        assert result['profile'] == '4layer'
+        assert result['profile_source'] == 'auto(检测到4层)'
+        assert check(board, profile='2layer')['profile_source'] == 'user'

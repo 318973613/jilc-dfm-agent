@@ -130,7 +130,8 @@ def test_v3_archive_decodes_outline_tracks_vias_pads_and_component_transform(tmp
     assert check_result['profile_source'] == 'auto(检测到4层)'
 
 
-def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted():
+def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted(tmp_path):
+    import json
     from dfm_agent.rules.engine import check
     from dfm_agent.parser.epru import decode_text
 
@@ -158,7 +159,14 @@ def test_v3_pad_drill_fields_are_mils_and_four_copper_layers_are_counted():
     assert (board.pads[0].hole, board.pads[0].width, board.pads[0].height) == pytest.approx(
         (0, .8, .3), abs=3e-6)
     assert board.pads[0].plated is True
-    ids = {v['rule_id'] for v in check(board, profile='4layer')['violations']}
+    # Supply the rule exercised by this assertion so local rule edits cannot
+    # change the parser regression's result.
+    rules_path = tmp_path / 'rules.json'
+    rules_path.write_text(json.dumps({'rules': [{
+        'id': 'min_pth_annular_ring', 'kind': 'pth_ring', 'threshold_mm': .25,
+        'severity': 'warning', 'source_url': 'test', 'layers': [4], 'copper': 'any',
+    }]}), encoding='utf-8')
+    ids = {v['rule_id'] for v in check(board, rules_path=rules_path, profile='4layer')['violations']}
     assert 'min_pth_annular_ring' not in ids
     assert board.pads[1].hole == 0
     assert 'pth_hole_spacing' not in ids

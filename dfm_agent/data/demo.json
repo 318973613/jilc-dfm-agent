@@ -1,0 +1,22 @@
+{
+  "description": "原创合成的 20 × 15 mm 双层演示板；全部坐标和尺寸单位为 mm，无外部工程数据。",
+  "size": [20, 15],
+  "tracks": [
+    {"id": "thin", "net": "THIN", "start": [2, 3], "end": [8, 3], "width": 0.08},
+    {"id": "close-a", "net": "CLOSE_A", "start": [2, 6], "end": [8, 6], "width": 0.25},
+    {"id": "close-b", "net": "CLOSE_B", "start": [2, 6.3], "end": [8, 6.3], "width": 0.25},
+    {"id": "edge", "net": "EDGE", "start": [2, 0.15], "end": [8, 0.15], "width": 0.2},
+    {"id": "good-track", "net": "GOOD", "start": [11, 10], "end": [17, 10], "width": 0.25}
+  ],
+  "vias": [
+    {"id": "small-ring", "net": "RING", "xy": [12, 3], "hole": 0.3, "diameter": 0.4},
+    {"id": "good-via", "net": "GOOD", "xy": [16, 3], "hole": 0.3, "diameter": 0.7}
+  ],
+  "pads": [
+    {"id": "good-pad", "net": "GOOD", "xy": [15, 7], "size": [1.5, 1.5]}
+  ],
+  "texts": [
+    {"id": "small-silk", "xy": [2, 11], "text": "SMALL", "height": 0.6, "width": 0.08},
+    {"id": "good-silk", "xy": [10, 12], "text": "DEMO", "height": 1.2, "width": 0.18}
+  ]
+}

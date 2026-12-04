@@ -171,6 +171,8 @@ def stats(board):
 def _main():
     parser = argparse.ArgumentParser(prog="python -m dfm_agent")
     sub = parser.add_subparsers(dest="command", required=True)
+    p_try = sub.add_parser("try", help="离线生成演示工程并体验检查、修复、预览与报告全流程")
+    p_try.add_argument("-o", "--output", default="out", help="演示输出目录（默认 out/）")
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project"); p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz"); p_check.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true", help="仅试算，不写回（默认）"); p_fix.add_argument("--apply",action="store_true", help="将通过安全闸门的动作写入工程副本"); p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用"); p_fix.add_argument("--force",action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
@@ -200,6 +202,10 @@ def _main():
                        help="工艺档位；默认 auto 按检测到的铜层数选择，显式档位优先")
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
+    if args.command == "try":
+        from dfm_agent.quickstart import run_quickstart
+        run_quickstart(args.output)
+        return
     if args.command == "fix":
         if args.apply and args.dry_run:
             parser.error("fix 的 --apply 与 --dry-run 不能同时使用")

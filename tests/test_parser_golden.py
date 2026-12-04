@@ -1,7 +1,5 @@
 """Frozen per-PCB expectations from five official projects, never binary fixtures."""
 import json
-import os
-from pathlib import Path
 import sqlite3
 import warnings
 
@@ -10,8 +8,11 @@ import pytest
 from dfm_agent.parser import parse_all
 from dfm_agent.parser.common import ProjectError
 
+from pathlib import Path
+
+from .conftest import example_project
+
 GOLDEN = json.loads((Path(__file__).parent / 'fixtures/parser_official_golden.json').read_text(encoding='utf-8'))
-ROOT = Path(os.environ.get('DFM_EXAMPLE_PROJECTS', str(Path.home() / 'LCEDA-Pro/example-projects')))
 
 
 def test_five_official_goldens_are_recorded():
@@ -20,10 +21,8 @@ def test_five_official_goldens_are_recorded():
 
 
 @pytest.mark.parametrize('expected', GOLDEN['projects'], ids=lambda p: p['file'])
-def test_official_per_pcb_golden(expected):
-    source = ROOT / expected['file']
-    if not source.exists():
-        pytest.skip(f'官方工程未安装；设置 DFM_EXAMPLE_PROJECTS：{source}')
+def test_official_per_pcb_golden(expected, example_projects_dir):
+    source = example_project(example_projects_dir, expected['file'])
     # Independent schema-level count, not the parser's own interpretation.
     with sqlite3.connect(source.as_uri() + '?mode=ro&immutable=1', uri=True) as db:
         assert db.execute('SELECT count(*) FROM documents WHERE docType=3').fetchone()[0] == expected['pcb_count']
