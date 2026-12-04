@@ -1,6 +1,7 @@
 # AI 辅助 DFM 检查与自动修复 Agent
 
 [![CI](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml)
+[评审速览：要求、证据与 3 分钟体验](docs/judging.md)
 
 #嘉立创EDA AI生态热身赛
 
