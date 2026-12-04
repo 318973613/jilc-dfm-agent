@@ -199,8 +199,23 @@ def _grid_distance_limit(rules):
                 if _is_distance_rule(r)), default=0.0)
 
 
+def resolve_profile(board, profile=None, layers=2):
+    """Resolve board-aware auto selection once; explicit profiles always win."""
+    from dfm_agent.parser.common import copper_layer_count
+    count = copper_layer_count(board)
+    if profile not in (None, 'auto'):
+        if profile not in ('2layer', '4layer', '6layer'):
+            raise ValueError('unknown profile')
+        return profile, 'user', count
+    # Retain the legacy layers argument when explicitly selected by API callers.
+    if profile is None and layers != 2:
+        return resolve_profile(board, f'{layers}layer')
+    tier = 2 if count <= 2 else 4 if count <= 4 else 6
+    return f'{tier}layer', f'auto(检测到{count}层)', count
+
+
 def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
-    if profile is not None:
+    if profile not in (None, 'auto'):
         if profile not in ("2layer", "4layer", "6layer"):
             raise ValueError("unknown profile")
         layers = int(profile[0])
@@ -231,6 +246,7 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
 
 
 def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
+    profile, profile_source, detected_count = resolve_profile(board, profile, layers)
     layers, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     violations = []
     rules = {r["kind"]: r for r in selected}
@@ -438,4 +454,7 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
         if t.layer not in (3,4): continue
         if t.width is not None and "silk_width" in rules:add(rules["silk_width"],f"text:{i}",t.width,t.xy)
         if t.height is not None and "silk_height" in rules:add(rules["silk_height"],f"text:{i}",t.height,t.xy)
-    return {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","edge":edge,"process":process,"violations":violations}
+    result = {"units":"mm","layers":layers,"copper":copper,"profile":f"{layers}layer","profile_source":profile_source,"detected_copper_layer_count":detected_count,"edge":edge,"process":process,"violations":violations}
+    if profile_source != 'user' and detected_count > 6:
+        result['layer_notice'] = f'检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核'
+    return result
