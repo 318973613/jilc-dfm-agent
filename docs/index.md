@@ -4,6 +4,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
+| [快速上手](quickstart.md) | 离线原创演示工程，检查、修复副本、复检及 HTML 报告 |
 | [90 秒演示素材](demo.md) | 素材生成、分镜、可复现命令与 HTML 手机视口展示 |
 | [Windows 使用指南](user-guide-windows.md) | 一键桌面验证入口与环境准备，待用户桌面实测 |
 | [MCP 与技能接入](mcp.md) | 标准库 stdio 五工具、Codex / Claude Code / Cursor 配置及 skill/，客户端接入待实测 |

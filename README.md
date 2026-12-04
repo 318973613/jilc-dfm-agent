@@ -1,10 +1,31 @@
 # AI 辅助 DFM 检查与自动修复 Agent
 
+[![CI](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml)
+
 #嘉立创EDA AI生态热身赛
 
 面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取 Board JSON、`.eprj2` SQLite、旧版 `.epro` ZIP，以及 V3 `.epro2`/`.epru`，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
 
 当前可运行离线检查、内存修复试算，以及对 `.eprj2` 使用 `fix --apply -o` 写入独立副本。写回只改通过安全闸门且能映射的 PCB 原生图元；封装内焊盘需人工处理。它不等于桌面原位保存、原生 DRC 或 Gerber 制造验证。项目不是厂家生产审核工具；规则阈值、几何近似和未验证项见[规则说明](docs/rules.md)。
+
+## 快速开始
+
+在仓库根目录执行（Python 3.10+）：
+
+1. 安装：`pip install -e .`
+2. 运行离线演示：`dfm-agent try -o out/`
+3. 用浏览器打开 `out/report.html`。
+
+无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
+
+2026-12-04 实际执行 `dfm-agent try -o /tmp/t`，最后四行原样摘录：
+
+```text
+[7/7] report：生成中文 HTML 报告
+HTML 报告已写入 /tmp/t/report.html
+完成：违规 6 → 4 条；原工程未改动，剩余项需人工复核。
+请打开 /tmp/t/report.html
+```
 
 ## 架构与双路径
 
@@ -60,7 +81,7 @@ Windows 可用 `.venv\Scripts\Activate.ps1` 激活环境。安装后 `dfm-agent`
 
 独立技能 [`skill/SKILL.md`](skill/SKILL.md) 名为 `jlc-dfm-check`，包含 MCP 优先、CLI 备用、结果解释及桌面复核流程。将 `skill/` 内容复制到宿主支持的技能目录下的 `jlc-dfm-check/`（例如 Claude Code 的 `~/.claude/skills/jlc-dfm-check/`），保留仓库供桌面脚本使用；技能安装与 MCP 配置相互独立。Windows 脚本路径、权限边界、完整配置与排错见 [MCP 接入文档](docs/mcp.md)。子进程协议集成测试已通过，Codex / Claude Code / Cursor 的真实客户端接入仍待本机验证。
 
-## 快速开始
+## 更多命令
 
 ```bash
 dfm-agent stats tests/fixtures/bad_board.json
@@ -79,7 +100,9 @@ python -m pytest -q -rs
 
 需要可分享的单文件中文报告时运行 `dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc -o report.html`；报告内嵌响应式样式和 SVG 板图，并列出检查结果与修复闸门。追加 `--agent` 可加入中文解读，无密钥时使用明确标记的离线模板。详见 [HTML 报告说明](docs/report.md)。
 
-`check`、`agent`、`report` 支持 `--profile 2layer|4layer|6layer` 和 `--edge cnc|vcut`；未指定 profile 时依层数参数选择（默认 2layer），板边默认 cnc。Agent 的检查、规则解释和修复工具共用所选阈值。独立 `fix` 使用 `--layers`、`--copper`、`--rules`，目前没有 `--profile/--edge`。
+`check`、`fix`、`agent`、`report` 支持 `--profile auto|2layer|4layer|6layer`（默认 `auto`）和 `--edge cnc|vcut`（默认 cnc）。自动模式合并工程层设置与实际铜对象使用的铜层，逐板选档：≤2 层用 `2layer`，3–4 层用 `4layer`，≥5 层用 `6layer`；超过 6 层需按实际叠层复核，无法识别层数时使用双层档。显式指定档位优先于自动检测；旧 `--layers` 默认值不会强制自动模式使用双层档。检查与 CLI 修复试算共用所选阈值，JSON 记录 `profile`、`profile_source` 和 `detected_copper_layer_count`。详见[规则说明](docs/rules.md)。
+
+`keepout_violation` 默认启用，在所有工艺档位均为 error：按 REGION 明确的禁止类型，检查同层或多层对象是否侵入禁止区域，边界接触也报错。覆盖走线、过孔、铜填充、实际覆铜缓存等；未填充的 POUR 边框不视为铜，禁止覆铜也不等于禁止走线。输出含 `object_id`、`region_id`、`object_type`、`source`；元件仅按放置原点近似判断，封装外形仍需编辑器复核。详见[禁止区域规则与局限](docs/rules.md#keepout_violation禁止区域)。
 
 主 CLI 对多 PCB 工程默认逐板检查，可用 `--pcb` 按板名或从 1 开始的序号选择一块；`--process fpc` 按柔性板工艺阈值检查，铜厚可用 `--copper` 指定：
 
@@ -122,7 +145,9 @@ python -m pip install -e '.[dev]'
 python -m pytest -q -rs
 ```
 
-2026-12-04 在 Python 3.12.16 执行完整套件一次，pytest 实际输出为 **312 passed, 19 warnings in 28.02s**。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
+2026-12-04 在 Python 3.12.16 执行完整套件一次，pytest 实际输出为 **349 passed, 19 warnings in 33.51s**。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
+
+本地复现缺少外部工程的 CI 场景可运行 `bash scripts/ci_local.sh`（先安装上述开发依赖）。[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
 
 以下五例均由 [tests/test_cli_smoke.py](tests/test_cli_smoke.py) 使用 subprocess 实际运行，每例分别覆盖模块入口和安装后的 `dfm-agent`；该文件还覆盖中文摘要、vendor 离线降级、SVG 等行为。表内命令均预期退出码 0。
 
@@ -157,7 +182,7 @@ dfm-agent check tests/fixtures/bad_board.json --format text
 ```
 
 ```text
-DFM 检查摘要
+DFM 检查摘要（auto(检测到2层) → 2layer）
 规则配置：2layer / cnc；单位：mm
 发现违规：6 条（离线规则结果）
 - track:0：min_track_width
@@ -169,7 +194,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 ```
 
 ```text
-修复试算摘要（dry-run，未写回工程）
+修复试算摘要（dry-run，未写回工程）（auto(检测到2层) → 2layer）
 违规：6 → 5 条
 试算通过：1；人工复核：5；已回滚：0
 网络连接保持不变：是
@@ -188,7 +213,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
 
-本次本地执行 `python -m pytest -q -rs`：**312 passed, 19 warnings in 28.02s**（2026-12-04，Python 3.12.16），包括 MCP 子进程集成、公开样例与变异基准测试；其他机器缺少官方工程时可能跳过相关测试。
+本次本地执行 `python -m pytest -q -rs`：**349 passed, 19 warnings in 33.51s**（2026-12-04，Python 3.12.16），包括 MCP 子进程集成、公开样例与变异基准测试；其他机器缺少官方工程时可能跳过相关测试。
 
 ## 真实工程实测与近期修复
 
@@ -251,7 +276,7 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
 | pip 可编辑安装、CLI 双入口、无第三方运行依赖 | ✅ 已实测 | `python -m pip install -e '.[dev]'`；`python -m pytest -q tests/test_cli_smoke.py`；运行依赖见 `pyproject.toml` 的 `dependencies=[]` |
-| ≥3 个可运行用例 | ✅ 已实测 | `python -m pytest -q -rs`（本次完整套件 312 passed）；上节列出实际运行命令与输出断言 |
+| ≥3 个可运行用例 | ✅ 已实测 | `python -m pytest -q -rs`（本次完整套件 349 passed）；上节列出实际运行命令与输出断言 |
 | Board JSON / `.eprj2` 离线统计与规则检查 | ✅ 已实测 | `python -m pytest -q -rs tests/test_parser.py tests/test_eprj2_geometry.py tests/test_eprj2_examples.py tests/test_rules.py tests/test_rules_ext.py tests/test_rules_profiles.py`；解析局限见 [parser](docs/parser.md) |
 | 旧版 `.epro` 与 V3 `.epro2`/`.epru` 解析（已覆盖的图元） | ✅ 已实测 | `python -m pytest -q tests/test_parser_archive.py tests/test_parser_epru.py`；部分实地 V3 工程仍会明确拒绝或报告未支持图元，见 [field-test](docs/field-test.md) |
 | 多 PCB 逐板检查、`--pcb` 选择与 FPC `--process fpc` 阈值 | ✅ 已实测 | `python -m pytest -q tests/test_cli_multi.py tests/test_rules_fpc.py`；铜厚须按实际工艺提供 |
