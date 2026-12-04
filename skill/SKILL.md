@@ -3,7 +3,7 @@ name: jlc-dfm-check
 description: >-
   对 EasyEDA Pro / 嘉立创EDA专业版的 .eprj2、.eprj3 或 Board JSON 执行离线
   DFM 检查、修复 dry-run、SVG 预览与 HTML 报告。用于投板前检查线宽、间距、
-  孔径、焊环和板边规则，以及将结果交给 lceda-pro CLI 桌面端原生 DRC 复核。
+  孔径、焊环和板边规则，以及将副本交给 EasyEDA Pro CLI 桌面端复核。
   不用于生成电路、布线或宣称制造验收通过。
 ---
 
@@ -12,8 +12,8 @@ description: >-
 适用触发：用户要求“检查能否投板”“找出 DFM 问题”“给出安全修复计划”，或对
 指定工程生成几何预览、中文报告。所有几何数值为 **mm**。
 
-本技能沿用 [easyeda/easyeda-cli-skill](https://github.com/easyeda/easyeda-cli-skill)
-的 YAML frontmatter + 工作流正文格式；它是独立的 DFM 技能，不包含桌面客户端。
+本技能使用与官方技能相同的 YAML frontmatter（`name`、`description`）和 Markdown
+工作流结构；DFM 检查与桌面客户端操作仍由各自技能负责。
 `<repo>` 指 dfm-agent 仓库的绝对路径；安装本技能不会安装 Python 包或复制桌面脚本。
 
 ## 先确认环境与目标
@@ -114,6 +114,102 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 7. 使用 `session list` 检查自己创建的会话；完成后仅关闭自己创建且确认已保存的会话
    （`session close --session <id> --destroy`，先核对本机帮助）。不关闭用户会话，
    不运行 `stop` 或 `session abort`。
+
+## `.eprj3` 与两个官方技能联用
+
+对 `.eprj3` 使用下列顺序；输入、输出必须是不同工程路径。`<eprj3-skill>` 和
+`<cli-skill>` 分别是 `easyeda-eprj3`、`easyeda-cli` 技能目录，`<cli>` 是检测到的
+`lceda-pro` 或 `easyeda-pro` 可执行命令。下列官方格式与工作流依据：
+`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/SKILL.md`、
+`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/workflow.md`、
+`/workspace/work/eda/easyeda-cli-skill/SKILL.md`。在其他机器上使用对应安装路径。
+
+1. 先用 `easyeda-eprj3` 技能检查并理解源工程；不要用该技能的重建流程覆盖原工程。
+   需要提取工程网表时，技能提供以下读取命令；预期 `ok: true` 并生成 JSON 网表：
+
+   ```bash
+   node <eprj3-skill>/scripts/eda.js netlist --dir <source-project-dir> --out <review/netlist.json>
+   ```
+
+   其格式门可读 `.eprj3` 文件夹并报告容器/记录问题：
+
+   ```bash
+   node <eprj3-skill>/scripts/validate.js --dir <source-project-dir>
+   ```
+
+   预期 `OK (0 errors, N warnings)`；警告要记录，出现 `FAILED`/非零退出码时按验证器
+   报告修复工作副本或停止，不把不完整输入当作无违规。需要在工作副本上通过该技能保存
+   PCB 编辑时，使用其已记录的客户端脚本入口；`--save` 会保存 PCB 和原理图：
+
+   ```bash
+   node <eprj3-skill>/scripts/eda.js run --dir <working-copy-dir> --file <reviewed-edit.js> --pcb --save
+   ```
+
+   预期命令返回 JSON envelope 且顶层 `ok: true`；`ok: false` 时检查 `error` 并停止。保存后
+   再运行 `validate.js` 并确认副本磁盘文件已更新。不要在原工程上试写，不自行拼接文件格式。
+   来源：`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/cli.md` 的 CLI 命令表、
+   `docs/workflow.md` 第 9 节及 `SKILL.md` 工作流。
+2. 先检查，再将通过安全闸门的修复写入新副本：
+
+   ```bash
+   dfm-agent check <source.eprj3> --profile <2layer|4layer|6layer> --edge <cnc|vcut>
+   dfm-agent fix <source.eprj3> --apply --profile <2layer|4layer|6layer> --edge <cnc|vcut> -o <copy.eprj3>
+   ```
+
+   `check` 预期输出 JSON 检查结果（规则、对象、测量值、阈值、来源）；违规是检查结果，
+   不是命令失败。`fix --apply` 预期报告写出的副本、应用/拒绝的动作及剩余问题；验证闸门
+   拒绝的动作不会写入。若命令报错、输出副本不存在、或副本写入不完整，停止，不打开它；
+   检查错误和路径后换一个新的目标路径重试。不要加 `--force` 覆盖任何既有文件。
+3. 用 EasyEDA CLI 校验副本内的 PCB 源文件。`format validate` 接受完整 `.epcb2` DOCHEAD
+   记录流，不接受 `.eprj3` 目录或其 manifest：
+
+   ```bash
+   <cli> format validate --file <copy.eprj3中的完整PCB.epcb2路径>
+   ```
+
+   预期顶层 `ok: true` 且内层 `value.ok: true`，查看 `value.summary` 与 `value.problems`。
+   顶层成功但内层失败仍是校验失败；定位问题记录后停止并修复副本，再重验。不要以
+   `--lenient` 隐藏新写入数据的问题。来源：
+   `/workspace/work/eda/easyeda-cli-skill/SKILL.md`“Discover the editor API and file format”。
+4. 发现并启动桌面会话，打开副本：
+
+   ```bash
+   bash <cli-skill>/scripts/detect-easyeda-cli.sh
+   <cli> doctor
+   <cli> open --path <copy.eprj3>
+   ```
+
+   预期检测 `ok: true`、`doctor` 的 `connected: true` 且 `versionMatch: true`；`open` 的
+   JSON 返回 `ok: true`、`value.sessionId` 和副本 `path`。若两版本不匹配，重启桌面端后
+   再检查；未连接时先打开桌面客户端或按本机 `--help` 处理。若检测到两个发行版，选择
+   其中一个并全程使用同一 CLI。来源：`/workspace/work/eda/easyeda-cli-skill/SKILL.md`
+   的 detector、doctor、session 与 open 命令说明。
+5. 在桌面端做原生 DRC。先按当前已安装版本查询 DRC API 和命令签名，再用该版本文档中的
+   方法写入 DRC 调用脚本并执行；不能照抄旧版本或猜测接口：
+
+   ```bash
+   <cli> doc api --search Drc
+   <cli> invoke --session <session-id> --code-file <verified-native-drc-script.js>
+   ```
+
+   预期 `invoke` 顶层 `ok: true`，并在 `value` 中返回原生 DRC 结果；记录错误/警告计数和
+   违规明细。若 `doc` 没有可用 PCB DRC 方法、会话没有打开 PCB、或返回失败/空结果，停止并
+   如实报告桌面复核未完成，不用离线检查代替。
+6. 查询该客户端可用的 Gerber API/用法，确认输出目录后导出；按查到的方法把调用写入脚本，
+   并通过已记录的会话执行：
+
+   ```bash
+   <cli> doc api --search Gerber
+   <cli> invoke --session <session-id> --code-file <verified-gerber-export-script.js>
+   ```
+
+   预期调用返回成功，并在用户指定位置产生 Gerber 文件；检查每个文件确实存在且非空。API
+   缺失、导出失败或文件未生成时不得报告成功；若该版本要求 GUI 操作，说明阻塞步骤并由用户
+   在桌面端完成。CLI 技能要求导出路径明确，并按 `invoke` 返回值和磁盘文件核实结果。
+
+`format validate` 只验证单个完整源记录流，不等于工程级结构检查；`easyeda-eprj3` 的
+`validate.js` 与桌面原生 DRC 分别报告，不合并为一个“通过”结论。MCP 的 `dfm_fix_plan`
+只做内存 dry-run；要持久化副本必须使用上面的本地 `fix --apply`。
 
 ## 交付
 
