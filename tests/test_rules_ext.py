@@ -17,8 +17,8 @@ def test_pad_track_clearance_positive_and_negative():
     assert 'pad_track_clearance' not in ids(Board(pads=[Pad('A',1,(0,0))],tracks=[Track(.2,1,'B',[(0,2),(2,2)])]))
 
 def test_silkscreen_pad_overlap_positive_and_negative():
-    assert 'silk_pad_overlap' in ids(Board(pads=[Pad('',1,(0,0))],texts=[Text(1,(0,0),'R1',1,1)]))
-    assert 'silk_pad_overlap' not in ids(Board(pads=[Pad('',1,(0,0))],texts=[Text(1,(3,3),'R1',1,1)]))
+    assert 'silk_pad_overlap' in ids(Board(pads=[Pad('',1,(0,0))],texts=[Text(3,(0,0),'R1',1,1)]))
+    assert 'silk_pad_overlap' not in ids(Board(pads=[Pad('',1,(0,0))],texts=[Text(3,(3,3),'R1',1,1)]))
 
 def test_via_edge_positive_and_negative():
     outline=[[(0,0),(10,0),(10,10),(0,10),(0,0)]]
@@ -38,3 +38,53 @@ def test_grid_2000_track_performance():
     tracks=[Track(.15,1,str(i%2),[(i*3.,rng.random()*100),(i*3.+1,rng.random()*100)]) for i in range(2000)]
     start=time.perf_counter(); check(Board(tracks=tracks)); elapsed=time.perf_counter()-start
     assert elapsed < 3
+
+
+def test_isolated_endpoint_inside_pad_via_and_actual_copper():
+    track=Track(.1,1,'N',[(0,0),(.5,0)])
+    for extra in [dict(pads=[Pad('N',1,(.2,0),'RECT',.6,.4)]),
+                  dict(vias=[Via(.2,.6,'N',(.2,0))]),
+                  dict(pours=[dict(net='N',layer=1,points=[(-1,-1),(1,-1),(1,1),(-1,1),(-1,-1)])]),
+                  dict(pours=[dict(net='N',layer=1,filled=False,fill_points=[[[(-1,-1),(1,-1),(1,1),(-1,1),(-1,-1)]]])])]:
+        assert 'isolated_short_trace' not in ids(Board(tracks=[track],**extra))
+    assert 'isolated_short_trace' in ids(Board(tracks=[track],pads=[Pad('OTHER',1,(0,0),'RECT',1,1)]))
+    assert 'isolated_short_trace' in ids(Board(tracks=[track],pads=[Pad('N',2,(0,0),'RECT',1,1)]))
+
+
+def test_pour_hole_and_unfilled_boundary_do_not_connect():
+    outer=[(-2,-2),(2,-2),(2,2),(-2,2),(-2,-2)]
+    hole=[(-1,-1),(1,-1),(1,1),(-1,1),(-1,-1)]
+    track=Track(.1,1,'N',[(0,0),(.5,0)])
+    for pour in [dict(net='N',layer=1,points=[outer,hole]),dict(net='N',layer=1,filled=False,points=outer)]:
+        assert 'isolated_short_trace' in ids(Board(tracks=[track],pours=[pour]))
+
+
+def test_short_trace_endpoint_on_segment_interior_connects():
+    b=Board(tracks=[Track(.1,1,'N',[(0,0),(.5,0)]),Track(.1,1,'N',[(0,-2),(0,2)])])
+    assert 'isolated_short_trace' not in ids(b)
+
+
+def test_board_edge_disconnected_outlines_and_outside_detection():
+    left=[(0,0),(4,0),(4,4),(0,4),(0,0)]
+    right=[(10,0),(14,0),(14,4),(10,4),(10,0)]
+    b=Board(board_outline=[left,right],tracks=[Track(.2,1,'N',[(11,1),(13,1)])])
+    assert not {'outside_board','copper_to_board_edge'} & ids(b)
+    b.tracks=[Track(.2,1,'N',[(5,1),(7,1)])]
+    assert 'outside_board' in ids(b)
+    b.tracks=[Track(.2,1,'N',[(.3,1),(.3,3)])]
+    v=[v for v in check(b)['violations'] if v['rule_id']=='copper_to_board_edge']
+    assert len(v)==1 and abs(v[0]['measured_mm']-.2)<1e-8
+
+
+def test_only_silkscreen_layers_use_verified_font_thresholds():
+    b=Board(texts=[Text(13,(100,100),'doc',.01,0),Text(1,(0,0),'copper',.01,0),
+                   Text(3,(0,0),'small',.14,.9),Text(4,(0,0),'exact',.15,1)])
+    v=check(b)['violations']
+    assert [x['rule_id'] for x in v]==['min_silk_width','min_silk_height']
+    assert all(x['object']=='text:2' and x['source']=='https://www.jlc.com/portal/1/serviceGuide' for x in v)
+
+
+def test_unknown_native_pour_path_is_not_connection_evidence():
+    b=Board(tracks=[Track(.1,1,'N',[(0,0),(.5,0)])],
+            pours=[dict(net='N',layer=1,path=['R',-1,1,2,2,0,0])])
+    assert 'isolated_short_trace' in ids(b)

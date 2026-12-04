@@ -1,10 +1,10 @@
 {
   "tracks": 22,
   "vias": 4,
-  "pads": 0,
-  "texts": 6,
+  "pads": 22,
+  "texts": 0,
   "board_outline": 2,
+  "layers": 209,
   "pours": 0,
-  "arcs": 0,
-  "layers": 209
+  "arcs": 0
 }

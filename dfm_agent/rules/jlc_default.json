@@ -55,28 +55,28 @@
     {
       "id": "min_silk_width",
       "kind": "silk_width",
-      "threshold_mm": 0.1524,
+      "threshold_mm": 0.15,
       "severity": "warning",
-      "source_url": "https://www.jlc.com/portal/q33i38752.html",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
         4
       ],
       "copper": "any",
-      "note": "6 mil minimum character stroke baseline."
+      "note": "Conventional linear silkscreen: stroke >=0.15mm, height >=1mm; hollow text needs 0.2mm/1.5mm."
     },
     {
       "id": "min_silk_height",
       "kind": "silk_height",
-      "threshold_mm": 0.8128,
+      "threshold_mm": 1.0,
       "severity": "warning",
-      "source_url": "https://www.jlc.com/portal/q33i38752.html",
+      "source_url": "https://www.jlc.com/portal/1/serviceGuide",
       "layers": [
         2,
         4
       ],
       "copper": "any",
-      "note": "32 mil prototype character height baseline."
+      "note": "Conventional linear silkscreen: stroke >=0.15mm, height >=1mm; hollow text needs 0.2mm/1.5mm."
     },
     {
       "id": "copper_to_board_edge",
