@@ -1,6 +1,16 @@
 {
   "rules": [
     {
+      "id": "keepout_violation",
+      "kind": "keepout_violation",
+      "threshold_mm": 0,
+      "severity": "error",
+      "source_url": "https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域",
+      "layers": [2, 4, 6],
+      "copper": "any",
+      "note": "REGION 同层/多层禁止类型与实际对象重叠；覆铜仅检查实际填充结果。"
+    },
+    {
       "id": "min_track_width",
       "kind": "track_width",
       "threshold_mm": 0.127,

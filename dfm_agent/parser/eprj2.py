@@ -158,7 +158,7 @@ def _pad(r, component=None, net=None):
 METADATA = set("DOCTYPE HEAD CANVAS LAYER_PHYS ACTIVE_LAYER NET RULE_TEMPLATE RULE RULE_SELECTOR PRIMITIVE SILK_OPTS CONNECT GROUP PREFERENCE PANELIZE PANELIZE_STAMP PANELIZE_SIDE PROP".split())
 MIN_FIELDS = {'LAYER': 4, 'LINE': 10, 'ARC': 11, 'VIA': 9, 'PAD': 11,
               'STRING': 10, 'ATTR': 11, 'POUR': 9, 'POLY': 7, 'COMPONENT': 7, 'PAD_NET': 4,
-              'FILL': 9, 'TEARDROP': 6, 'IMAGE': 11}
+              'FILL': 9, 'TEARDROP': 6, 'IMAGE': 11, 'REGION': 7}
 
 
 def _read_project(path):
@@ -211,7 +211,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
         board = Board()
         board.pcb_id, board.pcb_name, board.pcb_index = str(docid), str(display_title or title or docid), index
         board.parser_info = {'unknown_primitives': Counter(), 'ignored_metadata': Counter(), 'missing_footprints': [],
-                             'silkscreen_images': 0}
+                             'silkscreen_images': 0, 'regions': [], 'keepout_objects': []}
         boards.append(board)
     selected = select_boards(boards, pcb)
     for board in selected:
@@ -248,7 +248,11 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
         for r in rs:
             k = r[0]
             try:
+                starts = {key: len(getattr(board, key)) for key in ('tracks', 'vias')}
                 if k == 'LAYER': board.layers.append(str(r[3]))
+                elif k == 'REGION':
+                    from dfm_agent.parser.regions import region
+                    board.parser_info['regions'].append(region(r, path_points))
                 elif k == 'LINE':
                     if int(r[4]) == 11:
                         board.board_outline.append([(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),(number(r[7])*SCALE_MM,number(r[8])*SCALE_MM)])
@@ -266,13 +270,16 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                 elif k == 'COMPONENT':
                     for value in r[4:7]:
                         number(value)
+                    board.parser_info['keepout_objects'].append(dict(
+                        id=str(r[1]), kind='COMPONENT', layer=int(r[3]),
+                        points=[(number(r[4])*SCALE_MM, number(r[5])*SCALE_MM)], radius=0))
                 elif k == 'STRING' and int(r[3]) in (3,4):
                     board.texts.append(Text(int(r[3]),(number(r[4])*SCALE_MM,number(r[5])*SCALE_MM),str(r[6]),number(r[9])*SCALE_MM,number(r[8])*SCALE_MM))
                 elif k == 'ATTR' and int(r[4]) in (3,4) and (r[9] or r[10]):
                     text = (str(r[7])+': ' if r[9] else '') + (str(r[8]) if r[10] else '')
                     board.texts.append(Text(int(r[4]),(number(r[5])*SCALE_MM,number(r[6])*SCALE_MM),text,number(r[13])*SCALE_MM,number(r[12])*SCALE_MM))
                 elif k == 'POUR':
-                    pour=dict(net=str(r[3] or ''),layer=int(r[4]),points=path_points(r[8]),filled=False)
+                    pour=dict(id=str(r[1]),net=str(r[3] or ''),layer=int(r[4]),points=path_points(r[8]),filled=False)
                     pours[str(r[1])]=pour
                     board.pours.append(pour)
                 elif k == 'FILL':
@@ -295,6 +302,13 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                     board.parser_info['ignored_metadata'][k] += 1
                 elif k not in MIN_FIELDS:
                     board.parser_info['unknown_primitives'][k] += 1
+                for key, kind in (('tracks', 'TRACK'), ('vias', 'VIA')):
+                    for obj in getattr(board, key)[starts[key]:]:
+                        obj.source_id = str(r[1])
+                        board.parser_info['keepout_objects'].append(dict(
+                            id=str(r[1]), kind=kind, layer=obj.layer if kind == 'TRACK' else 12,
+                            points=obj.points if kind == 'TRACK' else [obj.xy],
+                            radius=obj.width/2 if kind == 'TRACK' else obj.diameter/2))
             except (ValueError, TypeError, IndexError, KeyError, OverflowError, RecursionError) as exc:
                 raise ProjectError(f'{context} 图元 {k}/{r[1] if len(r)>1 else "?"} 无法解析：{exc}；请修复此图元后重新导出') from exc
         # Legacy POURED caches use 10 mil coordinates (unlike PCB's mil).

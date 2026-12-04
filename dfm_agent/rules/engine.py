@@ -250,6 +250,9 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
     layers, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     violations = []
     rules = {r["kind"]: r for r in selected}
+    if 'keepout_violation' in rules:
+        from dfm_agent.rules.keepout import violations as keepout_violations
+        violations.extend(keepout_violations(board, rules['keepout_violation']))
     # Coordinates are stored in mil and converted to mm; allow one micrometre
     # for that conversion so a nominal threshold is not reported below itself.
     tolerance_mm = 1e-6

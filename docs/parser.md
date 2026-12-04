@@ -60,12 +60,31 @@ JSON 输出为 `{"pcb_count": N, "pcbs": [...]}`，每组含 `pcb`（名称、ID
 
 API：`from dfm_agent.parser import parse_all; boards = parse_all(path, pcb=None)`。返回各自独立的 `Board`，附带 `pcb_name/pcb_id/pcb_index/parser_info`。`parse(path, pcb=...)` 返回单板。为兼容现有调用方和旧基准测试，未指定选择器的旧 `parse()` 在多板时仍返回合并视图，并发出中文警告；**新 DFM 调用必须使用 parse_all()**。原 `python -m dfm_agent check/stats` 遇到多板会报错，引导使用上述新入口，避免把合并几何当成单板检查。原入口尚未增加 `--pcb` 参数。
 
+## REGION 禁止区域
+
+2026-12-04 直接读取官方 [PCB 形状格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域)。命名字段为 `id`、`layerId`、`width`、`prohibitType`、`path`、可选 `name`；path 为复杂多边形，第一环外框、后续环内洞，未闭合时自动闭合。旧数组通过 08 原始记录核对：下标 1/3/4/5/6 分别为 ID/层/描边宽/禁止类型/多边形。描边宽是显示属性，不作为禁区外扩距离。
+
+| prohibitType 数字 | 规范化类型 | 含义 |
+|---|---|---|
+| 1 | TRACK + FILL | 禁止布线与填充（旧版兼容） |
+| 2 | COMPONENT | 禁止元件 |
+| 3 | VIA | 禁止过孔 |
+| 4 | COPPER + INNER | 禁止覆铜与内电层（旧版兼容） |
+| 5 | TRACK | 禁止布线 |
+| 6 | FILL | 禁止填充 |
+| 7 | COPPER | 禁止覆铜 |
+| 8 | INNER | 禁止内电层 |
+
+07 的 V3 实录采用字符串 `TRACK`、`COPPER`，同时支持上述规范化字符串。空数组表示未禁止任何类型；未知值保存在 `unknown_types`，不推测其语义。`regionType` 非 PROHIBIT 的区域不触发禁止规则。层 12 表示多层对象，同层或多层参与检查。
+
+结果保存在 `board.parser_info['regions']`（毫米多边形、原始 ID、层、类型），原始走线/过孔/元件标识与几何保存在 `keepout_objects`；parser CLI JSON 的 `parser` 字段包含这些信息。Board 通用 JSON 序列化目前不保存动态 parser_info，需直接检查解析所得 Board，不能先经 Board.to_json/from_json 中转。封装内部 REGION 尚未展开；元件仅核对放置原点，输出附近似说明，不能替代封装外形检查。
+
 ## 异常和只读行为
 
 - 非 SQLite 文件、零字节文件、缺失/不兼容表、空工程、仅有原理图的工程，均给出中文原因和重新导出/添加 PCB 等操作提示；不创建不存在的输入数据库。
 - 损坏 JSON 不再跳过：标明 PCB、原始行号；短记录、错误结构、无效数值、坏封装和坏铺铜缓存均失败，不输出看似成功的部分几何。空白行及官方 FPC 封装中的合法 `[]` 占位记录仍允许。未选中的 PCB 和未引用封装不解码。
 - 解析到但未支持的图元按类型计入 `parser.unknown_primitives`，封装内部用 `footprint:` 前缀，每个实例分别计数。API 的同一信息在 `board.parser_info`；所有入口还发出中文警告，避免旧 stats/check 调用静默遗漏。规则/画布等元数据单独计入 `ignored_metadata`。这些数量不是违规数量，也不代表已完成对应几何检查。
-- 官方[形状图元格式](https://prodocs.lceda.cn/cn/format/pcb/shape/)将 REGION 定义为可带多个 `prohibitType` 的约束区域，其中包括禁止布线、元件、过孔、填充及覆铜等类型；当前只计数，不把任何区域猜成某一种 DFM 约束或做几何检查。官方[尺寸工具格式](https://prodocs.lceda.cn/cn/format/pcb/dimension/)说明 DIMENSION 是带坐标、单位、精度和 VALUE 属性的标注工具，当前计数但不当作铜图元。当前官方[文字体系](https://prodocs.lceda.cn/cn/format/pcb/text/)以 STRING 的 `fontFamily/fontSize/strokeWidth` 描述文字；没有把旧记录中的独立 FONT 当成 STRING 或铜图元，仍作为未知类型计数。
+- REGION 已解析并参与 `keepout_violation`，字段和限制见下文；不再计入未知图元。官方[尺寸工具格式](https://prodocs.lceda.cn/cn/format/pcb/dimension/)说明 DIMENSION 是标注工具，仍只计数。独立 FONT 仍为未知类型，不猜作 STRING 或铜。
 - 原生坐标/尺寸必须为有限数，绝对值不超过 10⁹ mil；超大值、NaN、Infinity、布尔值均失败，提示检查单位/对应图元。这是防溢出的宽松上限，不是制造尺寸规范。
 - 路径使用 SQLite URI 编码，支持中文、空格及 `# ? %`。数据库以 `mode=ro` 和同一读取事务读取，及时关闭连接；只读文件/目录且无有效 WAL 时用 `immutable=1`，避免尝试生成 `-shm`。有未清空 WAL 时不启用 immutable，以免漏掉最新提交；若系统无法在只读目录访问 WAL 共享内存，提示连同 `-wal/-shm` 复制到可读目录。解析器不写工程内容。
 - CLI 运行时错误退出码为 2，默认只显示中文可操作错误信息；主入口和 parser 入口均仅在显式 `--debug` 时打印异常栈。参数语法错误仍由 argparse 处理。

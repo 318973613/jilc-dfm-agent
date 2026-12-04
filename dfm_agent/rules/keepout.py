@@ -1,0 +1,75 @@
+"""Check explicit REGION prohibitions against normalized PCB geometry."""
+SOURCE = 'https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域'
+
+
+def violations(board, rule):
+    from dfm_agent.rules.engine import (
+        _copper_rings, _polygon_box, _boxes_near,
+        _segment_polygon_distance, _polygon_distance,
+    )
+    info = getattr(board, 'parser_info', {})
+    objects = list(info.get('keepout_objects', []))
+    if not objects:
+        for i, t in enumerate(board.tracks):
+            objects.append(dict(id=getattr(t, 'source_id', f'track:{i}'), kind='TRACK',
+                                layer=t.layer, points=t.points, radius=t.width/2))
+        for i, v in enumerate(board.vias):
+            objects.append(dict(id=getattr(v, 'source_id', f'via:{i}'), kind='VIA',
+                                layer=v.layer or 12, points=[v.xy], radius=v.diameter/2))
+    for i, poly in enumerate(board.copper_polygons):
+        objects.append(dict(id=poly.source_id or f'{poly.kind}:{i}',
+                            kind='TRACK' if poly.kind == 'teardrop' else 'FILL',
+                            layer=poly.layer, rings=poly.rings))
+    # A POUR boundary describes intent, not deposited copper. Only cached fill
+    # geometry proves that a copper prohibition has been violated.
+    for i, pour in enumerate(board.pours):
+        fills = pour.get('fill_points', [])
+        if not fills and pour.get('filled', True):
+            fills = [pour.get('points', [])]
+        for rings in fills:
+            objects.append(dict(id=pour.get('id', f'pour:{i}'), kind='COPPER',
+                                layer=pour['layer'], rings=rings))
+    findings, seen = [], set()
+    for region in info.get('regions', []):
+        if region.get('region_type', 'PROHIBIT') != 'PROHIBIT':
+            continue
+        rings = _copper_rings(region['rings'])
+        box = _polygon_box(rings)
+        if not box:
+            continue
+        for obj in objects:
+            kind, layer = obj['kind'], obj['layer']
+            kinds = {kind}
+            if kind == 'COPPER' and 15 <= layer <= 46:
+                kinds.add('INNER')
+            if not kinds.intersection(region['prohibit_types']):
+                continue
+            if region['layer'] != 12 and layer != 12 and region['layer'] != layer:
+                continue
+            # Non-copper artwork is never a routed trace.
+            if kind == 'TRACK' and layer not in {1, 2, 12, *range(15, 47)}:
+                continue
+            obj_rings = _copper_rings(obj.get('rings', []))
+            points = obj.get('points', [])
+            radius = obj.get('radius', 0)
+            obj_box = _polygon_box(obj_rings or [points])
+            if not obj_box or not _boxes_near(box, obj_box, radius):
+                continue
+            if obj_rings:
+                hit = _polygon_distance(rings, obj_rings, box, obj_box) <= 1e-9
+            else:
+                segments = list(zip(points, points[1:])) or [(p, p) for p in points]
+                hit = any(_segment_polygon_distance(a, b, rings) <= radius + 1e-9 for a, b in segments)
+            key = (region['id'], kind, obj['id'])
+            if not hit or key in seen:
+                continue
+            seen.add(key)
+            item = dict(rule_id=rule['id'], severity=rule['severity'],
+                        object=f"{kind.lower()}:{obj['id']}/region:{region['id']}",
+                        object_id=obj['id'], region_id=region['id'], object_type=kind,
+                        measured_mm=0, threshold_mm=0, location=points[0] if points else obj_rings[0][0],
+                        source=rule['source_url'])
+            if kind == 'COMPONENT':
+                item['approximation'] = '仅核对元件放置原点；未解析封装外形的越界部分'
+            findings.append(item)
+    return findings

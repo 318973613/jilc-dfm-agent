@@ -107,6 +107,10 @@ def _array_record(head, value):
     if kind == 'POUR':
         return ['POUR', ident, 0, net, layer, value.get('name', ''), value.get('order', 0),
                 value.get('pourType', {}), value.get('path', [])]
+    if kind == 'REGION':
+        return ['REGION', ident, 0, layer, value.get('width', 0),
+                value.get('prohibitType', []), value.get('path', []), 0,
+                value.get('name'), value.get('regionType', 'PROHIBIT')]
     if kind == 'STRING':
         return ['STRING', ident, 0, layer, value.get('x', 0), value.get('y', 0), value.get('text', ''),
                 value.get('origin', ''), value.get('fontSize', 0), value.get('strokeWidth', 0)]
