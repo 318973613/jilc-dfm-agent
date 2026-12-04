@@ -22,6 +22,52 @@ def _record(kind, ident, value):
     return _line(kind, value, json.dumps([kind, ident], separators=(',', ':')))
 
 
+def test_v3_attribute_font_dimensions_match_legacy_and_filter_visibility():
+    from dfm_agent.parser.epru import decode_text, _array_record
+    from dfm_agent.parser.eprj2 import decode_documents
+    from dfm_agent.rules.engine import check
+
+    # 45 mil height passes 1 mm; 6 mil stroke passes .15 mm. The pad is
+    # .4 mm from the anchor: using height as stroke creates a false overlap.
+    attr = dict(layerId=3, x=0, y=0, key='Designator', value='R1',
+                keyVisible=False, valueVisible=True, fontFamily='default',
+                fontSize=45, strokeWidth=6, angle=90)
+    head = dict(type='ATTR', id='a')
+    legacy = ['ATTR', 'a', 0, '', 3, 0, 0, 'Designator', 'R1',
+              False, True, 'default', 45, 6]
+    assert _array_record(head, attr) == legacy
+    expected = decode_documents([('pcb', 'pcb', '', json.dumps(legacy))], {}, {}, [])[0]
+    lines = [_line('DOCHEAD', dict(docType='PCB', uuid='pcb')),
+             _record('ATTR', 'a', attr),
+             _record('STRING', 's', dict(layerId=4, x=100, y=0, text='small',
+                                         fontSize=36, strokeWidth=8)),
+             _record('ATTR', 'hidden', dict(attr, valueVisible=False)),
+             _record('ATTR', 'assembly', dict(attr, layerId=9)),
+             _record('STRING', 'document', dict(layerId=13, text='doc', fontSize=1)),
+             _record('PAD', 'pad', dict(layerId=1, centerX=25, centerY=0,
+                                        defaultPad=dict(padType='RECT', width=10, height=10)))]
+    board = decode_text('\n'.join(lines))[0]
+    assert board.texts[0] == expected.texts[0]
+    assert len(board.texts) == 2
+    assert board.texts[0].width == pytest.approx(.1524)
+    assert board.texts[0].height == pytest.approx(1.143)
+    assert [(v['rule_id'], v['object']) for v in check(board)['violations']] == [
+        ('min_silk_height', 'text:1')]
+
+
+@pytest.mark.parametrize('key_visible,value_visible,text', [
+    (True, False, 'Designator: '), (False, True, 'R2'),
+    (True, True, 'Designator: R2'), (False, False, None)])
+def test_v3_attribute_visible_parts(key_visible, value_visible, text):
+    from dfm_agent.parser.epru import decode_text
+    lines = [_line('DOCHEAD', dict(docType='PCB', uuid='pcb')),
+             _record('ATTR', 'a', dict(layerId=3, x=0, y=0, key='Designator',
+                                      value='R2', keyVisible=key_visible,
+                                      valueVisible=value_visible, fontSize=37, strokeWidth=6))]
+    board = decode_text('\n'.join(lines))[0]
+    assert [t.text for t in board.texts] == ([] if text is None else [text])
+
+
 def test_v3_archive_decodes_outline_tracks_vias_pads_and_component_transform(tmp_path):
     records = [
         _line('DOCHEAD', {'docType': 'PCB', 'uuid': 'pcb-1', 'title': 'V3 board'}),

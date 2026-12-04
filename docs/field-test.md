@@ -94,3 +94,53 @@ done
 ## 最终验证
 
 本轮 `pytest -q tests/test_rules* tests/test_parser*.py`：**118 passed**。`git diff --check` 通过；未提交 git commit。
+
+## 01 PCB(1) 丝印专项抽查（2026-12-04）
+
+对象为 `01-OpenEMG_v0.01_DualBoard.epro2` 的第一板（UUID `c4b56d39d127c626`，当前解析标题 `PCB`）。从 ZIP 中的 `OpenEMG-Review.epru` 只读提取原始对象日志，先复现 `min_silk_height=115`、`silk_pad_overlap=65`，分别取规则输出的前三条。以下数值均直接来自日志；长度原始单位 mil，统一乘 0.0254 得 mm，没有加字体行高系数。字号仅代表名义高度，不声称已测得实际字形墨迹高度。
+
+### 原始文本打印
+
+前三条高度对象为 text:0/1/2；前三条重叠对象为 text:0/pad:146、text:8/pad:28、text:9/pad:30。因此共五个不同文本。以下保留所需原始字段及标识（其他非测量字段省略）；STRING 没有属性显示开关，记录中也没有隐藏字段，按普通文字处理；ATTR 的两个显示开关原样打印。
+
+```json
+{"type":"STRING","id":"e047daf19e64aaaa","layerId":3,"x":340,"y":-770,"text":"RST DIO","fontFamily":"default","fontSize":36,"strokeWidth":8,"origin":"LEFT_BOTTOM","angle":0}
+{"type":"STRING","id":"97042623f892449c","layerId":3,"x":335,"y":-695,"text":"SWD GND","fontFamily":"default","fontSize":36,"strokeWidth":8,"origin":"LEFT_BOTTOM","angle":0}
+{"type":"STRING","id":"21a673d67e5a8f44","layerId":3,"x":350,"y":-730,"text":"TX 3V3","fontFamily":"default","fontSize":36,"strokeWidth":8,"origin":"LEFT_BOTTOM","angle":0}
+{"type":"ATTR","id":"2841e6b70b02c271e2","parentId":"2841e6b70b02c271","layerId":3,"x":840,"y":-95,"key":"Designator","value":"R2","keyVisible":false,"valueVisible":true,"fontFamily":"default","fontSize":37,"strokeWidth":6,"origin":"LEFT_BOTTOM","angle":0}
+{"type":"ATTR","id":"0c6c094bb0a8f84ce2","parentId":"0c6c094bb0a8f84c","layerId":3,"x":240,"y":-330,"key":"Designator","value":"R3","keyVisible":false,"valueVisible":true,"fontFamily":"default","fontSize":37,"strokeWidth":6,"origin":"LEFT_BOTTOM","angle":450}
+```
+
+### 对应焊盘打印与手算
+
+高度规则不涉及焊盘，仍给出各文本锚点最近的同面焊盘作为定位依据：text:0→pad:146、text:1→pad:185、text:2→pad:146。重叠抽样的配对则严格取告警中的 pad 编号。封装原始 PAD 字段与实例变换如下；均为矩形、层 1，孔为 0（pad:185 的原始 hole 为 null）。
+
+```json
+{"pad":146,"footprint":"4b2b51252771fb9d","id":"ie7","layerId":1,"num":"4","centerX":0,"centerY":-102.3622,"padAngle":0,"defaultPad":{"padType":"RECT","width":27.55906,"height":59.05512,"radius":0},"component":{"id":"08a80d952f2b1b8e","x":470,"y":-780,"angle":-90},"net":"MCU_SWDCLK"}
+{"pad":185,"footprint":"0a2a0582337277f7","id":"e10","layerId":1,"num":"4","centerX":37.4,"centerY":45.24,"padAngle":0,"defaultPad":{"padType":"RECT","width":20.945,"height":42.205,"radius":0},"component":{"id":"5edf821654b93013","x":380,"y":-585,"angle":180},"net":"USB_DM"}
+{"pad":28,"footprint":"f371e79c3452f775","id":"e15","layerId":1,"num":"2","centerX":17.04,"centerY":0,"padAngle":0,"defaultPad":{"padType":"RECT","width":22.27,"height":21.26,"radius":0},"component":{"id":"2841e6b70b02c271","x":795,"y":-70,"angle":0},"net":"3V3"}
+{"pad":30,"footprint":"f371e79c3452f775","id":"e15","layerId":1,"num":"2","centerX":17.04,"centerY":0,"padAngle":0,"defaultPad":{"padType":"RECT","width":22.27,"height":21.26,"radius":0},"component":{"id":"0c6c094bb0a8f84c","x":220,"y":-375,"angle":90},"net":"MCU_DM"}
+```
+
+实例旋转、平移后，pad:146 的中心 `(9.33800012,-19.812)`、宽高 `1.500000048×0.700000124` mm；pad:185 为 `(8.70204,-16.008096)`、`0.532003×1.072007`；pad:28 为 `(20.625816,-1.778)`、`0.565658×0.540004`；pad:30 为 `(5.588,-9.092184)`、`0.540004×0.565658`。
+
+手算锚点到矩形的距离：`dx=max(|tx-px|-w/2,0)`、`dy=max(|ty-py|-h/2,0)`，`d=sqrt(dx²+dy²)`；当前规则的近似净距为 `max(0,d-strokeWidth/2)`。例如 R2 的 dx=0.427355、dy=0.364998，d=0.562011；R3 的 dx=0.237998、dy=0.427355，d=0.489158。RST DIO 的锚点落在 pad:146 矩形内，故 d=0。SWD GND、TX 3V3 对所列最近焊盘的 d 分别为 1.108901、0.920000 mm。
+
+| 规则 | 对象 | 原始值 | 测量（mm） | 阈值（mm） | 判定 | 依据 |
+|---|---|---|---|---|---|---|
+| min_silk_height | text:0 / RST DIO | 高36、宽8 mil；层3，default，未隐藏 | 36×0.0254=0.9144 | 1.0 | 真（名义字号） | 原始 fontSize，不是线宽或行高 |
+| min_silk_height | text:1 / SWD GND | 高36、宽8 mil；层3，default，未隐藏 | 0.9144 | 1.0 | 真（名义字号） | 同上；坐标(8.509,-17.653) |
+| min_silk_height | text:2 / TX 3V3 | 高36、宽8 mil；层3，default，未隐藏 | 0.9144 | 1.0 | 真（名义字号） | 同上；坐标(8.89,-18.542) |
+| silk_pad_overlap | text:0/pad:146 | STRING 高36、笔画8 mil；锚点(340,-770) | max(0,0−0.2032/2)=0 | 0.15 | 锚点模型告警成立；实际字形待复核 | 锚点在铜盘内，但 origin=LEFT_BOTTOM 不保证锚点处有笔画 |
+| silk_pad_overlap | text:8/pad:28 / R2 | ATTR 高37、笔画6 mil；名称隐藏、值可见 | 旧0.092111；正确0.562011−0.1524/2=0.485811 | 0.15 | 旧告警误报（锚点模型） | 错把37 mil字号当笔画；实际字形边界尚未计算 |
+| silk_pad_overlap | text:9/pad:30 / R3 | ATTR 高37、笔画6 mil；名称隐藏、值可见 | 旧0.019258；正确0.489158−0.1524/2=0.412958 | 0.15 | 旧告警误报（锚点模型） | 同上；文字450°旋转未被锚点模型表达 |
+
+### 根因、修复及验证
+
+根因在 `epru._array_record()` 的 ATTR 转换：旧格式的字段11/12/13应为字体/字号/笔画宽，转换器却写成角度/笔画宽/字号。共享 EPRJ2 解码器的读取顺序正确，本次仅修 V3 转换，保留旧格式语义。R2/R3 从错误的 width=0.9398、height=0.1524 恢复为 width=0.1524、height=0.9398 mm。没有证据支持额外字体行高倍率。
+
+本板实际纳入 115 个文本：16 STRING、99 可见 ATTR；405 个层3/4的隐藏 ATTR 和1个层9隐藏 ATTR 均未纳入。所有纳入的文字层号均为3/4，没有装配/文档层混入。修后字号分布（mm×数量）：0.7366×4、0.8128×5、0.9144×3、0.9398×99、0.9652×1、0.9906×3，全部低于1 mm，所以高度告警仍为115；其中99条 ATTR 的旧测量值错误，但修正后仍触发同一阈值。
+
+重叠告警 **65→7**；其余规则计数不变（min_clearance=180、pad_track_clearance=23、min_pth_annular_ring=8、via_board_edge=4、isolated_short_trace=3）。移除的58条是错误线宽引入的锚点模型告警，不能据此声称这58处真实字形全部合格；剩余7条也不是7处已证实的实体交叠，仍需原生字体轮廓或编辑器DRC确认。未将这种近似筛查包装成实际字形手工测量。
+
+新增合成回归覆盖 V3/旧数组字体映射一致性、45 mil字号通过1 mm阈值、6 mil线宽及对应净距、STRING真实小字、隐藏Designator、装配/文档层排除，以及名称/值显示开关四种组合。执行 `pytest -q tests/test_rules* tests/test_parser*`：**123 passed in 4.47s**。本次未写回工程、未修改 writer/cli.py/docs/fix.md，未 git commit。

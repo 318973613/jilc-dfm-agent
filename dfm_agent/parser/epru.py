@@ -107,7 +107,7 @@ def _array_record(head, value):
         return ['ATTR', ident, 0, str(value.get('parentId', '')), layer,
                 value.get('x', 0), value.get('y', 0), str(value.get('key', '')),
                 value.get('value', ''), bool(value.get('keyVisible')), bool(value.get('valueVisible')),
-                value.get('angle', 0), value.get('strokeWidth', 0), value.get('fontSize', 0)]
+                value.get('fontFamily', 'default'), value.get('fontSize', 0), value.get('strokeWidth', 0)]
     if kind == 'PAD_NET':
         # V3 uses a composite id ["PAD_NET", componentId, padNumber].
         raw_id = head.get('id')
