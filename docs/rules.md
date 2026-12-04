@@ -10,6 +10,8 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 
 `--profile {2layer,4layer,6layer}` 与 `--edge {cnc,vcut}` 用于 check/agent；不指定 profile 时 check 仍兼容旧 `--layers`，显式 profile 优先。Agent 的 check、explain_rule、fix_dry_run 使用同一份已解析工艺配置。独立 `fix` 命令保留旧参数，仍使用默认 CNC；本次没有扩展修复模块的接口。
 
+解析器在可用的已启用铜层记录中识别铜层数；缺少设置记录时退回到已用铜层集合。`stats` 会报告 4/6 层的建议 profile，`check` 也会附带该提示，但不会静默替换规则档位：不指定 profile 时仍按兼容默认值检查，使用者应结合实际板厂叠层明确选择。2 层不提示；除 2/4/6 层外，只给出人工选择建议。
+
 | 规则 ID | 2layer | 4layer / 6layer | 核对与实现 |
 |---|---:|---:|---|
 | min_track_width | 0.127 | 0.09 | 双面极限0.1；2oz覆写为0.20 |
@@ -29,6 +31,8 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 | isolated_short_trace | 1.0 | 1.0 | `source_url=unverified`，局部连接启发式，非官方工艺要求 |
 
 `outside_board` 为运行时板框几何错误（source=`board_outline`），无独立厂家阈值。板框可拼接开放路径、处理多个板岛；线宽跨边或走线完全在板外会报错。圆弧离散步长至多1°，存在弦误差。板边规则目前没有覆盖所有焊盘及实际铺铜。
+
+所有阈值比较在毫米单位下使用 `1e-6 mm` 容差，以吸收 mil 到 mm 转换及浮点舍入；测量值等于阈值，以及比阈值低不超过该容差时均不告警。低于阈值超过容差才触发规则。该数值约为 1 微米，不改变工艺阈值本身。
 
 丝印只检查3/4层，隐藏属性与文档层文字不参与。Text.width 是笔画宽度，不能当整串文字宽度；当前 silk_pad_overlap 会携带 `approximation`，仅是未完整覆盖的锚点区域筛查。焊盘缺少尺寸时近似为0.5mm盘；任意旋转、异形焊盘和实际阻焊开窗均未完整建模。
 

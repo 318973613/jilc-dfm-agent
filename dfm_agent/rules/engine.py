@@ -198,8 +198,11 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
     layers, selected = load_rules(rules_path, layers, copper, profile, edge)
     violations = []
     rules = {r["kind"]: r for r in selected}
+    # Coordinates are stored in mil and converted to mm; allow one micrometre
+    # for that conversion so a nominal threshold is not reported below itself.
+    tolerance_mm = 1e-6
     def add(rule,obj,measured,location,approximation=None):
-        if measured < rule["threshold_mm"] - 1e-9:
+        if measured < rule["threshold_mm"] - tolerance_mm:
             item={"rule_id":rule["id"],"severity":rule["severity"],"object":obj,"measured_mm":round(measured,6),"threshold_mm":rule["threshold_mm"],"location":location,"source":rule["source_url"]}
             if approximation: item["approximation"]=approximation
             violations.append(item)
@@ -297,7 +300,7 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
                     math.dist(xy, other_xy)-rad-other_rad, xy)
     if "pth_ring" in rules:
         for i, p in enumerate(board.pads):
-            if p.hole and p.width and p.height:
+            if p.hole and p.width and p.height and getattr(p, "plated", True) is not False:
                 add(rules["pth_ring"], f"pad:{i}", (min(p.width,p.height)-p.hole)/2, p.xy,
                     "unrotated pad dimensions; hole plating and slot shape unavailable")
     if "pad_track" in rules:

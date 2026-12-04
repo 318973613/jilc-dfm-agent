@@ -24,6 +24,14 @@ def test_profile_limits_and_exact_boundaries(profile, width, hole, diameter):
     assert 'min_via_annular_ring' in {v['rule_id'] for v in check(b, profile=profile)['violations']}
 
 
+def test_via_hole_threshold_has_one_micrometre_conversion_tolerance():
+    for hole in (.3, .3 - .5e-6):
+        ids = {v['rule_id'] for v in check(Board(vias=[Via(hole, .8, 'A', (0, 0))]))['violations']}
+        assert 'min_via_hole' not in ids
+    ids = {v['rule_id'] for v in check(Board(vias=[Via(.3 - 1.1e-6, .8, 'A', (0, 0))]))['violations']}
+    assert 'min_via_hole' in ids
+
+
 def test_clearance_and_copper_override():
     b = Board(tracks=[Track(.1, 1, 'A', [(0, 0), (2, 0)]),
                       Track(.1, 1, 'B', [(0, .2), (2, .2)])])

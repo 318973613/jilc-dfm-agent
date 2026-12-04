@@ -1,0 +1,83 @@
+"""Synthetic V3 archive coverage for the observed ``.epru`` object log."""
+import json
+import subprocess
+import sys
+import zipfile
+
+import pytest
+
+from dfm_agent.cli import stats
+from dfm_agent.parser import parse
+
+
+def _line(kind, value, ident=None):
+    head = {'type': kind}
+    if ident is not None:
+        head['id'] = ident
+    return json.dumps(head, separators=(',', ':')) + '||' + json.dumps(
+        value, separators=(',', ':')) + '|'
+
+
+def _record(kind, ident, value):
+    return _line(kind, value, json.dumps([kind, ident], separators=(',', ':')))
+
+
+def test_v3_archive_decodes_outline_tracks_vias_pads_and_component_transform(tmp_path):
+    records = [
+        _line('DOCHEAD', {'docType': 'PCB', 'uuid': 'pcb-1', 'title': 'V3 board'}),
+        *[_record('LAYER', str(layer), {'layerType': 'COPPER', 'layerName': name, 'use': True})
+          for layer, name in [(1, 'Top'), (2, 'Bottom'), (15, 'In1'), (16, 'In2')]],
+        _record('POLY', 'outline', {'layerId': 11, 'path': ['R', 0, 0, 1000, 500]}),
+        _record('LINE', 'trace', {'netName': 'N1', 'layerId': 1, 'startX': 10,
+                                  'startY': 20, 'endX': 110, 'endY': 20, 'width': 10}),
+        _record('VIA', 'via', {'netName': 'N1', 'centerX': 200, 'centerY': 300,
+                               'holeDiameter': 8, 'viaDiameter': 16}),
+        _record('PAD', 'free-pad', {'netName': 'GND', 'layerId': 1, 'num': 'X',
+                                    'centerX': 300, 'centerY': 400, 'padAngle': 0,
+                                    'hole': {'holeType': 'ROUND', 'width': 0, 'height': 0},
+                                    'defaultPad': {'padType': 'RECT', 'width': 30, 'height': 20},
+                                    'plated': True}),
+        _record('COMPONENT', 'cmp1', {'layerId': 2, 'x': 1000, 'y': 2000, 'angle': 90}),
+        _record('ATTR', 'attr1', {'parentId': 'cmp1', 'layerId': 3, 'key': 'Footprint',
+                                  'value': 'fp-1', 'keyVisible': False, 'valueVisible': False}),
+        _line('PAD_NET', {'padNet': 'SIG'},
+              json.dumps(['PAD_NET', 'cmp1', '1'], separators=(',', ':'))),
+    ]
+    footprint = [
+        _line('DOCHEAD', {'docType': 'FOOTPRINT', 'uuid': 'fp-1'}),
+        _record('PAD', 'local-pad', {'netName': '', 'layerId': 1, 'num': '1',
+                                     'centerX': 100, 'centerY': 50, 'padAngle': 0,
+                                     'hole': {'holeType': 'ROUND', 'width': 0, 'height': 0},
+                                     'defaultPad': {'padType': 'RECT', 'width': 40, 'height': 20},
+                                     'plated': True}),
+    ]
+    path = tmp_path / 'synthetic.epro2'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('project2.json', json.dumps({'version': 3}))
+        archive.writestr('board.epru', '\n'.join(records + footprint))
+
+    board = parse(path)
+    assert board.pcb_id == 'pcb-1'
+    assert len(board.board_outline) == 1
+    assert [coordinate for point in board.board_outline[0] for coordinate in point] == pytest.approx(
+        [0, 0, 25.4, 0, 25.4, -12.7, 0, -12.7, 0, 0])
+    assert len(board.tracks) == 1
+    assert board.tracks[0].net == 'N1'
+    assert board.tracks[0].width == pytest.approx(.254)
+    assert len(board.vias) == 1
+    assert (board.vias[0].hole, board.vias[0].diameter) == pytest.approx((.2032, .4064))
+    assert len(board.pads) == 2
+    assert board.pads[0].xy == pytest.approx((7.62, 10.16))
+    assert board.pads[0].net == 'GND'
+    # Bottom-side mirror, then 90-degree rotation and board placement.
+    assert board.pads[1].xy == pytest.approx((26.67, 53.34))
+    assert board.pads[1].layer == 2
+    assert board.pads[1].net == 'SIG'
+    summary = stats(board)
+    assert summary['copper_layer_count'] == 4
+    assert summary['layer_notice'] == '检测到4层，建议 --profile 4layer'
+    checked = subprocess.run([sys.executable, '-m', 'dfm_agent.parser', 'check', str(path)],
+                             capture_output=True, text=True, check=True)
+    check_result = json.loads(checked.stdout)['pcbs'][0]['result']
+    assert check_result['detected_copper_layer_count'] == 4
+    assert check_result['layer_notice'] == summary['layer_notice']

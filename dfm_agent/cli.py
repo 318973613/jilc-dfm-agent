@@ -33,12 +33,29 @@ def _mm_text(value):
     return f"{value:.4f} mm"
 
 
+def _layer_notice(board):
+    info = getattr(board, "parser_info", {}) or {}
+    count = info.get("copper_layer_count")
+    if not isinstance(count, int) or count < 4:
+        return None
+    if count == 4:
+        profile = "4layer"
+    elif count == 6:
+        profile = "6layer"
+    else:
+        return (f"检测到{count}层；当前仅提供2/4/6层 profile，请按实际工艺明确选择"
+                "最接近的配置")
+    return f"检测到{count}层，建议 --profile {profile}"
+
+
 def _text_summary(command, result):
     limit = 6
     if command == "check":
         findings = result["violations"]
         lines = ["DFM 检查摘要", f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
                  f"发现违规：{len(findings)} 条（离线规则结果）"]
+        if result.get("layer_notice"):
+            lines.append(result["layer_notice"])
         for item in findings[:limit]:
             lines += [f"- {item['object']}：{item['rule_id']}",
                       f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}"]
@@ -61,7 +78,7 @@ def _text_summary(command, result):
 
 
 def stats(board):
-    return {
+    result = {
         "counts": {"tracks": len(board.tracks), "vias": len(board.vias), "pads": len(board.pads), "texts": len(board.texts), "board_outline": len(board.board_outline)},
         "min_track_width_mm": min((x.width for x in board.tracks), default=None),
         "min_via_hole_mm": min((x.hole for x in board.vias), default=None),
@@ -69,6 +86,12 @@ def stats(board):
         "layers": sorted(set(board.layers)),
         "units": "mm",
     }
+    info = getattr(board, "parser_info", {}) or {}
+    result["copper_layer_count"] = info.get("copper_layer_count")
+    notice = _layer_notice(board)
+    if notice:
+        result["layer_notice"] = notice
+    return result
 
 
 def _main():
@@ -147,7 +170,13 @@ def _main():
         print(json.dumps(result,ensure_ascii=False,indent=2)); return
     board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
     if args.command == "stats": result = stats(board)
-    elif args.command == "check": result = check(board,args.rules,args.layers,args.copper,profile=args.profile,edge=args.edge)
+    elif args.command == "check":
+        result = check(board,args.rules,args.layers,args.copper,profile=args.profile,edge=args.edge)
+        if args.profile is None:
+            notice = _layer_notice(board)
+            if notice:
+                result["detected_copper_layer_count"] = board.parser_info["copper_layer_count"]
+                result["layer_notice"] = notice
     else:
         fix_plan = plan(board,args.rules,args.layers,args.copper)
         _, verification = apply_plan(board,fix_plan,args.rules,args.layers,args.copper)

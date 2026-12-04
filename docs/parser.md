@@ -1,14 +1,16 @@
-# EPRJ2 PCB 解析
+# EasyEDA Pro PCB 解析
 
 ## 工程格式识别与 ZIP 导出
 
 `parse_all()` 优先识别 SQLite 文件头（即使后缀是 `.epro2`），ZIP 则交给 `archive.py`；目录和 `.eprj3` 仍走 EPRJ3 读取器。旧版 `.epro/.epro2` ZIP 必须包含 `project.json` 的 `pcbs` 映射及 `PCB/<uuid>.epcb`，封装来自 `FOOTPRINT/<uuid>.efoo` 或 PCB 文件前置的 `DOCTYPE FOOTPRINT`/`HEAD.uuid` 文档。这些逐行 JSON 数组复用 EPRJ2 解码器，不把封装行混作 PCB 图元；Device 属性可通过 project.json 的器件属性查找封装。旧版空数组占位忽略，HEAD 作为元数据；POURED 缓存按所属 PCB 及父 POUR 处理，仍使用 10 mil 单位。
 
-ZIP 不落盘解压，拒绝重名成员、坏编码/元数据、缺失 PCB/封装以及读取成员超过 128 MiB 或累计超过 512 MiB。`project2.json` 或包内 `.epru` 表示暂不支持的 V3 日志协议；独立 `.epru` 及文件头含 DOCHEAD/|| 的改名日志同样给出中文提示。需在编辑器中导出包含 PCB 和本地封装库的旧版 EPRJ2，不能仅改扩展名。这里 V3 指格式协议，也可能由 4.x 编辑器导出。
+V3 `.epro2` ZIP 采用 `project2.json` 加一个 `.epru` 对象日志；独立 `.epru` 文本也可直接读取。日志中的 `DOCHEAD || JSON` 对象记录会将已核实的 LINE、VIA、PAD、COMPONENT、ATTR、PAD_NET、POLY、FILL、TEARDROP、POUR、STRING、LAYER 和 POURED 字段转换成共享几何解码器使用的记录。封装 PAD 会按器件实例镜像、旋转、平移，实例网络从 PAD_NET 关联。尚未确认的 V3 ARC/CIRCLE 不猜字段，按未知图元计数。
+
+ZIP 不落盘解压，拒绝重名成员、坏编码/元数据、缺失 PCB/封装以及读取成员超过 128 MiB 或累计超过 512 MiB。SQLite magic 优先于 ZIP 内容嗅探；直接的 DOCHEAD/|| 文本只在 `.epru` 后缀走 V3 解码，改名日志给出中文错误。V3 指格式协议，也可能由 4.x 编辑器导出；这不代表所有 V3 图元都已实现。
 
 8 个工程包和 6 个独立日志的来源、结构和逐样本 stats/check 结果见 [真实工程实地测试](field-test.md)。
 
-只读打开 SQLite，读取 `documents.docType=3` 的逐行 JSON；不会读取原理图文本。PCB/封装坐标单位 mil，乘 0.0254 得到毫米，保留原生笛卡尔坐标（不全局翻转 Y）。字段索引从 0 开始。官方格式说明：[图形与路径](https://prodocs.lceda.cn/cn/format/pcb/shape/)、[焊盘与过孔](https://prodocs.lceda.cn/cn/format/pcb/pad_via/)、[文字](https://prodocs.lceda.cn/cn/format/pcb/text/)。当前在线说明已采用命名字段，旧版数组字段另通过本机真实 EPRJ2 记录及回归用例核对。
+只读打开 SQLite，读取 `documents.docType=3` 的逐行 JSON；不会读取原理图文本。PCB/封装坐标单位 mil，乘 0.0254 得到毫米，保留原生笛卡尔坐标（不全局翻转 Y）。字段索引从 0 开始。官方格式说明：[图形与路径](https://prodocs.lceda.cn/cn/format/pcb/shape/)、[焊盘与过孔](https://prodocs.lceda.cn/cn/format/pcb/pad_via/)、[文字](https://prodocs.lceda.cn/cn/format/pcb/text/)、[尺寸工具](https://prodocs.lceda.cn/cn/format/pcb/dimension/)。当前在线说明已采用命名字段，旧版数组字段另通过本机真实 EPRJ2 记录及回归用例核对。
 
 | 记录 | 数组字段与处理 |
 |---|---|
@@ -63,10 +65,11 @@ API：`from dfm_agent.parser import parse_all; boards = parse_all(path, pcb=None
 - 非 SQLite 文件、零字节文件、缺失/不兼容表、空工程、仅有原理图的工程，均给出中文原因和重新导出/添加 PCB 等操作提示；不创建不存在的输入数据库。
 - 损坏 JSON 不再跳过：标明 PCB、原始行号；短记录、错误结构、无效数值、坏封装和坏铺铜缓存均失败，不输出看似成功的部分几何。空白行及官方 FPC 封装中的合法 `[]` 占位记录仍允许。未选中的 PCB 和未引用封装不解码。
 - 解析到但未支持的图元按类型计入 `parser.unknown_primitives`，封装内部用 `footprint:` 前缀，每个实例分别计数。API 的同一信息在 `board.parser_info`；所有入口还发出中文警告，避免旧 stats/check 调用静默遗漏。规则/画布等元数据单独计入 `ignored_metadata`。这些数量不是违规数量，也不代表已完成对应几何检查。
+- 官方[形状图元格式](https://prodocs.lceda.cn/cn/format/pcb/shape/)将 REGION 定义为可带多个 `prohibitType` 的约束区域，其中包括禁止布线、元件、过孔、填充及覆铜等类型；当前只计数，不把任何区域猜成某一种 DFM 约束或做几何检查。官方[尺寸工具格式](https://prodocs.lceda.cn/cn/format/pcb/dimension/)说明 DIMENSION 是带坐标、单位、精度和 VALUE 属性的标注工具，当前计数但不当作铜图元。当前官方[文字体系](https://prodocs.lceda.cn/cn/format/pcb/text/)以 STRING 的 `fontFamily/fontSize/strokeWidth` 描述文字；没有把旧记录中的独立 FONT 当成 STRING 或铜图元，仍作为未知类型计数。
 - 原生坐标/尺寸必须为有限数，绝对值不超过 10⁹ mil；超大值、NaN、Infinity、布尔值均失败，提示检查单位/对应图元。这是防溢出的宽松上限，不是制造尺寸规范。
 - 路径使用 SQLite URI 编码，支持中文、空格及 `# ? %`。数据库以 `mode=ro` 和同一读取事务读取，及时关闭连接；只读文件/目录且无有效 WAL 时用 `immutable=1`，避免尝试生成 `-shm`。有未清空 WAL 时不启用 immutable，以免漏掉最新提交；若系统无法在只读目录访问 WAL 共享内存，提示连同 `-wal/-shm` 复制到可读目录。解析器不写工程内容。
 - CLI 运行时错误退出码为 2，默认只显示中文可操作错误信息；主入口和 parser 入口均仅在显式 `--debug` 时打印异常栈。参数语法错误仍由 argparse 处理。
-- EPRJ3 目录中的旧数组 PCB 文档共用同一严格解码器，保留旧的无 DOCTYPE 几何 JSON 兼容。新命名字段/`DOCHEAD || payload` 布局尚未支持，明确提示导出 EPRJ2；不能宣称完整支持现代 EPRJ3。没有本地封装库的元件也会明确失败，不假装焊盘数为零。
+- EPRJ3 目录中的旧数组 PCB 文档共用同一严格解码器，保留旧的无 DOCTYPE 几何 JSON 兼容；V3 日志只支持上文列出的实测类型与属性映射，尚不能宣称完整支持现代 EPRJ3。缺少本地封装库的元件会明确失败，不假装焊盘数为零。
 
 ## 五个官方示例黄金结果（2026-12-04）
 
@@ -124,4 +127,4 @@ DFM_EXAMPLE_PROJECTS="$HOME/LCEDA-Pro/example-projects" python -m pytest -q test
 
 前轮最终验证：`python -m pytest -q` 为 **213 passed**；22 条 UserWarning 是未支持图元与旧多板兼容接口的显式诊断。`git diff --check` 通过。
 
-真实工程归档支持完成后的验证：`python -m pytest -q` 为 **245 passed，15 warnings**；归档专项 **26 passed**。详见 [现场记录](field-test.md)。
+V3 日志解析与归档回归完成后的验证：以 `python -m pytest -q` 为准；真实 `.epro*` 和 `.epru` 样本的逐项结果见 [现场记录](field-test.md)。

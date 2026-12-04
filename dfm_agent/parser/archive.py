@@ -41,11 +41,6 @@ def parse_all(path, pcb=None):
             names = archive.namelist()
             if len(names) != len(set(names)):
                 raise ProjectError(f'ZIP 中有重名成员，不能可靠选择文档；{EXPORT_HELP}')
-            # V3 uses a CRDT log, different units and key/value records. No guessing.
-            if 'project2.json' in names or any(n.lower().endswith('.epru') for n in names):
-                raise unsupported_log()
-            if 'project.json' not in names:
-                raise ProjectError(f'ZIP 缺少 project.json，不是受支持的旧版工程包；{EXPORT_HELP}')
             consumed = 0
 
             def read(name):
@@ -56,6 +51,22 @@ def parse_all(path, pcb=None):
                     raise ProjectError(f'工程包文档解压大小超限；{EXPORT_HELP}')
                 return archive.read(info).decode('utf-8-sig')
 
+            # EPRJ3/V3 is a ZIP containing project2.json and one or more
+            # object-record logs. Decode those observed key/value records via
+            # the V3 adapter; do not confuse them with legacy array documents.
+            if 'project2.json' in names:
+                from dfm_agent.parser.epru import decode_text
+                project = json.loads(read('project2.json'))
+                if not isinstance(project, dict):
+                    raise ProjectError(f'project2.json 结构错误；{EXPORT_HELP}')
+                logs = [n for n in names if n.lower().endswith('.epru')]
+                if len(logs) != 1:
+                    raise ProjectError(f'V3 工程应包含一个 .epru 文档日志，实际为 {len(logs)} 个；{EXPORT_HELP}')
+                return decode_text(read(logs[0]), logs[0], pcb=pcb)
+            if any(n.lower().endswith('.epru') for n in names):
+                raise unsupported_log()
+            if 'project.json' not in names:
+                raise ProjectError(f'ZIP 缺少 project.json，不是受支持的旧版工程包；{EXPORT_HELP}')
             meta = json.loads(read('project.json'))
             if not isinstance(meta, dict) or not isinstance(meta.get('pcbs'), dict):
                 raise ProjectError(f'project.json 缺少有效 pcbs 映射；{EXPORT_HELP}')

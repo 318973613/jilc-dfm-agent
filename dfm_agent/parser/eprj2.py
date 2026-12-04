@@ -144,9 +144,14 @@ def _pad(r, component=None, net=None):
     layer = int(r[4])
     if component is not None and int(component[3]) == 2 and layer in (1,2):
         layer = 3-layer
-    return Pad(str(r[3] or '') if net is None else net,layer,(x*SCALE_MM,y*SCALE_MM),str(shape[0]),w,h,
-               min(number(hole[1]),number(hole[2]))*SCALE_MM if hole else None,
-               str(component[1]) if component else None)
+    pad = Pad(str(r[3] or '') if net is None else net,layer,(x*SCALE_MM,y*SCALE_MM),str(shape[0]),w,h,
+              min(number(hole[1]),number(hole[2]))*SCALE_MM if hole else None,
+              str(component[1]) if component else None)
+    # V3 PAD objects explicitly carry ``plated``. The private marker is added
+    # only by the V3 adapter; older arrays do not encode a reliable value.
+    if len(r) > 11 and isinstance(r[11], dict) and '__v3_plated__' in r[11]:
+        pad.plated = r[11]['__v3_plated__']
+    return pad
 
 
 # Metadata is deliberately separate from unsupported geometry.
@@ -223,6 +228,20 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
         components = {str(r[1]):r for r in rs if r[0]=='COMPONENT'}
         attrs = {(str(r[3]),str(r[7])):r[8] for r in rs if r[0]=='ATTR' and len(r)>8}
         nets = {(str(r[1]),str(r[2])):str(r[3] or '') for r in rs if r[0]=='PAD_NET'}
+        # In native layer settings, IDs 1/2 are the outer copper layers and
+        # 15..46 are signal layers. The fourth LAYER field is the enabled/use
+        # flag (3 for enabled, 0 for disabled in the observed EPRJ2 exports).
+        configured_copper_layers = set()
+        for r in rs:
+            if r[0] != 'LAYER' or len(r) < 5:
+                continue
+            try:
+                layer_id = int(r[1])
+                enabled = bool(int(r[4]))
+            except (ValueError, TypeError, OverflowError):
+                continue
+            if enabled and (layer_id in (1, 2) or 15 <= layer_id <= 46):
+                configured_copper_layers.add(layer_id)
         for r in rs:
             k = r[0]
             try:
@@ -308,6 +327,11 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                         board.parser_info['unknown_primitives']['footprint:' + r[0]] += 1
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
                     raise ProjectError(f'{context} 元件 {cid} 的封装 {fp} 损坏：{exc}；请更新封装后保存') from exc
+        used_copper_layers = {t.layer for t in board.tracks if t.layer in (1, 2, *range(15, 47))}
+        used_copper_layers.update(p.layer for p in board.copper_polygons if p.layer in (1, 2, *range(15, 47)))
+        actual_copper_layers = configured_copper_layers or used_copper_layers
+        board.parser_info['copper_layer_count'] = len(actual_copper_layers) or None
+        board.parser_info['copper_layer_ids'] = sorted(actual_copper_layers)
         board.parser_info['unknown_primitives'] = dict(board.parser_info['unknown_primitives'])
         board.parser_info['ignored_metadata'] = dict(board.parser_info['ignored_metadata'])
         report_unknown(board)

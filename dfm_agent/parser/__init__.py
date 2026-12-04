@@ -10,7 +10,9 @@ def parse_all(path, pcb=None):
     p = Path(path).expanduser()
     if not p.exists():
         raise ProjectError(f'工程路径不存在：{p}；请检查文件名，中文或含空格的路径请用引号包围')
-    if p.is_dir() or p.suffix.lower() == '.eprj3':
+    if p.suffix.lower() == '.epru':
+        from dfm_agent.parser.epru import parse_file_all as reader
+    elif p.is_dir() or p.suffix.lower() == '.eprj3':
         from dfm_agent.parser.eprj3 import parse_all as reader
     else:
         try:
@@ -19,8 +21,7 @@ def parse_all(path, pcb=None):
                 sqlite = header.startswith(b'SQLite format 3\x00')
         except OSError as exc:
             raise ProjectError(f'无法读取工程：{p}；请检查路径和读取权限') from exc
-        if not sqlite and (p.suffix.lower() == '.epru' or
-                           (b'DOCHEAD' in header and b'||' in header)):
+        if not sqlite and not zipfile.is_zipfile(p) and b'DOCHEAD' in header and b'||' in header:
             from dfm_agent.parser.archive import unsupported_log
             raise unsupported_log()
         if not sqlite and (zipfile.is_zipfile(p) or p.suffix.lower() in ('.epro', '.epro2')):

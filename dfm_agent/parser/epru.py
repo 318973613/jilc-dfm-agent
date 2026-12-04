@@ -1,0 +1,228 @@
+"""Decode the object records stored by the EPRJ3/V3 ``.epru`` document log.
+
+The log uses one JSON header and one JSON value per line, separated by ``||``.
+This adapter converts the geometry-bearing properties observed in V3 records to
+the normalized EPRJ2 arrays so both formats share the same geometry decoder.
+"""
+import json
+from pathlib import Path
+
+from dfm_agent.parser.common import ProjectError
+from dfm_agent.parser.eprj2 import decode_documents
+
+
+def _doc_records(text, source):
+    docs = []
+    current = None
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        if '||' not in line:
+            raise ProjectError(f'{source} 第 {line_number} 行缺少 V3 记录分隔符；请重新导出工程')
+        head_text, value_text = line.split('||', 1)
+        try:
+            head = json.loads(head_text)
+            payload = value_text.rstrip('| \r\t')
+            # PAD_NET is a key-only CRDT record in the observed V3 exports.
+            value = json.loads(payload) if payload else {}
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise ProjectError(f'{source} 第 {line_number} 行 V3 JSON 损坏；请重新导出工程') from exc
+        if not isinstance(head, dict) or not isinstance(value, dict) or not isinstance(head.get('type'), str):
+            raise ProjectError(f'{source} 第 {line_number} 行不是有效 V3 对象记录；请重新导出工程')
+        if head['type'] == 'DOCHEAD':
+            if current is not None:
+                docs.append(current)
+            current = {'head': value, 'records': []}
+        elif current is None:
+            raise ProjectError(f'{source} 第 {line_number} 行之前缺少 DOCHEAD；请重新导出工程')
+        else:
+            current['records'].append((head, value))
+    if current is not None:
+        docs.append(current)
+    if not docs:
+        raise ProjectError(f'{source} 没有 V3 文档；请重新导出工程')
+    return docs
+
+
+def _record_id(head):
+    value = head.get('id')
+    if isinstance(value, str) and value.startswith('['):
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, list) and len(parsed) > 1:
+                return str(parsed[1])
+        except ValueError:
+            pass
+    return str(value or head.get('ticket', ''))
+
+
+def _pad_row(head, value):
+    hole = value.get('hole') or {}
+    copper = value.get('defaultPad') or {}
+    return [
+        'PAD', _record_id(head), 0, str(value.get('netName') or ''),
+        int(value.get('layerId', 12)), str(value.get('num') or ''),
+        value.get('centerX', 0), value.get('centerY', 0),
+        value.get('padAngle', 0),
+        [str(hole.get('holeType', 'ROUND')), hole.get('width', 0), hole.get('height', 0)],
+        [str(copper.get('padType', 'RECT')), copper.get('width', 0), copper.get('height', 0)],
+        {'__v3_plated__': value.get('plated')},
+    ]
+
+
+def _array_record(head, value):
+    """Map one documented V3 property object to an equivalent legacy record."""
+    kind = head['type']
+    ident = _record_id(head)
+    net = str(value.get('netName') or '')
+    layer = int(value.get('layerId', 0) or 0)
+    if kind == 'LAYER':
+        layer_id = int(_record_id(head))
+        enabled = 3 if value.get('use', False) else 0
+        return ['LAYER', layer_id, str(value.get('layerType', '')), str(value.get('layerName', '')), enabled]
+    if kind == 'LINE':
+        return ['LINE', ident, 0, net, layer, value.get('startX', 0), value.get('startY', 0),
+                value.get('endX', 0), value.get('endY', 0), value.get('width', 0)]
+    if kind == 'VIA':
+        return ['VIA', ident, 0, net, layer, value.get('centerX', 0), value.get('centerY', 0),
+                value.get('holeDiameter', 0), value.get('viaDiameter', 0)]
+    if kind == 'PAD':
+        return _pad_row(head, value)
+    if kind == 'POLY':
+        return ['POLY', ident, 0, net, layer, value.get('width', 0), value.get('path', [])]
+    if kind == 'FILL':
+        return ['FILL', ident, 0, net, layer, value.get('width', 0), value.get('fillStyle', ''),
+                value.get('path', []), value.get('isBridgingCopper', False)]
+    if kind == 'TEARDROP':
+        return ['TEARDROP', ident, net, layer, value.get('path', []), 0]
+    if kind == 'POUR':
+        return ['POUR', ident, 0, net, layer, value.get('name', ''), value.get('order', 0),
+                value.get('pourType', {}), value.get('path', [])]
+    if kind == 'STRING':
+        return ['STRING', ident, 0, layer, value.get('x', 0), value.get('y', 0), value.get('text', ''),
+                value.get('origin', ''), value.get('fontSize', 0), value.get('strokeWidth', 0)]
+    if kind == 'COMPONENT':
+        return ['COMPONENT', ident, 0, layer, value.get('x', 0), value.get('y', 0), value.get('angle', 0)]
+    if kind == 'ATTR':
+        return ['ATTR', ident, 0, str(value.get('parentId', '')), layer,
+                value.get('x', 0), value.get('y', 0), str(value.get('key', '')),
+                value.get('value', ''), bool(value.get('keyVisible')), bool(value.get('valueVisible')),
+                value.get('angle', 0), value.get('strokeWidth', 0), value.get('fontSize', 0)]
+    if kind == 'PAD_NET':
+        # V3 uses a composite id ["PAD_NET", componentId, padNumber].
+        raw_id = head.get('id')
+        try:
+            parts = json.loads(raw_id) if isinstance(raw_id, str) else []
+        except ValueError:
+            parts = []
+        if len(parts) >= 3:
+            return ['PAD_NET', str(parts[1]), str(parts[2]), str(value.get('padNet') or '')]
+    if kind in ('ARC', 'CIRCLE'):
+        # Older common records support circular arcs but V3 field variants are
+        # not yet established; retain them as unsupported instead of guessing.
+        # They cannot use the legacy ARC/CIRCLE names here because the shared
+        # decoder would interpret their fields as the legacy positional schema.
+        return ['V3_UNSUPPORTED_' + kind]
+    if kind in ('META', 'CANVAS', 'ACTIVE_LAYER', 'PREFERENCE', 'LAYER_PHYS',
+                'RULE', 'RULE_SELECTOR', 'NET', 'PRIMITIVE', 'DOCHEAD', 'BOARD', 'POURED'):
+        return None
+    return [kind]
+
+
+def _footprints(docs):
+    result = {}
+    for doc in docs:
+        head = doc['head']
+        if head.get('docType') != 'FOOTPRINT':
+            continue
+        uid = str(head.get('uuid') or '')
+        records = []
+        for obj_head, value in doc['records']:
+            if obj_head['type'] in ('PAD', 'FILL', 'TEARDROP', 'IMAGE'):
+                row = _array_record(obj_head, value)
+                if row is not None:
+                    records.append(row)
+        result[uid] = '\n'.join(json.dumps(row, ensure_ascii=False) for row in records)
+    return result
+
+
+def _device_footprints(docs):
+    result = {}
+    for doc in docs:
+        head = doc['head']
+        if head.get('docType') != 'DEVICE':
+            continue
+        uid = str(head.get('uuid') or '')
+        for obj_head, value in doc['records']:
+            if obj_head['type'] == 'META':
+                attrs = value.get('attributes', {})
+                if isinstance(attrs, dict) and attrs.get('Footprint'):
+                    result[uid] = str(attrs['Footprint'])
+    return result
+
+
+def _copper_cache(docs, pcb_uuid):
+    poured = []
+    for doc in docs:
+        if doc['head'].get('docType') != 'PCB' or str(doc['head'].get('uuid')) != str(pcb_uuid):
+            continue
+        for head, value in doc['records']:
+            if head['type'] != 'POURED':
+                continue
+            raw_id = head.get('id')
+            try:
+                parts = json.loads(raw_id) if isinstance(raw_id, str) else []
+            except ValueError:
+                parts = []
+            parent = str(parts[1]) if len(parts) > 1 else ''
+            for fill in value.get('pourFill', []):
+                if not isinstance(fill, dict) or not fill.get('fill', True) or not fill.get('path'):
+                    continue
+                # decode_documents treats POURED points as 1/10 mil units.
+                def scale_path(path):
+                    if isinstance(path, list):
+                        return [scale_path(x) if isinstance(x, list) else (x / 10 if isinstance(x, (int, float)) else x)
+                                for x in path]
+                    return path
+                poured.append(['POURED', str(_record_id(head)), parent, 0, 0, scale_path(fill['path'])])
+    if not poured:
+        return []
+    return [(str(pcb_uuid) + '_v3', '\n'.join(json.dumps(r, ensure_ascii=False) for r in poured))]
+
+
+def decode_text(text, source='<epru>', pcb=None):
+    docs = _doc_records(text, source)
+    pcb_docs = [doc for doc in docs if doc['head'].get('docType') == 'PCB']
+    if not pcb_docs:
+        raise ProjectError(f'{source} 没有 PCB 文档；请在 V3 工程中添加并保存 PCB 后重试')
+    rows = []
+    for doc in pcb_docs:
+        head = doc['head']
+        uid = str(head.get('uuid') or '')
+        title = uid
+        normalized = []
+        for obj_head, value in doc['records']:
+            if obj_head['type'] == 'META' and value.get('title'):
+                title = str(value['title'])
+            row = _array_record(obj_head, value)
+            if row is not None:
+                normalized.append(row)
+        if not uid:
+            raise ProjectError(f'{source} 的 PCB 文档没有 UUID；请重新导出工程')
+        rows.append((uid, title, title,
+                     '\n'.join(json.dumps(r, ensure_ascii=False) for r in normalized)))
+    # Reuse legacy board selection and geometry transforms for components and
+    # their local footprint pads. The cache is restricted to each PCB UUID.
+    caches = [cache for doc in pcb_docs
+              for cache in _copper_cache(docs, doc['head'].get('uuid'))]
+    return decode_documents(rows, _footprints(docs), _device_footprints(docs), caches, pcb)
+
+
+def parse_file_all(path, pcb=None):
+    source = Path(path).expanduser()
+    try:
+        return decode_text(source.read_text(encoding='utf-8-sig'), str(source), pcb)
+    except ProjectError:
+        raise
+    except (OSError, UnicodeError) as exc:
+        raise ProjectError(f'无法读取 V3 工程日志“{source}”；请检查路径、权限和 UTF-8 编码') from exc

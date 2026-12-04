@@ -74,18 +74,19 @@ def test_legacy_archive_device_fallback_and_poured_cache(tmp_path):
 
 
 def test_v3_log_is_actionable_in_both_clis(tmp_path):
-    path = package(tmp_path, {'project2.json': '{}', '工程.epru': '{"type":"DOCHEAD"}||{"docType":"PCB"}|'}, '.epro2')
-    with pytest.raises(ProjectError, match='暂不支持 V3.*EPRJ2'):
-        parse(path)
+    log = '\n'.join([
+        '{"type":"DOCHEAD"}||{"docType":"PCB","uuid":"pcb-1"}|',
+        '{"type":"POLY","id":"outline"}||{"layerId":11,"path":["R",0,0,1000,500]}|',
+    ])
+    path = package(tmp_path, {'project2.json': '{}', '工程.epru': log}, '.epro2')
+    assert len(parse(path).board_outline) == 1
     for parser_cli in (False, True):
         for cmd in ('stats', 'check'):
             result = invoke(cmd, path, parser_cli=parser_cli)
-            assert result.returncode == 2 and 'Traceback' not in result.stderr
-            assert '勿仅修改扩展名' in result.stderr
-            assert '包含 PCB 和本地封装库' in result.stderr
+            assert result.returncode == 0 and 'Traceback' not in result.stderr
 
 
-@pytest.mark.parametrize('suffix', ['.epru', '.eprj2', '.epro2'])
+@pytest.mark.parametrize('suffix', ['.eprj2', '.epro2'])
 def test_raw_v3_log_is_recognized_even_when_renamed(tmp_path, suffix):
     path = tmp_path / ('工程' + suffix)
     path.write_text('{"type": "DOCHEAD", "ticket": 1}||{"docType":"PCB"}|', encoding='utf-8')
