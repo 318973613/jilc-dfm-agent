@@ -90,7 +90,7 @@ def run_quickstart(output="out"):
     command("[4/7] fix --apply：写入修复副本", ["fix", source, "--apply", "-o", fixed], "fix_apply.json")
     after = command("[5/7] check：从修复副本重新读取并复检", ["check", fixed, "--profile", "auto"], "check_after.json")
     command("[6/7] render：生成违规定位预览", ["render", fixed, "--check", directory / "check_after.json", "-o", directory / "demo_fixed.svg"])
-    command("[7/7] report：生成中文 HTML 报告", ["report", fixed, "-o", directory / "report.html"])
+    command("[7/7] report：生成中文 HTML 报告", ["report", source, "--fixed", fixed, "-o", directory / "report.html"])
     unchanged = hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
     if not unchanged:
         raise RuntimeError("原始演示工程发生变化")

@@ -5,11 +5,21 @@
 ```bash
 dfm-agent report tests/fixtures/bad_board.json -o /tmp/bad-board.html
 dfm-agent report /path/to/board.eprj2 --profile 4layer --edge vcut -o /tmp/board.html
+# 对比原工程和已写回的修复副本（两者使用相同检查参数）
+dfm-agent report /path/to/board.eprj2 --fixed /path/to/board_fixed.eprj2 -o /tmp/comparison.html
 # 可选 Agent 解读；没有配置 API 密钥时明确标为离线模板，不访问模型
 OPENAI_API_KEY='' dfm-agent report tests/fixtures/bad_board.json --agent -o /tmp/bad-board-agent.html
 ```
 
 报告包括板框包围盒尺寸、所选铜层数、走线/焊盘/过孔数、按严重度分组的违规表、规则中文名、测量值和阈值、对象位置及规则来源链接。板图编号与表格同号；点击编号可在板图与表格之间跳转。修复部分显示自动建议、人工复核或验证闸门回退状态。BOM 数据可从工程提取，或从输入旁的 `bom.json` / 同名 `.bom.json` 读取，并使用仓库本地快照检查；数据或快照不可用时会明确说明未执行。
+
+传入 `--fixed 写回副本路径` 后增加“修复前后对比”：按规则列出前后违规数、差值和合计；
+列出实际写回对象、尺寸字段、前值 → 后值（mm），并显示从副本独立复检的剩余违规和错误数。
+动作表比较两份已解析文件的实际尺寸，不把修复计划中的内存试算当成写回；无变化时明确说明。
+原板与副本使用相同的 `--profile`、`--edge`、`--process` 参数分别检查。
+板图复用 render 并排内联，橙色光晕高亮修改对象，窄屏上下排列，无外部图片或脚本依赖。
+多 PCB 按稳定 PCB ID 匹配，各板单独对比；对象数量、身份或位置变化时拒绝不可靠对比。
+`dfm-agent try -o /tmp/dfm-demo` 自动传入原始演示工程及写回副本，生成的 `report.html` 包含该节。
 
 自动修复候选默认不限量；需要时间保护时显式使用 `--max-auto-fix N`，0 表示
 不试算自动候选。每块 PCB 独立计数，失败候选也占名额；达到用户上限时显示上限
@@ -40,6 +50,7 @@ from dfm_agent.report_html import create_report
 
 board = Board.from_json("tests/fixtures/bad_board.json")
 create_report(board, "tests/fixtures/bad_board.json", "report.html")
+# create_report(board, "original.json", "comparison.html", fixed="fixed.json")
 ```
 
 验证：`python -m pytest tests/test_report_html.py tests/test_cli_smoke.py -q`。样例报告位于 [quickstart](../samples/quickstart/report.html) 与 [bad_board](../samples/bad_board/report.html)。

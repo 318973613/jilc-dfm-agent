@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 from html import escape
+from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import re
+import math
+import xml.etree.ElementTree as ET
 
 from dfm_agent.fix import plan, apply_plan
 from dfm_agent.models import Board
@@ -137,9 +141,103 @@ def _fix_html(fix_plan, verification):
             '</tbody></table></div><p class="note">修复计划仅在内存副本中试算，不会写回工程。</p>')
 
 
-def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None):
+def _load_fixed(boards, fixed):
+    """Match persisted PCBs by stable identity, never by an ambiguous name."""
+    from dfm_agent.parser import parse_all
+    candidates = ([Board.from_json(fixed)] if str(fixed).lower().endswith('.json')
+                  else parse_all(fixed))
+    matched = []
+    for board in boards:
+        identity = getattr(board, 'pcb_id', None)
+        choices = ([item for item in candidates if getattr(item, 'pcb_id', None) == identity]
+                   if identity is not None else candidates)
+        if len(choices) != 1:
+            raise ValueError('修复副本 PCB 无法唯一匹配原板')
+        matched.append(choices[0])
+    return matched
+
+
+def _written_changes(before, after):
+    changes = []
+    for kind, collection, fields in (
+            ('track', 'tracks', ('width',)), ('via', 'vias', ('hole', 'diameter')),
+            ('pad', 'pads', ('width', 'height', 'hole')),
+            ('text', 'texts', ('width', 'height'))):
+        old, new = getattr(before, collection), getattr(after, collection)
+        if len(old) != len(new):
+            raise ValueError('修复副本对象数量变化，无法可靠对比写回动作')
+        for index, (a, b) in enumerate(zip(old, new)):
+            a, b = asdict(a), asdict(b)
+            if {k: v for k, v in a.items() if k not in fields} != {
+                    k: v for k, v in b.items() if k not in fields}:
+                raise ValueError('修复副本对象身份或几何位置变化，无法可靠对比写回动作')
+            for field in fields:
+                x, y = a[field], b[field]
+                if x == y or (x is not None and y is not None and
+                              math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-9)):
+                    continue
+                changes.append((f'{kind}:{index}', field, x, y))
+    return changes
+
+
+def _comparison_svg(board, report, changes, prefix):
+    root = ET.fromstring(render_svg(board, report))
+    changed = {target.replace(':', '-') for target, _, _, _ in changes}
+    for node in root.iter():
+        identity = node.get('id')
+        if identity in changed:
+            node.set('class', node.get('class', '') + ' changed-object')
+            node.set('data-modified', 'true')
+        if identity:
+            node.set('id', prefix + identity)
+        if node.get('aria-labelledby'):
+            node.set('aria-labelledby', ' '.join(prefix + v for v in node.get('aria-labelledby').split()))
+    return ET.tostring(root, encoding='unicode')
+
+
+def _comparison_html(board, fixed, report, profile, edge, process):
+    after = check(fixed, profile=profile, edge=edge, process=process)
+    changes = _written_changes(board, fixed)
+    before_counts = Counter(v['rule_id'] for v in report['violations'])
+    after_counts = Counter(v['rule_id'] for v in after['violations'])
+    rows = []
+    for rule in sorted(before_counts.keys() | after_counts.keys()):
+        a, b = before_counts[rule], after_counts[rule]
+        rows.append(f'<tr data-rule="{_e(rule)}" data-before="{a}" data-after="{b}">'
+                    f'<td>{_e(RULE_NAMES.get(rule, rule))}<br><small>{_e(rule)}</small></td>'
+                    f'<td>{a}</td><td>{b}</td><td>{b-a:+d}</td></tr>')
+    a, b = len(report['violations']), len(after['violations'])
+    rows.append(f'<tr data-rule="total" data-before="{a}" data-after="{b}">'
+                f'<th>合计</th><td>{a}</td><td>{b}</td><td>{b-a:+d}</td></tr>')
+    actions = ''.join(f'<tr data-target="{_e(target)}" data-field="{_e(field)}">'
+                      f'<td>{_e(target)}</td><td>{_e(field)}</td>'
+                      f'<td>{_e(_mm(x))} → {_e(_mm(y))}</td></tr>'
+                      for target, field, x, y in changes)
+    errors = sum(v.get('severity') == 'error' for v in after['violations'])
+    return ('<section id="fix-comparison"><h2>修复前后对比</h2>'
+            '<p>以下数量来自原板与写回副本的独立规则检查；尺寸变化来自两份实际数据，非内存试算。</p>'
+            '<div class="table-wrap"><table class="comparison-counts"><thead><tr><th>规则</th>'
+            '<th>修复前</th><th>修复后</th><th>变化</th></tr></thead><tbody>' + ''.join(rows) +
+            '</tbody></table></div><h3>已写回动作（尺寸字段）</h3>' +
+            ('<div class="table-wrap"><table class="written-actions"><thead><tr><th>对象</th>'
+             '<th>字段</th><th>前值 → 后值（mm）</th></tr></thead><tbody>' + actions + '</tbody></table></div>'
+             if changes else '<p>未检测到已写回的尺寸变化。</p>') +
+            f'<p class="recheck-result">复检结果：剩余 {b} 条违规，其中错误 {errors} 条；'
+            f'{"未发现违规" if not b else "仍有违规，需继续复核"}。'
+            f'配置：{_e(after["profile"])} / {_e(after["edge"])} / {_e(process)}。</p>'
+            '<p class="note">橙色光晕高亮修改对象；前后图分别显示各自违规。手机可上下浏览。</p>'
+            '<div class="comparison-drawings"><figure><figcaption>修复前</figcaption><div class="drawing">' +
+            _comparison_svg(board, report, changes, 'before-') +
+            '</div></figure><figure><figcaption>修复后</figcaption><div class="drawing">' +
+            _comparison_svg(fixed, after, changes, 'after-') + '</div></figure></div></section>')
+
+
+def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None, fixed=None):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
     report = check(board, profile=profile, edge=edge, process=process)
+    fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
+    comparison = (_comparison_html(board, fixed_board, report, profile, edge, process)
+                  if fixed_board is not None else '')
     fix_plan = plan(board, profile=profile, edge=edge, process=process,
                     max_auto_actions=max_auto_fix, _report=report)
     _, verification = apply_plan(board, fix_plan, profile=profile, edge=edge, process=process,
@@ -176,13 +274,15 @@ main{{max-width:1200px;margin:auto;padding:clamp(14px,3vw,32px)}}header,section{
 h1{{font-size:clamp(1.5rem,4vw,2.2rem);margin:0 0 4px}}h2{{font-size:1.25rem;margin:0 0 16px}}h3{{font-size:1rem;margin:20px 0 8px;color:var(--accent)}}.muted,.note,small{{color:var(--muted)}}
 dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:16px 0 0}}dl div{{background:var(--soft);padding:12px;border-radius:9px}}dt{{font-size:.82rem;color:var(--muted)}}dd{{margin:2px 0 0;font-weight:650}}
 .drawing{{overflow:auto;border:1px solid var(--line);border-radius:10px}}.drawing svg{{display:block;width:100%;height:auto;min-width:560px}}
+.comparison-drawings{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}.comparison-drawings figure{{margin:0;min-width:0}}.comparison-drawings figcaption{{font-weight:650;margin-bottom:8px}}.comparison-drawings svg{{min-width:0}}.changed-object{{filter:drop-shadow(0 0 2px #ff8c00) drop-shadow(0 0 2px #ff8c00)}}.comparison-counts,.written-actions{{min-width:360px}}
 .table-wrap{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;min-width:760px;font-size:.92rem}}th,td{{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid var(--line)}}th{{background:var(--soft);white-space:nowrap}}td small{{display:block;margin-top:3px}}a{{color:#075f9b}}.ok{{color:var(--accent);font-weight:650}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:14px;border-radius:9px;font:inherit}}.note{{font-size:.9rem}}footer{{text-align:center;color:var(--muted);font-size:.85rem;padding:8px}}
-@media(max-width:600px){{body{{font-size:15px}}main{{padding:10px}}header,section{{border-radius:10px;padding:14px}}}}
+@media(max-width:600px){{body{{font-size:15px}}main{{padding:10px}}header,section{{border-radius:10px;padding:14px}}.comparison-drawings{{grid-template-columns:1fr}}}}
 @media print{{body{{background:#fff}}header,section{{box-shadow:none;break-inside:avoid}}}}
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{overview}</header>
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。</p><div class="drawing">{svg}</div></section>
 <section><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
 <section><h2>修复计划</h2>{_fix_html(fix_plan, verification)}</section>
+{comparison}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}
 <footer>由 dfm-agent 本地生成。检查结论受输入几何与规则覆盖范围限制，不等同于原生 DRC 或制造验收。</footer></main></body></html>'''
     output = Path(output)
@@ -191,17 +291,18 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10
     return output
 
 
-def create_multi_report(boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None):
+def create_multi_report(boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None, fixed=None):
     """Write one HTML report with a distinct, complete section for every PCB."""
     if not boards:
         raise ValueError("工程没有可报告的 PCB")
     if len(boards) == 1:
-        return create_report(boards[0], source, output, profile, edge, agent, process, max_auto_fix)
+        return create_report(boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed)
+    fixed_boards = _load_fixed(boards, fixed) if fixed is not None else [None] * len(boards)
     with TemporaryDirectory(prefix="dfm-agent-multi-report-") as temp:
         paths = []
         for index, board in enumerate(boards):
             paths.append(create_report(board, source, Path(temp) / f"pcb-{index}.html",
-                                       profile, edge, agent, process, max_auto_fix))
+                                       profile, edge, agent, process, max_auto_fix, fixed_boards[index]))
         documents = [path.read_text(encoding="utf-8") for path in paths]
     first = documents[0]
     main_match = re.search(r"<main>(.*?)</main>", first, re.S)

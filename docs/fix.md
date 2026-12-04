@@ -24,7 +24,7 @@ dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 
 写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径或 `PAD` 尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
 
-Headless 客户端验证通过：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
+早期验证仅确认 Headless 会话与版本探针可用，未确认 PCB 图元：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
 
 ## V3 EPRO2 离线副本（待桌面验证）
 
@@ -34,7 +34,7 @@ python -m dfm_agent fix 工程.epro2 --apply -o 修复后.epro2
 
 支持包含 `project2.json` 和唯一 `.epru` 文本日志的 V3 ZIP。按 PCB 文档顺序及图元顺序定位，只替换通过安全闸门的 `LINE.width`、`VIA.viaDiameter` 数值 token（mil）；板框、封装库、其他 PCB 和其他行保持原样，包括 BOM、空白、行尾、ticket 和属性顺序。焊盘尺寸等其他动作列为人工写回。ZIP 未修改条目的本地头和压缩数据逐字节复制；保留条目列表、顺序、压缩方式、注释与属性，仅更新目标条目及中央目录中的必要偏移。当前不支持 ZIP64。无可应用动作时生成字节完全相同的副本；所有已应用动作均无法映射时不生成副本。
 
-写回先暂存，再重新解析并检查目标违规已消失、对象数不变，成功后才发布新文件。已有输出需 `--force`，输入及指向输入的符号链接均不可作为输出。V3 文件可能由编辑器校验；上述离线检查不能证明编辑器接受更改后的日志，**待桌面验证**，尚未用桌面打开 V3 写回副本。
+写回先暂存，再重新解析并检查目标违规已消失、对象数不变，成功后才发布新文件。已有输出需 `--force`，输入及指向输入的符号链接均不可作为输出。V3 文件可能由编辑器校验；上述离线检查不能证明编辑器接受更改后的日志，**待桌面验证**，本轮已尝试 headless 打开，但尚未确认 PCB 图元可读，见下节“客户端打开验证”。
 
 2026-12-04 实跑样本 `/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2`：
 
@@ -48,6 +48,50 @@ python -m dfm_agent check /tmp/x.epro2
 `tests/test_writer_epro2.py` 使用合成 `.epro2` 验证实际 LINE/VIA 修改后目标违规消失、其他行不变、未修改 ZIP 条目原始字节不变，并覆盖四种压缩方式、多板选择、拒绝覆盖输入、已有输出保护及复检失败不发布。
 
 本次验证：`bash scripts/ci_local.sh` 退出 0（337 passed、23 skipped，跳过项为脚本主动隔离的外部样本）；`pytest` 退出 0（360 passed）。
+
+## 客户端打开验证
+
+2026-12-04，本机 JLCEDA Pro **4.1.126.e878aa07**，结论：**部分验证**（离线副本生成、CLI 会话与版本已验证；**PCB 图元及修改尺寸未验证**）。`open` / `invoke` 的 `ok:true` 不能代表工程或画布读取成功。
+
+实际执行的命令（仓库根目录，重跑 `try` 须换一个空输出目录）：
+
+```bash
+python -m dfm_agent try -o /tmp/dfm-headless-demo
+cp /tmp/dfm-headless-demo/demo_fixed.eprj2 ~/LCEDA-Pro/projects/wb_test.eprj2
+python -m dfm_agent fix '/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2' --apply -o ~/LCEDA-Pro/projects/wb_v3.epro2
+PYTHONPATH=. xvfb-run -a dbus-run-session -- python scripts/headless/run.py
+```
+
+客户端为 `/workspace/work/eda/client/lceda-pro/lceda-pro`。技能检测器未发现此非标准路径；直接运行 `--help` 在无 DISPLAY 时报 `Missing X server or $DISPLAY`，加 Xvfb 后正常返回帮助与版本。`open --help` 列出 `.eprj/.eprj2/.eprj3/.elib`，未列 `.epro2`；因此实际尝试 V3 路径，没有仅凭帮助文字判定不支持。
+
+`run.py` 先用 dfm-agent parser 生成期望值，再调用 `open --path ... --headless true`。随后执行的核心命令如下（SID 来自本次 open，参数文件由 runner 生成）：
+
+```bash
+/workspace/work/eda/client/lceda-pro/lceda-pro invoke --session "$SID" --code-file scripts/headless/verify_open.js --args '{"pcbUuid":"dfm-original-demo","parserTrackCount":5,"lineCount":9,"viaCount":2,"objects":[{"kind":"line","id":"thin","mm":0.127},{"kind":"via","id":"small-ring","mm":0.5}]}' --timeout 140000
+```
+
+`verify_open.js` 每次 `DMT_Project.waitForReady(undefined,8000)`，查询就绪状态和 PCB 列表，调用 `openDocument`；拿到 tab 才激活并 `waitForDocumentReady`。列表不可读时仍用工程内离线提取的 PCB UUID 尝试打开。每个工程重试 4 次，逐次延时 2/4/6/8 秒；包括前期探测，共实跑三轮。无 tab 时也执行 `PCB_PrimitiveLine/Via.getAll` 留下诊断，计数保持 `null`。若取得对象，按 ID 读取 `getState_LineWidth` / `getState_Diameter`，用 `mil × 0.0254` 对比 parser 的 mm 值，容差 0.000001 mm。API 签名核验原文见 `scripts/headless/evidence/api.txt`、`api-methods.jsonl`、`project-api.json`、`project-methods.jsonl`。
+
+| 工程 | 离线期望 | 客户端实测 | 结论 |
+|---|---|---|---|
+| `wb_test.eprj2` | 5 条铜走线；9 条原生 LINE（另 4 条是板框）；2 个 VIA。`thin` 线宽 0.08 → **0.127 mm**（5 mil）；`small-ring` 外径 0.4 → **0.5 mm**（约 19.685 mil） | CLI 创建 session，四次均 `notLoaded`，无 tab；两类 getAll 均报 null.map，无法读取尺寸 | 图元及修改值**未验证** |
+| `wb_v3.epro2` | 143 条 LINE、16 个 VIA。field 样本无可自动应用的 LINE/VIA 动作，生成字节相同副本 | CLI 接受路径并创建 session，同样四次 `notLoaded`、无 tab、getAll 报错 | V3 工程可读性**未验证**，尚不能确认本版本是否支持直接打开 `.epro2` |
+
+共同输出摘录（undefined 统一记为 JSON null）：
+
+```json
+{"connected":true,"bridgeVersion":"4.1.126.e878aa07","versionMatch":true}
+{"mode":"HALF_OFFLINE"}
+{"projectReady":false,"projectState":"notLoaded","currentProject":null,"pcbs":null,"tabId":null,"documentReady":false,"lineCount":null,"viaCount":null}
+{"error":"TypeError: Cannot read properties of null (reading 'map')"}
+{"status":"unverified"}
+```
+
+工程数据层未加载，失败发生在可操作 PCB 画布之前；不能将 null 计作 0 个图元，或断言图元丢失、尺寸写回错误。客户端服务日志还记录 `getList: show(...wb_test.eprj2) failed, fallback to basename` 及 `/api/client/openProject` 错误，未提供足以定位根因的详细消息。合成 demo 最初只有 `documents` 表；首次尝试打开后客户端添加工程数据库表，文件从 12,288 增至 389,120 字节。验证脚本没有修改/保存 API，但客户端本身仍会改动副本。原始 demo、demo_fixed 和 field 输入没有传给客户端；客户端只接触 `~/LCEDA-Pro/projects/` 下的两个专用副本。
+
+证据保存在 `scripts/headless/evidence/`：最终一轮为 `run.jsonl`、`wb_test-verify.stdout`、`wb_v3-verify.stdout`，前两轮为 `first-run.jsonl` / `second-run.jsonl`；`wb_*-expected.json` 为解析期望，`wb_*-hash.json` 为最终一轮打开前后哈希，`artifacts.json` 为生成源与最终文件哈希，`demo-fix.json` / `v3-fix.json` 为写回结果，`client-warn.log` 为服务日志。V3 输入及输出 SHA-256 均为 `3fc3054577ad2c3d74b8e2365c636ea7f6f6418e59b74fee5ed0158df1625c80`。
+
+两种 session 均用 `session close --destroy` 关闭，返回 `status:closed`。本次未执行原生 DRC / Gerber，不构成制造验收。runner 退出 0 仅代表探测流程执行完，须检查响应的 `ok`、`value.status`、就绪状态和对象对比结果。
 
 ## 增量复检与可选预算
 

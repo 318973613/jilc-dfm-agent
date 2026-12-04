@@ -187,6 +187,7 @@ def _main():
     p_render = sub.add_parser("render", help="生成 SVG 几何预览"); p_render.add_argument("project"); p_render.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_render.add_argument("--check"); p_render.add_argument("-o", "--output", required=True); p_render.add_argument("--png", nargs="?", const="", metavar="PATH", help="额外输出 PNG，默认与 SVG 同名")
     p_report = sub.add_parser("report", help="生成单文件中文 HTML DFM 报告")
     p_report.add_argument("source", help="工程路径或 Board JSON")
+    p_report.add_argument("--fixed", help="已写回修复副本路径；增加修复前后对比及独立复检")
     p_report.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_report.add_argument("--profile", choices=["auto", "2layer", "4layer", "6layer"], default="auto")
     p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
@@ -255,10 +256,10 @@ def _main():
         with vendor_context(args.vendor):
             if len(boards) == 1:
                 output = create_report(boards[0], args.source, args.output, profile=args.profile,
-                                       edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix)
+                                       edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix, fixed=args.fixed)
             else:
                 output = create_multi_report(boards, args.source, args.output, profile=args.profile,
-                                             edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix)
+                                             edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix, fixed=args.fixed)
         print(f"HTML 报告已写入 {output}")
         return
     if args.command == "agent":
