@@ -1,88 +1,60 @@
-# 3 分钟演示视频分镜脚本（不露脸）
+# 90 秒比赛演示素材
 
-全程录屏、配旁白与字幕，建议 1920×1080、终端字号至少 20。总长 180 秒，开头和结尾清晰展示 **#嘉立创EDA AI生态热身赛**。可剪掉命令等待时间，保留真实结果；不要在录屏中显示 API 密钥。以下展示离线可复现能力，真实桌面闭环以“待验证”展示。
+`scripts/demo/make_demo.py` 会从本地 quickstart 工程与 `bad_board` 夹具生成静音、带中文字幕的 1920×1080 MP4 草稿。它顺序运行 `stats`、`check`、`fix --dry-run`、`render`、`report`，为每条命令保存真实终端输出并渲染 PNG 帧；再用 headless Chromium 对两份 HTML 报告分别截取 1920 px 桌面宽度和 390 px 手机宽度。视频约 90 秒，片头片尾均显示 `#嘉立创EDA AI生态热身赛`。
 
-## 录制准备（不计入时长）
+## 运行
 
-在仓库根目录激活 Python 虚拟环境，执行：
-
-```bash
-python -m pip install -e '.[dev]'
-mkdir -p /tmp/dfm-agent-demo
-export OPENAI_API_KEY=''
-unset DFM_VENDOR DFM_API_KEY_ENV
-```
-
-打开 README、`docs/desktop-verify.md`、终端和报告预览，准备浏览器手机视口（约 390 px 宽）；这只能证明响应式布局展示，不能标作手机实机验证。Agent 命令会生成或覆盖 `reports/bad_board_agent_report.md`；如需保留旧报告，录制前另行备份。无需 EDA 客户端或模型网络服务。
-
-## 分镜
-
-| 时间 | 画面 | 旁白 | 命令/操作 |
-| --- | --- | --- | --- |
-| 00:00–00:12（12 秒） | 标题卡：项目名、标签；切到 README 简介 | “这是 AI 辅助 DFM 检查与自动修复 Agent，参加嘉立创 EDA AI 生态热身赛。今天用离线样例展示检查、修复试算和中文报告。” | 展示 `#嘉立创EDA AI生态热身赛`，无需命令 |
-| 00:12–00:30（18 秒） | README Mermaid 架构图，突出路径 A，虚线标出路径 B | “模型负责理解和解释，规则引擎负责判定。离线路径无需桌面；桌面写回、原生 DRC 和 Gerber 导出仍待验证。” | 在 README 架构图处停留 |
-| 00:30–00:48（18 秒） | 终端展示双入口帮助与 stats JSON | “安装后可以使用 dfm-agent，也可以用 Python 模块入口。样例包含三条走线和一个过孔，最小线宽零点零八毫米。” | 执行命令 A |
-| 00:48–01:12（24 秒） | 检查 JSON，框选 `rule_id`、`object`、`measured_mm`、`source` | “检查返回结构化证据，包括细线、间距和焊环问题。退出码零表示检查完成，是否存在违规要看 violations，不能据此认定可生产。” | 执行命令 B；滚动展示关键字段，不口播固定违规总数 |
-| 01:12–01:38（26 秒） | 修复结果 `plan` 与 `verification`，突出 `applied`、`manual_review`、前后数量 | “过孔外径调整在内存副本中通过现有规则闸门；风险动作转人工。applied 只代表试算接受，没有改写真实工程，也没有完成原生 DRC 验证。” | 执行命令 C |
-| 01:38–01:58（20 秒） | BOM 报告，标出 `is_sample`、R1、C1、U1 | “BOM 使用手工快照，检查缺编号、零库存和封装不符。这里不是实时库存或报价，也不会自动换料。” | 执行命令 D |
-| 01:58–02:10（12 秒） | Agent 离线 Markdown 与模型兼容表 | “没有密钥时使用明确标记的离线模板。当前开发中转只允许编程客户端；四家官方模型预设已加入，真实模型调用仍待验证。” | 执行命令 E；展示 status=offline |
-| 02:10–02:30（20 秒） | 打开 report.html，切到手机宽度，滚动违规表、板图、修复建议 | “单文件报告可离线浏览，窄屏纵向排列，违规表可以横向滚动。这里展示浏览器手机视口，实机镜头录制时再补。” | 执行命令 E2；打开 `/tmp/dfm-agent-demo/report.html`，切换约 390 px 宽视口 |
-| 02:30–02:46（16 秒） | pytest 结果；README 五例表与目标验收表 | “五类命令都通过子进程测试，覆盖两个入口。CI 配置了三个 Python 版本；真实示例工程缺失时相关测试会跳过。Windows 一键验证脚本已提供，待用户桌面实测；制造验收未完成。” | 执行命令 F；以现场实际 passed/skipped 数量为准 |
-| 02:46–03:00（14 秒） | 路线图与结尾标签卡 | “下一步验证桌面修复、原生 DRC 和 Gerber 落盘，扩充真实工程与多模型测试。以上是当前可复现的原型能力。” | 再次完整展示 `#嘉立创EDA AI生态热身赛` |
-
-## 对应命令
-
-按 A、B、C、D、E、E2、F 顺序运行；输出文件放在临时目录，便于录屏滚动与预览。
-
-**A：入口与统计**
+从仓库根目录准备 Python 3.10+、Pillow、Playwright/Chromium、FFmpeg 和可用的中文系统字体。例：
 
 ```bash
-dfm-agent --help
-python -m dfm_agent --help
-dfm-agent stats tests/fixtures/bad_board.json
+python -m pip install -e .
+python -m pip install Pillow playwright
+python -m playwright install chromium
+# Debian/Ubuntu 缺少中文字体时安装系统字体；不要把字体文件复制进仓库
+sudo apt-get install fonts-noto-cjk
+python scripts/demo/make_demo.py
 ```
 
-**B：规则检查**
+如果系统没有 FFmpeg，可安装 `python -m pip install imageio-ffmpeg`；脚本会自动使用其 FFmpeg。中文字体可由 `DEMO_FONT` 指向系统已安装字体文件。缺少 Playwright/Chromium 或字体时，脚本会停止并提示安装方式。Playwright 的 390 px 截图只是响应式浏览器视口，不是手机实机验证。
+
+命令运行时清除 API 密钥和模型端点相关环境变量，避免素材生成意外访问模型服务。每次运行会重建 `demo/out/`。所有生成物都在该目录，已加入 `.gitignore`，包括 `demo_draft.mp4`、分步 CLI 输出、HTML、SVG、PNG 帧和桌面/手机截图。脚本默认读取 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`；其他机器可传入本地工程路径或设置 `DFM_DEMO_QUICKSTART`：
 
 ```bash
-dfm-agent check tests/fixtures/bad_board.json --profile 2layer --edge cnc > /tmp/dfm-agent-demo/check.json
-cat /tmp/dfm-agent-demo/check.json
+python scripts/demo/make_demo.py --quickstart '/path/to/示例工程_快速入门.eprj2'
+# 或：export DFM_DEMO_QUICKSTART='/path/to/示例工程_快速入门.eprj2'
 ```
 
-**C：修复试算**
+`bad_board` 使用仓库内的 `tests/fixtures/bad_board.json`。
 
 ```bash
-dfm-agent fix tests/fixtures/bad_board.json --dry-run > /tmp/dfm-agent-demo/fix.json
-cat /tmp/dfm-agent-demo/fix.json
+ffprobe -v error -show_entries format=duration,size \
+  -of default=noprint_wrappers=1 demo/out/demo_draft.mp4
 ```
 
-**D：BOM 检查**
+## 时间线与待录桌面镜头
 
-```bash
-dfm-agent bom tests/fixtures/bom_bad.json --snapshot data/jlc_parts_snapshot.csv
-```
+| 时间 | 内容 | 画面来源 |
+| --- | --- | --- |
+| 00:00–00:04 | 片头与比赛标签 | 生成帧 |
+| 00:04–00:34.5 | quickstart：统计、检查、修复试算、板图预览、报告命令、桌面/窄屏报告 | 真实 CLI 输出与 Playwright 截图 |
+| 00:34.5–01:05 | bad_board：同一组五条命令与报告截图 | 真实 CLI 输出与 Playwright 截图 |
+| 01:05–01:12 | 嘉立创 EDA 专业版桌面实录：修复前 DRC | **需用户在 Windows 桌面端录制并替换占位卡** |
+| 01:12–01:19 | 修复、保存后原生 DRC 复验 | **需用户在 Windows 桌面端录制并替换占位卡** |
+| 01:19–01:25 | Gerber 导出过程与文件落盘 | **需用户在 Windows 桌面端录制并替换占位卡** |
+| 01:25–01:30 | 片尾与补录提示 | 生成帧 |
 
-**E：Agent 离线报告**
+桌面段落请录实际工程的原生 DRC 修复前后结果、实际修改/保存操作，以及 Gerber 导出对话框和输出文件。计数、工程状态和导出成功与否均按实录展示。当前仓库提供的是待替换占位卡；离线规则报告不代表原生 DRC，报告截图也不代表 Windows 客户端验证。草稿无音轨，配音时将录好的三段桌面素材替换到同时间位置，并按下方台词录制旁白。
 
-```bash
-OPENAI_API_KEY='' dfm-agent agent tests/fixtures/bad_board.json '总结违规并提出修复顺序'
-cat reports/bad_board_agent_report.md
-```
+## 配音稿（约 90 秒）
 
-**E2：板图与手机宽度 HTML 报告**
+按自然语速朗读，时间码用于剪辑定位；可根据实际录屏稍作停顿或裁切。
 
-```bash
-dfm-agent render tests/fixtures/bad_board.json --check /tmp/dfm-agent-demo/check.json -o /tmp/dfm-agent-demo/board.svg
-OPENAI_API_KEY='' dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc --agent -o /tmp/dfm-agent-demo/report.html
-```
-
-浏览器打开 `report.html`，先展示桌面宽度，再切到约 390 px 宽视口，滚动查看编号对应的板图、违规表和修复状态。有真实手机时可补录本地文件展示；未录制前不宣称手机实测完成。可补展示 `samples/quickstart/report.html`，旁白说明当前 check.json 为 6 条插件孔焊环建议值警告；其余示例以各自 check.json 为准，无 PCB 文档者不算检查通过。
-
-**F：运行测试**
-
-```bash
-python -m pytest tests/test_cli_smoke.py -q
-python -m pytest -q -rs
-```
-
-若本机没有真实 EDA 示例，完整测试会显示相应 skip，这是缺少外部样本，不是验证成功。录制时保留实际输出，不用历史报告的违规数量替换当前结果。当前没有视频成片，本文件仅为拍摄脚本。
+| 时间 | 旁白 |
+| --- | --- |
+| 00:00–00:04 | 这是一个离线运行的 PCB 可制造性检查与修复试算演示。 |
+| 00:04–00:19 | 先看 quickstart 工程统计，再运行规则检查。每条结果都保留对象、测量值和规则来源，方便回到板上核对。这里检查完成只代表规则执行成功，不等于制造验收。 |
+| 00:19–00:34 | 接着生成修复计划并在内存副本中试算，未通过安全闸门的动作会留给人工复核。随后生成 SVG 预览和中文 HTML 报告，并在桌面和窄屏视口查看布局。 |
+| 00:34–00:49 | 第二个样例是故意包含问题的 bad_board 夹具。统计和检查结果可以帮助定位细线、间距及板边问题；修复命令仍然是 dry-run，不会写回工程。 |
+| 00:49–01:05 | 继续查看试算验证、板图和单文件报告。报告适合离线评审，手机宽度截图只展示响应式排版，不代表真实手机测试，也不替代嘉立创 EDA 的原生检查。 |
+| 01:05–01:25 | 下面切到 Windows 桌面端：先展示原生 DRC 修复前结果，再完成实际修复、保存并复验，最后导出 Gerber 并检查文件落盘。画面只记录本次真实操作和实际结果。 |
+| 01:25–01:30 | 离线演示素材已生成，桌面实录与配音补齐后即可完成成片。#嘉立创EDA AI生态热身赛。 |
