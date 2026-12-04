@@ -45,9 +45,11 @@ def _check_board(board, args):
 
 def _fix_board(board, args):
     fix_plan = plan(board, args.rules, args.layers, args.copper,
-                    profile=args.profile, edge=args.edge, process=args.process)
+                    profile=args.profile, edge=args.edge, process=args.process,
+                    max_auto_actions=args.max_auto_actions)
     _, verification = apply_plan(board, fix_plan, args.rules, args.layers, args.copper,
-                                 profile=args.profile, edge=args.edge, process=args.process)
+                                 profile=args.profile, edge=args.edge, process=args.process,
+                                 max_auto_actions=args.max_auto_actions)
     return {"plan": fix_plan, "verification": verification}
 
 
@@ -143,6 +145,7 @@ def _main():
     p_stats = sub.add_parser("stats"); p_stats.add_argument("project"); p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check = sub.add_parser("check"); p_check.add_argument("project"); p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_check.add_argument("--rules"); p_check.add_argument("--layers",type=int,default=2); p_check.add_argument("--copper",default="1oz"); p_check.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
     p_fix = sub.add_parser("fix"); p_fix.add_argument("project"); p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB"); p_fix.add_argument("--dry-run",action="store_true"); p_fix.add_argument("--rules"); p_fix.add_argument("--layers",type=int,default=2); p_fix.add_argument("--copper",default="1oz"); p_fix.add_argument("--process",choices=["standard","fpc"],default="standard",help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值")
+    p_fix.add_argument("--max-auto-actions", type=int, default=None, help="每板候选试算上限，默认不限")
     for p in (p_check, p_fix):
         p.add_argument("--format", choices=["json", "text"], default="json",
                        help="输出格式；text 为中文摘要，json 保留完整明细（默认）")
@@ -156,6 +159,7 @@ def _main():
     p_report.add_argument("--profile", choices=["2layer", "4layer", "6layer"], default=None)
     p_report.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     p_report.add_argument("--process", choices=["standard", "fpc"], default="standard")
+    p_report.add_argument("--max-auto-fix", type=int, default=None, metavar="N", help="每板自动修复候选上限，默认不限（可选时间保护）")
     p_report.add_argument("--agent", action="store_true", help="加入 Agent 中文解读；无密钥时使用离线模板")
     p_report.add_argument("-o", "--output", required=True, help="HTML 输出路径")
     from dfm_agent.agent.client import VENDOR_CHOICES
@@ -205,10 +209,10 @@ def _main():
         with vendor_context(args.vendor):
             if len(boards) == 1:
                 output = create_report(boards[0], args.source, args.output, profile=args.profile,
-                                       edge=args.edge, agent=args.agent, process=args.process)
+                                       edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix)
             else:
                 output = create_multi_report(boards, args.source, args.output, profile=args.profile,
-                                             edge=args.edge, agent=args.agent, process=args.process)
+                                             edge=args.edge, agent=args.agent, process=args.process, max_auto_fix=args.max_auto_fix)
         print(f"HTML 报告已写入 {output}")
         return
     if args.command == "agent":

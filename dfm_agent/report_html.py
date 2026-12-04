@@ -113,6 +113,10 @@ def _fix_html(fix_plan, verification):
     if not results:
         return '<p class="ok">没有需要规划的修复项。</p>'
     rows = []
+    deferred = fix_plan.get("deferred_actions", 0)
+    limit_note = (f'<p class="note">每板最多自动试算 {fix_plan["auto_trial_limit"]} 项候选；'
+                  f'超出的 {deferred} 项需人工复核，未执行候选变更。全部违规仍列于报告。</p>'
+                  if deferred else "")
     for action, result in zip(fix_plan["actions"], results):
         state = result.get("status", "manual_review")
         label = ("自动试算" if state == "applied" else "需人工复核" if state == "manual_review"
@@ -128,16 +132,18 @@ def _fix_html(fix_plan, verification):
         rows.append(f'<tr><td>{_e(action.get("target", "—"))}</td><td>{_e(label)}</td><td>{_e(gate)}</td>'
                     f'<td>{_e(reason)}{_e(suggestion)}</td>'
                     f'<td>{_e(before if before is not None else "—")} → {_e(after if after is not None else "—")}</td></tr>')
-    return ('<div class="table-wrap"><table><thead><tr><th>对象</th><th>建议类型</th><th>安全闸门结果</th>'
+    return (limit_note + '<div class="table-wrap"><table><thead><tr><th>对象</th><th>建议类型</th><th>安全闸门结果</th>'
             '<th>理由与建议</th><th>尺寸变化</th></tr></thead><tbody>' + "".join(rows) +
             '</tbody></table></div><p class="note">修复计划仅在内存副本中试算，不会写回工程。</p>')
 
 
-def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False, process="standard"):
+def create_report(board: Board, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
     report = check(board, profile=profile, edge=edge, process=process)
-    fix_plan = plan(board, profile=profile, edge=edge, process=process)
-    _, verification = apply_plan(board, fix_plan, profile=profile, edge=edge, process=process)
+    fix_plan = plan(board, profile=profile, edge=edge, process=process,
+                    max_auto_actions=max_auto_fix, _report=report)
+    _, verification = apply_plan(board, fix_plan, profile=profile, edge=edge, process=process,
+                                 max_auto_actions=max_auto_fix, _report=report)
     bom = _bom_result(source)
     count = len(report["violations"])
     error_count = sum(v.get("severity") == "error" for v in report["violations"])
@@ -185,17 +191,17 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10
     return output
 
 
-def create_multi_report(boards, source, output, profile=None, edge="cnc", agent=False, process="standard"):
+def create_multi_report(boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None):
     """Write one HTML report with a distinct, complete section for every PCB."""
     if not boards:
         raise ValueError("工程没有可报告的 PCB")
     if len(boards) == 1:
-        return create_report(boards[0], source, output, profile, edge, agent, process)
+        return create_report(boards[0], source, output, profile, edge, agent, process, max_auto_fix)
     with TemporaryDirectory(prefix="dfm-agent-multi-report-") as temp:
         paths = []
         for index, board in enumerate(boards):
             paths.append(create_report(board, source, Path(temp) / f"pcb-{index}.html",
-                                       profile, edge, agent, process))
+                                       profile, edge, agent, process, max_auto_fix))
         documents = [path.read_text(encoding="utf-8") for path in paths]
     first = documents[0]
     main_match = re.search(r"<main>(.*?)</main>", first, re.S)

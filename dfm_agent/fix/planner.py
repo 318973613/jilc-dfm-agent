@@ -1,6 +1,18 @@
-from copy import deepcopy
 import math
 from dfm_agent.rules.engine import check, load_rules
+from .incremental import IncrementalCheck, resized, connectivity
+
+
+# None means unlimited; explicit budgets count rejected trials too.
+MAX_AUTO_ACTIONS = None
+AUTO_RULES = {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"}
+LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
+
+
+def validate_limit(max_auto_actions):
+    if max_auto_actions is not None and (isinstance(max_auto_actions, bool) or
+            not isinstance(max_auto_actions, int) or max_auto_actions < 0):
+        raise ValueError("max_auto_actions must be a nonnegative integer or None")
 
 
 def _point_segment_distance(p, a, b):
@@ -44,27 +56,38 @@ def _pad_resize_has_clearance(board, index, width, height, clearance):
     return True
 
 
-def plan(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
-    report = check(board, rules_path, layers, copper, profile=profile, edge=edge, process=process)
+def plan(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", max_auto_actions=None, _report=None):
+    validate_limit(max_auto_actions)
+    report = _report if _report is not None else check(board, rules_path, layers, copper, profile=profile, edge=edge, process=process)
+    verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
+    network = connectivity(board)
     old = {v["object"]: v["measured_mm"] for v in report["violations"]
            if v["rule_id"] == "min_clearance"}
     actions = []
+    attempted = deferred = 0
     for v in report["violations"]:
         item = {"target": v["object"], "before": v["measured_mm"], "after": None, "reason": ""}
+        if v["rule_id"] in AUTO_RULES:
+            if max_auto_actions is not None and attempted >= max_auto_actions:
+                item.update(action="manual_review", reason=LIMIT_REASON)
+                actions.append(item)
+                deferred += 1
+                continue
+            attempted += 1
         if v["rule_id"] == "min_track_width":
             idx = int(v["object"].split(":")[1]); obj = board.tracks[idx]
-            candidate = deepcopy(board); candidate.tracks[idx].width = v["threshold_mm"]
-            new = {x["object"]: x["measured_mm"] for x in check(candidate, rules_path, layers, copper, profile, edge, process)["violations"] if x["rule_id"] == "min_clearance"}
-            if all(key in old and value >= old[key] for key, value in new.items()):
+            candidate = resized(board, dict(action="widen_track", target=v["object"], after=v["threshold_mm"]))
+            new = {x["object"]: x["measured_mm"] for x in verifier.recheck(board, candidate, report["violations"], v["object"]) if x["rule_id"] == "min_clearance"}
+            if connectivity(candidate) == network and all(key in old and value >= old[key] for key, value in new.items()):
                 item.update(action="widen_track", before=obj.width, after=v["threshold_mm"], reason="加宽至规则阈值，试算未增加间距违规")
             else:
                 item.update(action="manual_review", reason="加宽试算会增加间距违规")
         elif v["rule_id"] == "min_via_annular_ring":
             idx = int(v["object"].split(":")[1]); obj = board.vias[idx]
             target = obj.hole + 2 * v["threshold_mm"]
-            candidate = deepcopy(board); candidate.vias[idx].diameter = target
-            new = {x["object"]: x["measured_mm"] for x in check(candidate, rules_path, layers, copper, profile, edge, process)["violations"] if x["rule_id"] == "min_clearance"}
-            if all(key in old and value >= old[key] for key, value in new.items()):
+            candidate = resized(board, dict(action="increase_via_diameter", target=v["object"], after=target))
+            new = {x["object"]: x["measured_mm"] for x in verifier.recheck(board, candidate, report["violations"], v["object"]) if x["rule_id"] == "min_clearance"}
+            if connectivity(candidate) == network and all(key in old and value >= old[key] for key, value in new.items()):
                 item.update(action="increase_via_diameter", before=obj.diameter, after=target, reason="增大至满足焊环阈值，试算未增加间距违规")
             else:
                 item.update(action="manual_review", before=obj.diameter, reason="增大外径的间距安全无法证明")
@@ -79,13 +102,12 @@ def plan(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc
                 target_width, target_height = obj.width + 2 * delta, obj.height + 2 * delta
                 _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
                 clearance = next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0)
-                candidate = deepcopy(board)
-                candidate.pads[idx].width = target_width
-                candidate.pads[idx].height = target_height
+                candidate = resized(board, dict(action="increase_pad_size", target=v["object"],
+                                                after=(target_width, target_height)))
                 target_remains = any(x["rule_id"] == "min_pth_annular_ring" and x["object"] == v["object"]
-                                     for x in check(candidate, rules_path, layers, copper, profile, edge, process)["violations"])
+                                     for x in verifier.recheck(board, candidate, report["violations"], v["object"]))
                 safe = _pad_resize_has_clearance(board, idx, target_width, target_height, clearance)
-                if safe and not target_remains:
+                if safe and not target_remains and connectivity(candidate) == network:
                     item.update(action="increase_pad_size", before=(obj.width, obj.height),
                                 after=(target_width, target_height),
                                 reason="增大焊盘外径至建议焊环，并通过邻近铜间距保守闸门")
@@ -96,4 +118,8 @@ def plan(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc
         else:
             item.update(action="manual_review", reason="该违规不在安全自动修复范围")
         actions.append(item)
-    return {"actions": actions}
+    result = {"actions": actions}
+    if deferred:
+        result["auto_trial_limit"] = max_auto_actions
+        result["deferred_actions"] = deferred
+    return result

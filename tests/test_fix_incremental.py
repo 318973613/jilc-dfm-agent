@@ -1,0 +1,111 @@
+"""Compare complete findings and gate decisions after every candidate trial."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import pytest
+from dfm_agent.models import Board, Track, Via, Pad, Text, CopperPolygon
+from dfm_agent.fix import plan, apply_plan
+from dfm_agent.fix.incremental import IncrementalCheck, resized
+from dfm_agent.rules.engine import check
+
+
+def normalized(findings):
+    return sorted(json.dumps(dict(v, object='/'.join(sorted(v['object'].split('/')))),
+                             sort_keys=True) for v in findings)
+
+
+def compare_trials(board, monkeypatch):
+    original = IncrementalCheck.recheck
+    trials = []
+
+    def audited(self, before, candidate, current, target):
+        actual = original(self, before, candidate, current, target)
+        full = check(candidate, *self.args)['violations']
+        assert normalized(actual) == normalized(full), target
+        trials.append(target)
+        return actual
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IncrementalCheck, 'recheck', audited)
+        proposed = plan(board)
+        fixed, result = apply_plan(board, proposed)
+    assert trials
+    # A full-check implementation is an independent oracle for both decisions.
+    with monkeypatch.context() as patch:
+        patch.setattr(IncrementalCheck, 'recheck',
+                      lambda self, before, candidate, current, target:
+                      check(candidate, *self.args)['violations'])
+        full_plan = plan(board)
+        full_board, full_result = apply_plan(board, full_plan)
+    assert proposed == full_plan
+    assert result == full_result
+    assert fixed.to_dict() == full_board.to_dict()
+
+
+def test_bad_board_every_trial_matches_full_check(monkeypatch):
+    compare_trials(Board.from_json('tests/fixtures/bad_board.json'), monkeypatch)
+
+
+def test_quickstart_and_seeded_mutations_every_trial_match_full_check(monkeypatch):
+    from benchmarks.mutate import load_examples, mutate
+    boards = load_examples()
+    compare_trials(boards['quickstart'], monkeypatch)
+    for offset, base in enumerate(boards.values()):
+        for seed in (20261204, 73):
+            board, _ = mutate(base, seed + offset, 3)
+            compare_trials(board, monkeypatch)
+
+
+def test_connectivity_context_and_polygon_indices(monkeypatch):
+    board = Board(tracks=[Track(.08, 1, 'A', [(0, 0), (.5, 0)]),
+                          Track(.08, 1, 'A', [(.5, .1), (.9, .1)]),
+                          Track(.2, 1, 'A', [(.9, .1), (10, 10)])],
+                  pads=[Pad('B', 12, (3, 3), 'RECT', .7, .7, .5)],
+                  vias=[Via(.3, .4, 'A', (6, 6))],
+                  texts=[Text(3, (3, 3.7), 'T', .1, 1)],
+                  copper_polygons=[CopperPolygon('X', 1, [[(50,50),(51,50),(51,51),(50,50)]]),
+                                   CopperPolygon('B', 1, [[(0,.3),(1,.3),(1,.4),(0,.3)]])])
+    compare_trials(board, monkeypatch)
+
+
+def test_default_unlimited_more_than_nine_actions():
+    board = Board(tracks=[Track(.08, 1, str(i), [(0, i*3), (1, i*3)]) for i in range(12)])
+    fixed, result = apply_plan(board, plan(board))
+    assert len(result['actions']) == 12
+    assert all(a['status'] == 'applied' for a in result['actions'])
+    assert not check(fixed)['violations']
+
+
+@pytest.mark.parametrize('limit', [0, 1, 4])
+def test_explicit_budget_and_default_dont_truncate_findings(limit):
+    board = Board(tracks=[Track(.08, 1, str(i), [(0, i*3), (1, i*3)]) for i in range(9)])
+    proposed = plan(board, max_auto_actions=limit)
+    _, result = apply_plan(board, proposed, max_auto_actions=limit)
+    assert len(result['actions']) == 9
+    assert sum(a['status'] == 'applied' for a in result['actions']) == limit
+
+
+@pytest.mark.parametrize('limit', [-1, True, 1.5])
+def test_invalid_budget(limit):
+    with pytest.raises(ValueError):
+        plan(Board(), max_auto_actions=limit)
+    with pytest.raises(ValueError):
+        apply_plan(Board(), {'actions': []}, max_auto_actions=limit)
+
+
+def test_candidates_do_not_invoke_full_board_check(monkeypatch):
+    import dfm_agent.fix.incremental as incremental
+    board = Board(tracks=[Track(.08, 1, str(i), [(0, i*10), (1, i*10)]) for i in range(30)])
+    sizes = []
+    original = incremental.check
+    def measured(local, *args):
+        sizes.append(len(local.tracks))
+        return original(local, *args)
+    monkeypatch.setattr(incremental, 'check', measured)
+    apply_plan(board, plan(board))
+    assert len(sizes) == 60
+    assert max(sizes) == 1
+
+
+def test_empty_track_geometry_still_rechecks_width(monkeypatch):
+    compare_trials(Board(tracks=[Track(.08, 1, 'N', [])]), monkeypatch)

@@ -1,25 +1,33 @@
 from copy import deepcopy
 from dfm_agent.rules.engine import check
-from dfm_agent.fix.planner import _pad_resize_has_clearance
+from dfm_agent.fix.planner import _pad_resize_has_clearance, LIMIT_REASON, validate_limit
+from .incremental import IncrementalCheck, resized, connectivity
 
 
-def apply_plan(board, fix_plan, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
-    working = deepcopy(board); initial = check(board, rules_path, layers, copper, profile, edge, process)["violations"]
+def apply_plan(board, fix_plan, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", max_auto_actions=None, _report=None):
+    validate_limit(max_auto_actions)
+    working = deepcopy(board)
+    initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))["violations"]
+    verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
+    network = connectivity(board)
     current = initial
     results = []
+    attempted = 0
     for action in fix_plan["actions"]:
         result = dict(action); kind = action["action"]
         if kind == "manual_review":
             result["status"] = "manual_review"; results.append(result); continue
-        candidate = deepcopy(working); target = action["target"]
+        if max_auto_actions is not None and attempted >= max_auto_actions:
+            result.update(status="manual_review", reason=LIMIT_REASON)
+            results.append(result)
+            continue
+        attempted += 1
+        target = action["target"]
         try:
             typ, number = target.split(":"); idx = int(number)
-            if kind == "widen_track": candidate.tracks[idx].width = action["after"]
-            elif kind == "increase_via_diameter": candidate.vias[idx].diameter = action["after"]
-            elif kind == "increase_pad_size":
-                candidate.pads[idx].width, candidate.pads[idx].height = action["after"]
+            candidate = resized(working, action)
             before = current
-            after = check(candidate, rules_path, layers, copper, profile, edge, process)["violations"]
+            after = verifier.recheck(working, candidate, current, target)
             baseline = {v["object"]: v["measured_mm"] for v in before if v["rule_id"] == "min_clearance"}
             new_clearance = [v for v in after if v["rule_id"] == "min_clearance" and
                              (v["object"] not in baseline or v["measured_mm"] < baseline[v["object"]])]
@@ -33,16 +41,17 @@ def apply_plan(board, fix_plan, rules_path=None, layers=2, copper="1oz", profile
                 _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
                 pad_gate = _pad_resize_has_clearance(working, idx, *action["after"],
                     next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0))
-            if len(after) <= len(before) and not new_clearance and not remaining_target and pad_gate:
+            if len(after) <= len(before) and not new_clearance and not remaining_target and pad_gate and connectivity(candidate) == network:
+                verifier.accept(candidate, target)
                 current = after
                 working = candidate; result["status"] = "applied"
             else:
                 result["status"] = "rolled_back"; result["reason"] = "验证闸门失败：违规未减少/目标未消除/新增间距违规"
-        except (IndexError, ValueError, KeyError):
+        except (IndexError, ValueError, KeyError, TypeError):
             result["status"] = "rolled_back"; result["reason"] = "动作目标无效"
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
-    return working, {"actions": results, "violations_before": len(initial), "violations_after": len(final), "network_unchanged": board_connectivity(board) == board_connectivity(working), "remaining_violations": final}
+    return working, {"actions": results, "violations_before": len(initial), "violations_after": len(final), "network_unchanged": connectivity(board) == connectivity(working), "remaining_violations": final}
 
 
 def board_connectivity(board):

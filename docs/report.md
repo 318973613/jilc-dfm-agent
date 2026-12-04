@@ -11,6 +11,25 @@ OPENAI_API_KEY='' dfm-agent report tests/fixtures/bad_board.json --agent -o /tmp
 
 报告包括板框包围盒尺寸、所选铜层数、走线/焊盘/过孔数、按严重度分组的违规表、规则中文名、测量值和阈值、对象位置及规则来源链接。板图编号与表格同号；点击编号可在板图与表格之间跳转。修复部分显示自动建议、人工复核或验证闸门回退状态。BOM 数据可从工程提取，或从输入旁的 `bom.json` / 同名 `.bom.json` 读取，并使用仓库本地快照检查；数据或快照不可用时会明确说明未执行。
 
+自动修复候选默认不限量；需要时间保护时显式使用 `--max-auto-fix N`，0 表示
+不试算自动候选。每块 PCB 独立计数，失败候选也占名额；达到用户上限时显示上限
+和转人工数量，违规清单始终完整。API 对应 `max_auto_fix=None`（默认不限），
+`create_report` 和 `create_multi_report` 均支持。候选使用目标包络扩展邻域复检，
+补齐邻近短走线的连通依赖；应用结束另做一次独立全板审计。详见 [修复说明](fix.md)。
+
+```bash
+dfm-agent report /path/to/board.eprj2 --max-auto-fix 20 -o /tmp/board.html
+```
+
+2026-12-04 对 `01-OpenEMG_v0.01_DualBoard.epro2` 复测，未启用 Agent。
+修改前的“每板4项、逐候选全板复检”路径在隔离 `/tmp` 包副本重建运行；
+修改后为当前默认不限量路径，计时均包含 CLI 解析、检查、修复验证、BOM 和 HTML 输出。
+本轮串行实测：前 **36.54 秒 / 4 项通过**，后 **19.91 秒 / 234 项通过**，
+约快 **45.5%**。两次均完成，原始秒数与动作数见 `/tmp/dfm-report-timing.json`，
+报告为 `/tmp/report-capped_before.html`、`/tmp/report-unlimited_after.html`。
+隔离副本复用同一解析器/规则快照，仅恢复前版修复与报告调用路径及每板4项上限；
+没有在工作树回退或修改并行任务文件。历史上限版曾记录的36.5秒不代替本轮前测。
+
 板图由现有 `render` 模块从已解析的 `Board` 绘制，不会推测缺失的原生几何。板框尺寸只是解析数据的包围盒。`--agent` 使用已有 Agent 接口；无密钥时输出标注清楚的离线说明，模型不可用时也会回退。HTML 中的中文模型/模板文字按纯文本呈现。
 
 Python API：

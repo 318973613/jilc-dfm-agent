@@ -75,3 +75,30 @@ def test_multi_report_disambiguates_duplicate_names_and_escapes_source(tmp_path)
     assert 'PCB：PCB &lt;重复&gt; (1)' in text
     assert 'PCB：PCB &lt;重复&gt; (2)' in text
     assert r'project\1&lt;&amp;.epro2' in text
+
+
+def test_report_discloses_trial_limit_and_keeps_all_findings(tmp_path):
+    from dfm_agent.models import Track
+    board = Board(tracks=[Track(.08, 1, str(i), [(0, i * 2), (1, i * 2)])
+                          for i in range(7)])
+    output = create_report(board, 'limited.json', tmp_path / 'limited.html', max_auto_fix=4)
+    text = output.read_text(encoding='utf-8')
+    assert '每板最多自动试算 4 项候选' in text
+    assert '超出的 3 项需人工复核' in text
+    parser = ReportParser()
+    parser.feed(text)
+    assert parser.findings == 7
+
+
+def test_report_defaults_to_unlimited_and_multi_budget_is_per_pcb(tmp_path):
+    from dfm_agent.models import Track
+    from dfm_agent.report_html import create_multi_report
+    board = Board(tracks=[Track(.08, 1, str(i), [(0, i * 3), (1, i * 3)])
+                          for i in range(12)])
+    text = create_report(board, 'unlimited.json', tmp_path / 'unlimited.html').read_text()
+    assert text.count('通过：内存副本复验完成') == 12
+    assert '每板最多自动试算' not in text
+    text = create_multi_report([board, board], 'multi.json', tmp_path / 'multi-limit.html',
+                               max_auto_fix=1).read_text()
+    assert text.count('通过：内存副本复验完成') == 2
+    assert text.count('超出的 11 项需人工复核') == 2
