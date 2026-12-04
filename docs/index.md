@@ -4,8 +4,10 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [三分钟演示](demo.md) | 分镜、可复现命令、HTML 手机视口展示 |
+| [90 秒演示素材](demo.md) | 素材生成、分镜、可复现命令与 HTML 手机视口展示 |
 | [Windows 使用指南](user-guide-windows.md) | 一键桌面验证入口与环境准备，待用户桌面实测 |
+| [MCP 与技能接入](mcp.md) | 标准库 stdio 五工具、Codex / Claude Code / Cursor 配置及 skill/，客户端接入待实测 |
+| [变异基准](benchmark.md) | 七类注入缺陷 P/R/F1、内存修复复检通过率、检查性能与适用边界 |
 | [Agent 配置与验证](agent.md) | 四家官方预设、环境变量、工具循环、真实调用边界 |
 | [单文件 HTML 报告](report.md) | report、窄屏浏览、板图与违规定位 |
 | [SVG 几何预览](render.md) | render、可选 PNG、图元及历史解析问题记录 |
