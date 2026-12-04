@@ -1,0 +1,301 @@
+"""Dependency-free MCP stdio adapter (pinned compatibility: 2025-11-25).
+
+Official protocol references, checked 2026-12-04:
+https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle
+https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
+https://modelcontextprotocol.io/specification/2025-11-25/server/tools
+This implements the initialize-based compatibility protocol, NOT the newer
+2026-07-28 stateless protocol. See docs/mcp.md for negotiation and boundaries.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import redirect_stdout
+import json
+import os
+from pathlib import Path
+import stat
+import sys
+from tempfile import TemporaryDirectory
+
+from dfm_agent.cli import stats
+from dfm_agent.fix import apply_plan, plan
+from dfm_agent.models import Board
+from dfm_agent.parser import parse
+from dfm_agent.render import render_svg
+from dfm_agent.report_html import create_report
+from dfm_agent.rules.engine import check
+
+PROTOCOL_VERSION = "2025-11-25"
+MAX_MESSAGE_BYTES = 1024 * 1024
+
+
+def _tool(name, description, *, output=False, rules=True):
+    properties = {"project": {"type": "string", "minLength": 1,
+                              "description": "Input .json Board, .eprj2 file or .eprj3 directory under --root"}}
+    if rules:
+        properties.update(profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
+                          edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"})
+    required = ["project"]
+    if output:
+        properties["output"] = {"type": "string", "minLength": 1,
+                                "description": "New .svg/.html filename relative to --output-dir (no overwrite)"}
+        required.append("output")
+    return {"name": name, "description": description,
+            "inputSchema": {"type": "object", "properties": properties,
+                            "required": required, "additionalProperties": False},
+            "annotations": {"readOnlyHint": not output, "destructiveHint": False,
+                            "idempotentHint": not output, "openWorldHint": False}}
+
+
+TOOLS = [
+    _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
+    _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
+    _tool("dfm_fix_plan", "Dry-run repair plan and in-memory verification; never saves the modified board."),
+    _tool("dfm_render_svg", "Write a new SVG with DFM violation markers in the designated output directory.", output=True),
+    _tool("dfm_report_html", "Write a new offline HTML DFM report from a Board snapshot; no BOM discovery or model calls.", output=True),
+]
+TOOL_MAP = {tool["name"]: tool for tool in TOOLS}
+
+
+class RpcError(Exception):
+    def __init__(self, code, message):
+        self.code = code
+        super().__init__(message)
+
+
+def _no_links(path):
+    """Reject symlink components, including dangling links and Windows junctions."""
+    for part in (path, *path.parents):
+        if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+            raise ValueError("symbolic links/junctions are not allowed")
+
+
+def _inside(path, root):
+    if not path.is_relative_to(root):
+        raise ValueError("path is outside the allowed directory")
+
+
+class Server:
+    def __init__(self, root, output_dir):
+        root = Path(root).expanduser().absolute()
+        _no_links(root)
+        self.root = root.resolve(strict=True)
+        if not self.root.is_dir():
+            raise ValueError("--root must be an existing directory")
+        output_dir = Path(output_dir).expanduser()
+        if not output_dir.is_absolute():
+            output_dir = self.root / output_dir
+        _no_links(output_dir.absolute())
+        self.output_dir = output_dir.resolve()
+        if self.output_dir.exists() and not self.output_dir.is_dir():
+            raise ValueError("--output-dir must be a directory")
+        if any(p.suffix.lower() == ".eprj3" for p in (self.output_dir, *self.output_dir.parents)):
+            raise ValueError("--output-dir cannot be inside an original .eprj3 project")
+        self.phase = "new"
+
+    def input_path(self, value):
+        path = Path(value).expanduser()
+        if ".." in path.parts:
+            raise ValueError("parent traversal is not allowed")
+        if not path.is_absolute():
+            path = self.root / path
+        _no_links(path)
+        path = path.resolve(strict=True)
+        _inside(path, self.root)
+        if path.is_dir():
+            if path.suffix.lower() != ".eprj3":
+                raise ValueError("input directory must be an .eprj3 project")
+            # The folder parser recursively reads JSON. Check the whole tree,
+            # without following directory links, before handing it to the parser.
+            for directory, dirs, files in os.walk(path, followlinks=False):
+                for name in dirs + files:
+                    child = Path(directory) / name
+                    _no_links(child)
+                    mode = child.stat().st_mode
+                    if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                        raise ValueError("non-regular project members are not allowed")
+        elif not stat.S_ISREG(path.stat().st_mode) or path.suffix.lower() not in (".json", ".eprj2"):
+            raise ValueError("input must be a regular .json/.eprj2 file or .eprj3 directory")
+        return path
+
+    def output_path(self, value, project, suffix):
+        path = Path(value).expanduser()
+        if ".." in path.parts:
+            raise ValueError("parent traversal is not allowed")
+        if not path.is_absolute():
+            path = self.output_dir / path
+        _no_links(path)
+        path = path.resolve()
+        _inside(path, self.output_dir)
+        if path == project or (project.is_dir() and path.is_relative_to(project)):
+            raise ValueError("refusing to overwrite or write inside the original project")
+        if path.suffix.lower() != suffix:
+            raise ValueError(f"output must have {suffix} suffix")
+        if path.exists():
+            raise ValueError("output already exists; overwriting is forbidden")
+        return path
+
+    @staticmethod
+    def _arguments(name, args):
+        schema = TOOL_MAP[name]["inputSchema"]
+        if not isinstance(args, dict):
+            raise RpcError(-32602, "arguments must be an object")
+        if set(args) - set(schema["properties"]) or not set(schema["required"]) <= set(args):
+            raise RpcError(-32602, "missing or unknown tool arguments")
+        for key, value in args.items():
+            spec = schema["properties"][key]
+            if not isinstance(value, str) or not value.strip() or "\x00" in value:
+                raise RpcError(-32602, f"{key} must be a nonempty string")
+            if "enum" in spec and value not in spec["enum"]:
+                raise RpcError(-32602, f"invalid {key}")
+
+    def call(self, name, args):
+        self._arguments(name, args)
+        try:
+            project = self.input_path(args["project"])
+            output = None
+            if name in ("dfm_render_svg", "dfm_report_html"):
+                output = self.output_path(args["output"], project,
+                                          ".svg" if name == "dfm_render_svg" else ".html")
+            board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
+            options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
+            if name == "dfm_stats":
+                data = stats(board)
+            elif name == "dfm_check":
+                data = check(board, **options)
+            elif name == "dfm_fix_plan":
+                fix_plan = plan(board, **options)
+                _, verification = apply_plan(board, fix_plan, **options)
+                data = {"dry_run": True, "plan": fix_plan, "verification": verification}
+            else:
+                if name == "dfm_render_svg":
+                    document = render_svg(board, check(board, **options))
+                else:
+                    # Prevent create_report's convenience BOM discovery from
+                    # reading neighbouring files outside the validated input.
+                    with TemporaryDirectory(prefix="dfm-mcp-") as temp:
+                        source = Path(temp) / "board.snapshot.json"
+                        board.to_json(source)
+                        rendered = create_report(board, source, Path(temp) / "report.html",
+                                                 agent=False, **options)
+                        document = rendered.read_text(encoding="utf-8")
+                output.parent.mkdir(parents=True, exist_ok=True)
+                _no_links(output)
+                _inside(output.resolve(), self.output_dir)
+                # Exclusive creation rejects existing files, hard links and
+                # a target introduced after preflight. Never truncate a file.
+                with output.open("x", encoding="utf-8") as stream:
+                    stream.write(document)
+                data = {"output": str(output), "format": output.suffix[1:],
+                        "bytes": output.stat().st_size, "source": str(project)}
+            # Also validates finite numeric output before building a response.
+            text = json.dumps(data, ensure_ascii=False, allow_nan=False)
+            return {"content": [{"type": "text", "text": text}],
+                    "structuredContent": json.loads(text), "isError": False}
+        except Exception as exc:
+            return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
+
+    def handle(self, message):
+        request_id = None
+        try:
+            if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
+                raise RpcError(-32600, "Invalid Request")
+            if "id" in message:
+                request_id = message["id"]
+                if type(request_id) not in (str, int):
+                    request_id = None
+                    raise RpcError(-32600, "id must be a string or integer")
+            method = message["method"]
+            params = message.get("params", {})
+            if not isinstance(params, dict):
+                raise RpcError(-32602, "params must be an object")
+            # Notifications never get responses, and may not invoke tools.
+            if "id" not in message:
+                if method == "notifications/initialized" and self.phase == "initializing":
+                    self.phase = "ready"
+                return None
+            if method == "ping":
+                result = {}
+            elif method == "initialize":
+                if self.phase != "new":
+                    raise RpcError(-32600, "already initialized")
+                info = params.get("clientInfo")
+                if (not isinstance(params.get("protocolVersion"), str)
+                        or not isinstance(params.get("capabilities"), dict)
+                        or not isinstance(info, dict)
+                        or not all(isinstance(info.get(k), str) for k in ("name", "version"))):
+                    raise RpcError(-32602, "initialize requires protocolVersion, capabilities and clientInfo")
+                self.phase = "initializing"
+                result = {"protocolVersion": PROTOCOL_VERSION,
+                          "capabilities": {"tools": {"listChanged": False}},
+                          "serverInfo": {"name": "dfm-agent", "version": "0.1.0"},
+                          "instructions": "Offline DFM only. Inputs are read-only. Fix plans are dry-run. "
+                          "Write new SVG/HTML files only under the configured output directory. "
+                          "Offline checks do not replace native desktop DRC."}
+            elif self.phase != "ready":
+                raise RpcError(-32000, "initialize and notifications/initialized are required")
+            elif method == "tools/list":
+                if params.get("cursor") is not None:
+                    raise RpcError(-32602, "no pagination cursor is available")
+                result = {"tools": TOOLS}
+            elif method == "tools/call":
+                name = params.get("name")
+                if not isinstance(name, str) or name not in TOOL_MAP:
+                    raise RpcError(-32602, "unknown tool")
+                with redirect_stdout(sys.stderr):
+                    result = self.call(name, params.get("arguments", {}))
+            else:
+                raise RpcError(-32601, "Method not found")
+            return {"jsonrpc": "2.0", "id": request_id, "result": result}
+        except RpcError as exc:
+            if isinstance(message, dict) and "id" not in message and exc.code != -32600:
+                return None
+            return {"jsonrpc": "2.0", "id": request_id,
+                    "error": {"code": exc.code, "message": str(exc)}}
+
+
+def _reject_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def serve(server, stdin, stdout):
+    """Newline-delimited UTF-8 JSON-RPC; byte streams keep Windows encoding explicit."""
+    while True:
+        line = stdin.readline(MAX_MESSAGE_BYTES + 1)
+        if not line:
+            return
+        try:
+            if len(line) > MAX_MESSAGE_BYTES:
+                while line and not line.endswith(b"\n"):
+                    line = stdin.readline(MAX_MESSAGE_BYTES + 1)
+                raise ValueError("message exceeds 1 MiB")
+            message = json.loads(line.decode("utf-8"), parse_constant=_reject_constant)
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            response = {"jsonrpc": "2.0", "id": None,
+                        "error": {"code": -32700, "message": f"Parse error: {exc}"}}
+        else:
+            response = server.handle(message)
+        if response is not None:
+            stdout.write((json.dumps(response, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
+            stdout.flush()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Offline DFM MCP stdio server")
+    parser.add_argument("--root", default=".", help="Existing directory containing permitted inputs (default: cwd)")
+    parser.add_argument("--output-dir", default="reports/mcp", help="Output directory; relative paths are resolved under --root")
+    args = parser.parse_args(argv)
+    try:
+        server = Server(args.root, args.output_dir)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    try:
+        serve(server, sys.stdin.buffer, sys.stdout.buffer)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

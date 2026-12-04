@@ -15,6 +15,7 @@ dev = ["pytest>=7"]
 
 [project.scripts]
 dfm-agent = "dfm_agent.cli:main"
+dfm-agent-mcp = "dfm_agent.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["dfm_agent*"]

@@ -1,0 +1,184 @@
+# 编程智能体接入：MCP stdio 与 jlc-dfm-check 技能
+
+核查日期：**2026-12-04**。服务器仅使用 Python 标准库，运行时无需 MCP SDK、Node、
+桌面客户端或模型密钥。Codex、Claude Code、Cursor 通过本地子进程调用同一组工具。
+
+## 安装与启动
+
+Python 3.10+，在仓库根目录运行：
+
+```bash
+python -m pip install -e .
+dfm-agent-mcp --help
+# 模块方式等价；需要先安装包，或在仓库目录运行。
+python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absolute/dfm-results
+```
+
+`--root` 默认为启动进程的 cwd；`--output-dir` 默认 `reports/mcp`，相对路径基于 root。
+配置客户端时始终填写绝对路径，避免不同工作目录造成误读。服务器 stdout 只发协议消息，
+每条响应后 flush，诊断输出到 stderr；没有启动横幅。关闭 stdin 即退出。
+命令启动后等待 stdin 是正常现象，不是卡住。
+
+## 协议版本与边界
+
+本实现**固定兼容 MCP `2025-11-25`**，实现 `initialize`、
+`notifications/initialized`、`ping`、`tools/list`、`tools/call`。
+使用 UTF-8、逐行 JSON-RPC 2.0；不是 LSP 的 Content-Length 帧，也不接受批量数组。
+依据官方 [Lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)、
+[stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+与 [Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)。
+
+核查时官方 [latest](https://modelcontextprotocol.io/specification/latest) 指向
+[2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)，已采用无状态、
+逐请求能力协商。本项目按本任务要求保留 initialize 生命周期，**不宣称支持此新版**。
+按旧版规范的版本协商规则，客户端请求其他版本时，返回服务器实际支持的 `2025-11-25`；
+客户端若不支持该版本，应断开。需使用仍支持此兼容版本的客户端。
+
+不宣告 resources/prompts/logging/subscriptions/tasks 能力，不主动发请求。
+必须先握手并发送 initialized 通知；ping 可在握手前调用。通知不回包，
+带工具调用内容的通知也不会执行工具。请求错误使用 JSON-RPC error；路径/解析/生成失败
+返回 `result.isError=true` 的文本。违规本身不是工具错误。
+单条输入消息上限为 1 MiB，过长消息返回 parse error 后仍能处理后续消息。
+
+## 工具与参数
+
+所有工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite 文件，
+或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
+`profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
+除 stats 外，其他工具均接受这两个参数。
+
+| 工具 | 额外参数 | 返回 |
+| --- | --- | --- |
+| `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
+| `dfm_check` | `profile`、`edge` | 违规清单、测量值、阈值、来源、严重度 |
+| `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification |
+| `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |
+| `dfm_report_html` | 必填 `output`；profile/edge | 新 HTML 的绝对路径、字节数、source |
+
+成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`。
+`dfm_fix_plan` 不写回、不导出修改后的工程；`applied` 仅代表内存试算通过。
+SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成，不自动查找邻近 BOM，
+也不调用模型；页面标注快照来源名，工具返回的 `source` 才是原始工程绝对路径。
+原生 DRC、BOM 与实时库存不在 MCP 工具范围内。
+
+### 路径安全
+
+- 读取范围固定在管理员/用户通过启动参数设置的 root，按路径组件验证，拒绝 `..`、
+  越界绝对路径、符号链接、可检测的 Windows junction、特殊文件。
+  `.eprj3` 子树也检查链接及特殊文件；`.eprj2` 由现有解析器以 SQLite `mode=ro` 打开。
+- 相对 output 基于固定 output-dir，绝对 output 必须位于其中；只能新增 `.svg` / `.html`。
+  拒绝覆盖任何已有文件，包括指向原文件的硬链接、符号链接和悬空链接。
+  文件使用排他创建，不能 truncate 原文件。
+- 输出不得进入原始 `.eprj3` 目录；启动参数也不能指定其内部为输出目录。
+  目录在需要生成结果时才创建；stats/check/fix_plan 不创建输出目录。
+- 不提供任意 shell、SQL、写工程或自定义 Python 调用；参数白名单与枚举在服务端验证。
+- 这是本机路径约束，不是对恶意本机进程的操作系统沙箱。受信任的工作区应由同一用户管理；
+  不应让其他进程在请求执行中替换目录。临时快照在系统临时目录创建并自动清理；
+  发布的结果文件仅写入 output-dir。工具同步执行，不提供运行中取消。
+
+## Codex
+
+官方文档核对了配置位置、`[mcp_servers.<name>]`、`command` 和 `args`：
+[Codex MCP](https://developers.openai.com/codex/mcp/)
+（核查时跳转到 [ChatGPT Learn](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)）。
+
+在 `~/.codex/config.toml` 添加，替换下面所有示意绝对路径：
+
+```toml
+[mcp_servers.jlc_dfm]
+command = "/absolute/dfm-agent/.venv/bin/dfm-agent-mcp"
+args = ["--root", "/absolute/board-inputs", "--output-dir", "/absolute/dfm-results"]
+```
+
+若使用已有 Python 环境，command 填该环境实际安装的脚本路径；Windows 通常是
+`C:/absolute/dfm-agent/.venv/Scripts/dfm-agent-mcp.exe`。
+运行 `codex mcp list` 或在 TUI 中 `/mcp` 检查。也可通过 CLI 添加：
+
+```bash
+codex mcp add jlc_dfm -- /absolute/dfm-agent/.venv/bin/dfm-agent-mcp --root /absolute/board-inputs --output-dir /absolute/dfm-results
+```
+
+## Claude Code
+
+官方 [Add a local stdio server](https://code.claude.com/docs/en/mcp#option-3-add-a-local-stdio-server)
+确认 `claude mcp add [options] <name> -- <command> [args...]`；`--` 后全部传给服务器。
+
+```bash
+claude mcp add --transport stdio --scope user jlc-dfm -- /absolute/dfm-agent/.venv/bin/dfm-agent-mcp --root /absolute/board-inputs --output-dir /absolute/dfm-results
+claude mcp get jlc-dfm
+claude mcp list
+```
+
+`--scope user` 跨项目使用；若要项目配置，改成 `--scope project`，客户端写入项目
+`.mcp.json`。在 Claude Code 内用 `/mcp` 确认连接及项目服务器审批状态。
+不要将此命令写成远程 HTTP URL，此服务器只支持本地 stdio。
+
+## Cursor
+
+官方 [Cursor MCP 入口](https://cursor.com/docs/context/mcp) 在核查时重定向到
+[Agents Window MCP 文档](https://docs.grok.com/build/agents-window/mcp)。该页面仍明确列出
+项目 `.cursor/mcp.json`、全局 `~/.cursor/mcp.json`，以及 `mcpServers`、`command`、
+`args` 的兼容格式；以下面向读取这些配置的 Cursor/兼容桌面环境，不推断云端支持。
+
+项目根目录 `.cursor/mcp.json`（或全局 `~/.cursor/mcp.json`）：
+
+```json
+{
+  "mcpServers": {
+    "jlc-dfm": {
+      "type": "stdio",
+      "command": "/absolute/dfm-agent/.venv/bin/dfm-agent-mcp",
+      "args": [
+        "--root", "/absolute/board-inputs",
+        "--output-dir", "/absolute/dfm-results"
+      ]
+    }
+  }
+}
+```
+
+保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看五个工具。
+Windows JSON 可用 `C:/...` 路径；若用反斜杠须写成 `C:\\...`。
+
+## 调用示例与技能安装
+
+提示智能体：“用 dfm_check 检查 board.eprj2，profile=4layer、edge=vcut；再给出
+仅 dry-run 的修复计划，在指定输出目录生成全新 report-001.html。”
+
+底层调用示例（下列四个 JSON 对象各占一行，不能整体包成数组）：
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"manual-test","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dfm_check","arguments":{"project":"board.eprj2","profile":"4layer","edge":"vcut"}}}
+```
+
+仓库的 [`skill/SKILL.md`](../skill/SKILL.md) 是独立 `jlc-dfm-check` 技能，参考
+[官方 easyeda-cli-skill 仓库](https://github.com/easyeda/easyeda-cli-skill) 的结构：
+根目录 SKILL.md、YAML name/description、环境发现、命令、结果解释、桌面联动。
+已先检查本地副本根目录的 README.md/SKILL.md 和 scripts/ 下的 .sh/.ps1/.cmd 检测器，
+没有复制这些检测脚本或修改它们。
+将本仓库 `skill/` 的内容复制到宿主支持的技能目录并命名为 `jlc-dfm-check`，
+确保 SKILL.md 位于该文件夹根部；例如 Claude Code 使用 `~/.claude/skills/jlc-dfm-check/`。
+技能和 MCP 安装相互独立；应保留 dfm-agent 仓库供桌面联动使用。
+
+技能包含 `scripts/desktop/` 的副本修复→手工保存→原生 DRC→Gerber 联动，
+MCP 不执行该交互流程。不能把离线零违规或 dry-run applied 解读为已经保存、
+已经通过客户端 DRC 或已经获得制造验收。
+
+## 验证与排错
+
+```bash
+python -m pytest -q tests/test_mcp_server.py
+python -m pytest -q
+```
+
+集成测试实际启动子进程，逐条交互验证 initialize→initialized→tools/list→
+坏板 fixture 的 dfm_check，另覆盖规则配置、修复不落盘、SVG/HTML、协议错误恢复、
+越界路径、符号/硬链接、拒绝覆盖及 stdin EOF 退出。
+
+找不到命令时先确认客户端使用的 Python 环境；优先配置脚本绝对路径。
+握手失败时检查双方是否支持 `2025-11-25`、是否误用 Content-Length、stdout 是否被启动脚本污染。
+`isError=true` 时读取文本原因；报告重跑应使用新文件名。该项目没有在此次测试中实际启动
+Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，实际接入仍需本机连通验证。

@@ -1,0 +1,313 @@
+"""Real stdio subprocess integration, protocol recovery and filesystem boundaries."""
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import shutil
+import sqlite3
+import subprocess
+import sys
+from threading import Thread
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from dfm_agent.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSION
+from dfm_agent.models import Board
+from dfm_agent.rules.engine import check
+
+ROOT = Path(__file__).resolve().parents[1]
+BAD_BOARD = ROOT / "tests/fixtures/bad_board.json"
+
+
+class Client:
+    def __init__(self, root, output):
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "dfm_agent.mcp_server", "--root", str(root),
+             "--output-dir", str(output)], cwd=ROOT,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        self.messages = Queue()
+        self.sequence = 0
+
+        def read():
+            for line in self.process.stdout:
+                self.messages.put(line)
+            self.messages.put(None)
+        self.reader = Thread(target=read, daemon=True)
+        self.reader.start()
+
+    def send(self, message):
+        self.process.stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode())
+        self.process.stdin.flush()
+
+    def receive(self):
+        try:
+            line = self.messages.get(timeout=10)
+        except Empty:
+            pytest.fail("MCP did not flush a response within 10 seconds")
+        assert line is not None, "MCP exited before replying"
+        return json.loads(line)
+
+    def request(self, method, params=None):
+        self.sequence += 1
+        self.send({"jsonrpc": "2.0", "id": self.sequence, "method": method,
+                   **({"params": params} if params is not None else {})})
+        result = self.receive()
+        assert result["jsonrpc"] == "2.0" and result["id"] == self.sequence
+        return result
+
+    def initialize(self, version=PROTOCOL_VERSION):
+        reply = self.request("initialize", {"protocolVersion": version, "capabilities": {},
+                                            "clientInfo": {"name": "pytest", "version": "1"}})
+        assert reply["result"]["protocolVersion"] == PROTOCOL_VERSION
+        self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        return reply["result"]
+
+    def call(self, name, **arguments):
+        return self.request("tools/call", {"name": name, "arguments": arguments})
+
+    def close(self):
+        self.process.stdin.close()
+        try:
+            self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+            pytest.fail("MCP did not exit on stdin EOF")
+        stderr = self.process.stderr.read().decode()
+        self.reader.join(timeout=2)
+        assert self.process.returncode == 0, stderr
+        assert stderr == "", stderr
+        assert self.messages.get(timeout=2) is None, "unsolicited stdout message"
+        self.process.stdout.close()
+        self.process.stderr.close()
+
+
+@pytest.fixture
+def session(tmp_path):
+    root = tmp_path / "inputs"
+    root.mkdir()
+    board = root / "坏板.json"
+    shutil.copyfile(BAD_BOARD, board)
+    output = tmp_path / "outputs"
+    client = Client(root, output)
+    yield client, root, output, board
+    client.close()
+
+
+def value(reply):
+    result = reply["result"]
+    assert result["isError"] is False, result
+    data = json.loads(result["content"][0]["text"])
+    assert data == result["structuredContent"]
+    return data
+
+
+def rejected(reply):
+    result = reply["result"]
+    assert result["isError"] is True
+    assert result["content"][0]["type"] == "text"
+    return result["content"][0]["text"]
+
+
+def test_initialize_list_check_bad_board(session):
+    client, root, output, board = session
+    before = board.read_bytes()
+    init = client.initialize()
+    assert init["capabilities"] == {"tools": {"listChanged": False}}
+    assert init["serverInfo"]["name"] == "dfm-agent"
+    tools = client.request("tools/list")["result"]["tools"]
+    assert {t["name"] for t in tools} == {
+        "dfm_stats", "dfm_check", "dfm_fix_plan", "dfm_render_svg", "dfm_report_html"}
+    for tool in tools:
+        assert tool["inputSchema"]["additionalProperties"] is False
+        assert tool["annotations"]["destructiveHint"] is False
+    result = value(client.call("dfm_check", project=board.name, profile="2layer", edge="cnc"))
+    assert result == json.loads(json.dumps(check(Board.from_json(board), profile="2layer", edge="cnc")))
+    assert result["units"] == "mm"
+    findings = {v["rule_id"]: v for v in result["violations"]}
+    assert {"min_track_width", "min_clearance", "min_via_annular_ring"} <= findings.keys()
+    assert findings["min_track_width"]["measured_mm"] == pytest.approx(.08)
+    assert board.read_bytes() == before
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("profile", ["2layer", "4layer", "6layer"])
+@pytest.mark.parametrize("edge", ["cnc", "vcut"])
+def test_profiles_and_dry_run(session, profile, edge):
+    client, _, output, board = session
+    client.initialize()
+    before = board.read_bytes()
+    checked = value(client.call("dfm_check", project=str(board), profile=profile, edge=edge))
+    assert checked["profile"] == profile and checked["edge"] == edge
+    fixed = value(client.call("dfm_fix_plan", project=str(board), profile=profile, edge=edge))
+    assert fixed["dry_run"] is True
+    assert fixed["verification"]["violations_before"] == len(checked["violations"])
+    assert fixed["verification"]["network_unchanged"] is True
+    assert fixed["verification"]["violations_after"] <= fixed["verification"]["violations_before"]
+    assert board.read_bytes() == before and not output.exists()
+
+
+def test_stats_and_new_output_files(session):
+    client, _, output, board = session
+    client.initialize()
+    before = board.read_bytes()
+    assert value(client.call("dfm_stats", project=board.name))["counts"]["tracks"] == 3
+    svg = value(client.call("dfm_render_svg", project=board.name, output="图/board.svg"))
+    assert Path(svg["output"]).is_relative_to(output)
+    assert ET.parse(svg["output"]).getroot().tag == "{http://www.w3.org/2000/svg}svg"
+    html = value(client.call("dfm_report_html", project=board.name, output="report.html", edge="vcut"))
+    document = Path(html["output"]).read_text(encoding="utf-8")
+    assert "<html" in document and "<svg" in document and "vcut" in document
+    assert "未执行 BOM 检查" in document
+    assert html["bytes"] == Path(html["output"]).stat().st_size
+    rejected(client.call("dfm_report_html", project=board.name, output="report.html"))
+    assert Path(html["output"]).read_text(encoding="utf-8") == document
+    assert board.read_bytes() == before
+
+
+@pytest.mark.parametrize("path", ["../outside.json", "missing.json", "../inputs/坏板.json"])
+def test_bad_input_paths(session, tmp_path, path):
+    client, _, output, _ = session
+    shutil.copyfile(BAD_BOARD, tmp_path / "outside.json")
+    client.initialize()
+    rejected(client.call("dfm_check", project=path))
+    rejected(client.call("dfm_check", project=str(tmp_path / "outside.json")))
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("destination", ["../escape.svg", "wrong.eprj2", "wrong.json", "../outputs/a.svg"])
+def test_bad_output_paths(session, destination):
+    client, _, output, board = session
+    client.initialize()
+    rejected(client.call("dfm_render_svg", project=board.name, output=destination))
+    rejected(client.call("dfm_report_html", project=board.name, output=str(board)))
+    assert not output.exists()
+
+
+def test_absolute_output_escape_and_hardlink(session, tmp_path):
+    client, _, output, board = session
+    client.initialize()
+    victim = tmp_path / "original.svg"
+    victim.write_bytes(b"original")
+    rejected(client.call("dfm_render_svg", project=board.name, output=str(victim)))
+    output.mkdir()
+    os.link(board, output / "linked.svg")
+    before = board.read_bytes()
+    rejected(client.call("dfm_render_svg", project=board.name, output="linked.svg"))
+    assert board.read_bytes() == before and victim.read_bytes() == b"original"
+
+
+def symlink(target, link, **kwargs):
+    try:
+        link.symlink_to(target, **kwargs)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable on this platform")
+
+
+def test_input_symlink_and_folder_member(session, tmp_path):
+    client, root, _, board = session
+    outside = tmp_path / "outside.json"
+    shutil.copyfile(board, outside)
+    symlink(outside, root / "linked.json")
+    client.initialize()
+    rejected(client.call("dfm_check", project="linked.json"))
+    folder = root / "project.eprj3"
+    folder.mkdir()
+    symlink(outside, folder / "pcb.json")
+    rejected(client.call("dfm_check", project=folder.name))
+
+
+def test_output_symlink_escape_and_dangling_link(session, tmp_path):
+    client, _, output, board = session
+    output.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    symlink(elsewhere, output / "escape", target_is_directory=True)
+    symlink(elsewhere / "missing.svg", output / "dangling.svg")
+    client.initialize()
+    rejected(client.call("dfm_render_svg", project=board.name, output="escape/file.svg"))
+    rejected(client.call("dfm_render_svg", project=board.name, output="dangling.svg"))
+    assert not list(elsewhere.iterdir())
+    # Replacing the configured directory after startup must not bypass checks.
+    (output / "escape").unlink()
+    (output / "dangling.svg").unlink()
+    output.rmdir()
+    symlink(elsewhere, output, target_is_directory=True)
+    rejected(client.call("dfm_render_svg", project=board.name, output="file.svg"))
+    assert not list(elsewhere.iterdir())
+
+
+def test_cannot_write_inside_input_folder(session):
+    client, root, output, _ = session
+    # A folder without an extension cannot be used to disguise a project.
+    disguised = root / "project"
+    disguised.mkdir()
+    client.initialize()
+    rejected(client.call("dfm_check", project=str(disguised)))
+    # Even a separately configured output directory may not enter an .eprj3.
+    result = subprocess.run([sys.executable, "-m", "dfm_agent.mcp_server", "--root", str(root),
+                             "--output-dir", str(root / "project.eprj3" / "reports")],
+                            input=b"", capture_output=True, cwd=ROOT, timeout=10)
+    assert result.returncode == 2 and not result.stdout
+    assert b".eprj3" in result.stderr
+    assert not output.exists()
+
+
+def test_project_formats(session):
+    client, root, _, _ = session
+    database = root / "board.eprj2"
+    record = json.dumps(["LINE", "id", 0, "N", 1, 0, 0, 20, 0, 3, 0])
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE documents (docType INTEGER, dataStr TEXT)")
+        db.execute("INSERT INTO documents VALUES (3, ?)", (record,))
+    before = database.read_bytes()
+    folder = root / "board.eprj3"
+    folder.mkdir()
+    (folder / "pcb.json").write_text(record + "\n")
+    client.initialize()
+    for source in (database, folder):
+        assert value(client.call("dfm_stats", project=str(source)))["counts"]["tracks"] == 1
+    assert database.read_bytes() == before
+
+
+def test_invalid_requests_and_recovery(session):
+    client, _, output, board = session
+    assert client.request("tools/list")["error"]["code"] == -32000
+    assert client.request("ping")["result"] == {}
+    assert client.request("initialize", {})["error"]["code"] == -32602
+    client.initialize(version="2099-01-01")  # Advertise the implemented version, never echo unknown versions.
+    assert client.request("initialize", {})["error"]["code"] == -32600
+    assert client.request("missing")["error"]["code"] == -32601
+    assert client.call("missing")["error"]["code"] == -32602
+    for args in ({}, {"project": board.name, "profile": "8layer"},
+                 {"project": board.name, "edge": "bad"}, {"project": board.name, "unknown": 1},
+                 {"project": 123}, {"project": ""}, {"project": "\x00"}):
+        assert client.request("tools/call", {"name": "dfm_check", "arguments": args})["error"]["code"] == -32602
+    for message, code in (([], -32600), ({"jsonrpc": "1.0", "id": 88, "method": "ping"}, -32600),
+                          ({"jsonrpc": "2.0", "id": True, "method": "ping"}, -32600)):
+        client.send(message)
+        assert client.receive()["error"]["code"] == code
+    client.process.stdin.write(b'{broken\n\xff\n{"bad":NaN}\n')
+    client.process.stdin.flush()
+    for _ in range(3):
+        assert client.receive()["error"]["code"] == -32700
+    client.send({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 20}})
+    client.send({"jsonrpc": "2.0", "method": "tools/call", "params": {
+        "name": "dfm_render_svg", "arguments": {"project": board.name, "output": "unasked.svg"}}})
+    assert client.request("ping")["result"] == {}  # No notification responses or side effects.
+    assert not output.exists()
+    assert value(client.call("dfm_stats", project=board.name))["units"] == "mm"
+
+
+def test_large_message_and_parser_errors_recover(session):
+    client, root, _, board = session
+    client.initialize()
+    client.process.stdin.write(b" " * (MAX_MESSAGE_BYTES + 1) + b"\n")
+    client.process.stdin.flush()
+    assert client.receive()["error"]["code"] == -32700
+    invalid = root / "invalid.json"
+    invalid.write_text("{broken", encoding="utf-8")
+    rejected(client.call("dfm_check", project=invalid.name))
+    assert value(client.call("dfm_stats", project=board.name))["units"] == "mm"
