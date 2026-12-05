@@ -2,6 +2,7 @@
 
 import math
 
+from dfm_agent.models import point_polygon_distance
 from dfm_agent.rules.engine import (
     _copper_rings,
     _inside,
@@ -48,15 +49,18 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
     for i, pad in enumerate(board.pads):
         if not overlap(pad.layer) or _same_net(via.net, pad.net):
             continue
-        if not pad.width or not pad.height:
+        if pad.polygon:
+            distance = point_polygon_distance(via.xy, pad.polygon)
+        elif pad.shape in ("POLY", "POLYGON") or not pad.width or not pad.height:
             unproven.append(f"net {pad.net or '未知'} 焊盘 pad:{i} 尺寸缺失，无法证明扩径间距")
             continue
-        # Unsupported shapes use an enclosing circle, including their corners.
-        distance = (
-            _pad_distance(via.xy, pad)
-            if pad.shape in ("RECT", "RECTANGLE", "ROUND", "OVAL", "OBLONG")
-            else math.dist(via.xy, pad.xy) - math.hypot(pad.width, pad.height) / 2
-        )
+        else:
+            # Unsupported shapes use an enclosing circle, including corners.
+            distance = (
+                _pad_distance(via.xy, pad)
+                if pad.shape in ("RECT", "RECTANGLE", "ROUND", "OVAL", "OBLONG")
+                else math.dist(via.xy, pad.xy) - math.hypot(pad.width, pad.height) / 2
+            )
         reason = failure(distance - radius, clearance, f"net {pad.net or '未知'} 焊盘 pad:{i}")
         if reason:
             return reason

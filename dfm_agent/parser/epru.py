@@ -60,6 +60,12 @@ def _record_id(head):
 def _pad_row(head, value):
     hole = value.get("hole") or {}
     copper = value.get("defaultPad") or {}
+    shape = str(copper.get("padType", "RECT"))
+    geometry = (
+        ["POLY", copper.get("path", [])]
+        if shape in ("POLYGON", "POLY")
+        else [shape, copper.get("width", 0), copper.get("height", 0)]
+    )
     hole_type = str(hole.get("holeType", "ROUND"))
     hole_width, hole_height = hole.get("width", 0), hole.get("height", 0)
     # Observed V3 exports use this exact 1 um value as the empty/default
@@ -84,7 +90,7 @@ def _pad_row(head, value):
         value.get("centerY", 0),
         value.get("padAngle", 0),
         [hole_type, hole_width, hole_height],
-        [str(copper.get("padType", "RECT")), copper.get("width", 0), copper.get("height", 0)],
+        geometry,
         {"__v3_plated__": value.get("plated")},
     ]
 

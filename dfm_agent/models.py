@@ -1,6 +1,28 @@
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+
+def point_polygon_distance(point, polygon):
+    """Unsigned distance to a filled simple polygon in mm (concave is valid).
+
+    Vertices are board coordinates, with optional repeated closing vertex.
+    Interior and boundary points return zero. No bounding-box approximation.
+    Shared by geometry consumers; an absent outline is never safe geometry.
+    """
+    if len(set(polygon)) < 3:
+        raise ValueError("多边形焊盘轮廓至少需要三个不同顶点")
+    x, y = point
+    inside = False
+    distance = float("inf")
+    for a, b in zip(polygon, [*polygon[1:], polygon[0]], strict=True):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = max(0, min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy))) if dx or dy else 0
+        distance = min(distance, math.hypot(x - a[0] - t * dx, y - a[1] - t * dy))
+        if (a[1] > y) != (b[1] > y) and x < a[0] + (y - a[1]) * dx / dy:
+            inside = not inside
+    return 0.0 if inside else distance
 
 
 @dataclass
@@ -30,6 +52,9 @@ class Pad:
     height: float | None = None
     hole: float | None = None
     component: str | None = None
+    # Actual copper outline in board mm, not pad-local coordinates or a hull.
+    polygon: list[tuple[float, float]] = field(default_factory=list)
+    rotation_degrees: float = 0
 
 
 @dataclass
@@ -91,6 +116,8 @@ class Board:
                     x.get("height"),
                     x.get("hole"),
                     x.get("component"),
+                    [tuple(p) for p in x.get("polygon", [])],
+                    x.get("rotation_degrees", 0),
                 )
                 for x in data.get("pads", [])
             ],
@@ -117,6 +144,8 @@ class Board:
 
     @classmethod
     def from_json(cls, source):
+        if isinstance(source, str) and source.lstrip().startswith("{"):
+            return cls.from_dict(json.loads(source))
         if isinstance(source, (str, Path)) and Path(source).exists():
             data = json.loads(Path(source).read_text(encoding="utf-8"))
         else:

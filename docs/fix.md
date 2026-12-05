@@ -208,8 +208,12 @@ python -m pytest tests/test_fix.py -q
 走线、焊盘、过孔、填充铜多边形与铺铜缓存，并检查板边；无层信息的过孔按
 贯穿全部铜层处理，明确同网铜跳过，未知网络按异网处理，丝印不当作铜。
 间距采用当前 profile/copper/process 的推荐阈值，多层 1oz 为 0.09 mm。
-已支持的焊盘形状按几何计算，其他有尺寸形状使用外接圆保守包络。
-缺少焊盘尺寸、铺铜填充缓存或有效填充几何时，无法证明安全，转人工。
+已支持的焊盘形状按几何计算；POLY/POLYGON 使用 `Pad.polygon` 保存的真实板坐标
+轮廓，支持凹形，内部/边界到铜距离为零，外部取最近边段距离，不使用凸包或包围盒。
+共享函数为 `dfm_agent.models.point_polygon_distance`，可供规则引擎复用；
+本轮未改规则目录，未接入该函数的既有规则仍沿用原近似。其他有尺寸形状使用
+外接圆保守包络。缺少 POLY 轮廓（即使有宽高）、普通焊盘尺寸、铺铜填充缓存或
+有效填充几何时，无法证明安全，转人工。
 铺铜的设计边界不能代替实际填充缓存，缓存孔洞按多环奇偶关系处理。
 
 新增 `below_recommended`、新增 `below_limit`，以及同一规则/对象由推荐级
@@ -239,8 +243,8 @@ Python API 支持 `plan(..., tier="limit")`、`apply_plan(..., tier="limit")`，
 ### 实板 dry-run
 
 样本 `/workspace/work/fieldtest/03-AFE-30P.epro` 未加入仓库，未写回。
-命令与完整 JSON 保存在本机 `/tmp/afe-via-fix-final.json`、
-`/tmp/afe-via-limit.json`：
+命令与完整 JSON 保存在本机 `/tmp/afe-poly-all.json`、
+`/tmp/afe-poly-limit.json`：
 
 ```bash
 python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run
@@ -251,22 +255,41 @@ python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run --ti
 
 | 模式 | 过孔安全自动试算 | 过孔转人工/不修改 | 主要原因 |
 |---|---:|---:|---|
-| 默认 all | **54** | **86** | 86 项均因异网 AGND 焊盘 `pad:402`（POLY，元件 e313）缺少尺寸/边界，无法证明扩径间距 |
+| 默认 all | **140** | **0** | 真实 POLY 轮廓参与闸门后，140 项均满足当前扩径间距检查 |
 | limit | **0** | **140** | 推荐级项按保守模式保留 |
 
-默认全板共 145 项动作，55 项试算通过（其中 54 项为过孔）、90 项人工；
-原有 145 条告警降为 90 条。保守模式全部 145 项均未应用。
-上述 86 项是几何信息不足的保守拒绝，不能解释为已测得 86 个铜间距冲突。
+本轮重跑（2026-12-05）默认全板共 145 项动作，**141 项试算通过**（140 项过孔扩径、
+1 项丝印平移）、**4 项人工**；原有 145 条告警降为 **4 条**，网络不变。
+4 项人工为 `pad:471`～`pad:474` 插件孔焊盘扩径，原因仍是邻近铜间距闸门未通过；
+不属于过孔扩径失败。保守模式全部 145 项均未应用，告警仍为 145 条。
+
+修复前默认模式是 54 个过孔通过、86 个转人工，86 项的共同阻挡项为异网 AGND
+`pad:402`（POLY、元件 e313）。现在从原始封装 PAD e38 读取并变换出 21 个闭合顶点，
+板坐标边界约 x=12.739774～16.139767、y=15.050275～15.950273 mm；
+全部 86 项已解除“几何缺失”阻挡，重跑仍逐项核对其他异网铜、缓存和板边。
+这 86 个异网过孔扩径后，到该 POLY 铜边界的最小净距为 **0.372912 mm**
+（`via:56`、FB-），高于本次 0.09 mm 推荐间距；另 54 个同网过孔按既有规则豁免。
+这些历史拒绝是证据不足，并非 86 个已测得的间距冲突。
 解析器还报告 3 个未支持的 DIMENSION 图元；结果代表当前离线几何检查，
 不能替代编辑器复核。
 
-`tests/test_fix_via.py` 新增 20 项回归，覆盖安全推荐级扩径、各铜层异网走线、
+POLY 支持前的 `tests/test_fix_via.py` 已有 20 项回归，覆盖安全推荐级扩径、各铜层异网走线、
 焊盘/过孔/铺铜/板边、仅新增推荐级间距、同网铜与未知网络、缺失缓存、
 累计动作冲突、外部计划、最终审计、写回重解析、CLI 档位及档位升级。
 `python -m dfm_agent try -o /tmp/dfm-via-ring-20261205` 仍为 **4→2**，
 原工程未改动；`python -m ruff check .` 通过。
 
-最终 `bash scripts/ci_local.sh` 退出 **0**：**772 passed、23 skipped**，
+POLY 支持前 `bash scripts/ci_local.sh` 退出 **0**：**772 passed、23 skipped**，
 耗时 221.97 s；跳过项为 CI 脚本主动隔离的外部样本，另有既有 slow 标记警告。
-完整日志 `/tmp/dfm-via-ci-final.log`。最终再跑
+该轮日志 `/tmp/dfm-via-ci-final.log`。该轮再跑
 `python -m dfm_agent try -o /tmp/dfm-via-ring-final-20261205` 仍为 **4→2**。
+
+POLY 补充回归：代码构造三种工程容器及旋转/镜像、凹形、mil→mm、闭合边、
+JSON 往返、无效/缺失轮廓和扩径后边缘冲突；
+`python -m pytest -q tests/test_parser*.py tests/test_fix_via.py` 为 **235 passed**。
+本轮 `python -m dfm_agent try -o /tmp/dfm-poly-try-20261205` 为 **4→2**，
+原工程未改动；`python scripts/accuracy_bench.py --n 5 --output /tmp/dfm-poly-accuracy.md`
+为 **TP=120、FP=0、FN=0**（指定临时输出，未改范围外的 accuracy 文档）。
+`python -m ruff check .` 与 `git diff --check` 通过。
+本轮 `bash scripts/ci_local.sh` 退出 **0**：`941 passed, 23 skipped, 1 warning in 229.03s (0:03:49)`。
+完整日志 `/tmp/dfm-poly-ci.log`；跳过项为脚本主动隔离的外部样本。

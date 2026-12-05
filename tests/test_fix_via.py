@@ -204,3 +204,50 @@ def test_same_rule_object_tier_upgrade_is_a_new_violation():
     error = dict(warning, tier="below_limit")
     assert new_violations([warning], [error]) == [error]
     assert new_violations([error], [warning]) == []
+
+
+@pytest.mark.parametrize('shape', ['POLY', 'POLYGON'])
+@pytest.mark.parametrize('net', ['X', ''])
+@pytest.mark.parametrize('location,safe', [((1, 1), True), ((0.5, 0.5), True),
+                                         ((0.5, 0.4), False), ((0.1, 1), False)])
+def test_via_resize_uses_concave_pad_copper(shape, net, location, safe):
+    # L copper leaves a large concave notch. Center and dimensions cannot
+    # represent its distance; shape with no rectangle dimensions is sufficient.
+    polygon = [(0, 0), (2, 0), (2, 0.1), (0.1, 0.1), (0.1, 2), (0, 2)]
+    board = Board(vias=[Via(0.3, 0.4, 'A', location)],
+                  pads=[Pad(net, 1, (1, 1), shape, polygon=polygon)])
+    proposed = plan(board, profile='4layer')
+    action = via_action(proposed)
+    assert (action['action'] == 'increase_via_diameter') == safe
+    fixed, result = apply_plan(board, proposed, profile='4layer')
+    assert (via_action(result)['status'] == 'applied') == safe
+    assert fixed.vias[0].diameter == pytest.approx(0.45 if safe else 0.4)
+    if not safe:
+        assert '焊盘 pad:0' in action['reason']
+        assert '尺寸缺失' not in action['reason']
+    assert board.vias[0].diameter == 0.4
+
+
+@pytest.mark.parametrize('shape', ['POLY', 'POLYGON'])
+def test_polygon_missing_outline_still_requires_manual_even_with_dimensions(shape):
+    board = Board(vias=[Via(0.3, 0.4, 'A', (0, 0))],
+                  pads=[Pad('X', 1, (100, 100), shape, 1, 1)])
+    action = via_action(plan(board, profile='4layer'))
+    assert action['action'] == 'manual_review'
+    assert '尺寸缺失' in action['reason']
+
+
+def test_parsed_rotated_polygon_blocks_via_at_real_edge():
+    from dfm_agent.parser.eprj2 import SCALE_MM, _pad
+
+    # A bottom-side footprint rotated 90 degrees: (x,y) -> (10+y,20+x).
+    pad = _pad(['PAD', 'p', 0, 'X', 1, '1', 0, 0, 45, None,
+                ['POLY', [0, 0, 'L', 100, 0, 0, 40]]],
+               ['COMPONENT', 'c', 0, 2, 10, 20, 90])
+    board = Board(vias=[Via(0.3, 0.4, 'A', (10 * SCALE_MM - 0.31, 60 * SCALE_MM))], pads=[pad])
+    action = via_action(plan(board, profile='4layer'))
+    assert action['action'] == 'manual_review'
+    assert '0.085 < 0.09' in action['reason']
+    # JSON retains transformed copper for future apply/write verification.
+    clone = Board.from_dict(board.to_dict())
+    assert via_action(plan(clone, profile='4layer'))['reason'] == action['reason']

@@ -152,7 +152,29 @@ def _copper_path(path, component=None):
 def _pad(r, component=None, net=None):
     shape, hole = r[10], r[9]
     x, y = _transform(number(r[6]), number(r[7]), component)
-    if shape[0] == "POLY":
+    polygon = []
+    if shape[0] in ("POLY", "POLYGON"):
+        # Native paths already include pad center/angle/offset in the owning
+        # document's coordinates. Applying r[8] again would double-rotate them.
+        path = shape[1]
+        if not isinstance(path, list) or any(isinstance(v, str) and v != "L" for v in path):
+            raise ProjectError("多边形焊盘须为单环直线轮廓；不支持的路径命令不能用于安全间距证明")
+        rings = path_points(path)
+        if len(rings) != 1 or len(set(rings[0])) < 3:
+            raise ProjectError("多边形焊盘轮廓至少需要三个不同顶点")
+        polygon = rings[0]
+        # Compute area relative to the first point to avoid cancellation for
+        # small polygons far from the document origin.
+        ox, oy = polygon[0]
+        area = sum(
+            (a[0] - ox) * (b[1] - oy) - (b[0] - ox) * (a[1] - oy)
+            for a, b in zip(polygon, [*polygon[1:], polygon[0]], strict=True)
+        )
+        if abs(area) < 1e-15:
+            raise ProjectError("多边形焊盘轮廓面积为零，无法证明安全间距")
+        if polygon[-1] != polygon[0]:
+            polygon.append(polygon[0])
+        polygon = [_transform_geometry(px, py, component) for px, py in polygon]
         w, h = None, None
     elif shape[0] == "NGON":
         w = h = number(shape[1]) * SCALE_MM
@@ -177,6 +199,7 @@ def _pad(r, component=None, net=None):
         h,
         min(number(hole[1]), number(hole[2])) * SCALE_MM if hole else None,
         str(component[1]) if component else None,
+        polygon,
     )
     pad.rotation_degrees = angle % 180
     # V3 PAD objects explicitly carry ``plated``. The private marker is added
