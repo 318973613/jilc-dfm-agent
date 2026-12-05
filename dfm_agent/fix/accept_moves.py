@@ -48,7 +48,7 @@ def nodes(board):
     result = {}
     for i, t in enumerate(board.tracks):
         for j in {0, len(t.points) - 1} if t.points else ():
-            result['track', i, j] = (t.net, t.layer, t.points[j])
+            result['track', i, 0 if j == 0 else 1] = (t.net, t.layer, t.points[j])
     for i, v in enumerate(board.vias):
         result['via', i, 0] = (v.net, None, v.xy)
     for i, p in enumerate(board.pads):
@@ -158,6 +158,9 @@ def _clearance_pair(board, violation):
 
 
 def _track_reference_gap(track, reference, obj):
+    if len(track.points) != 2:
+        return min(_track_reference_gap(type(track)(track.width, track.layer, track.net, [a, b]), reference, obj)
+                   for a, b in zip(track.points, track.points[1:], strict=False))
     a, b = track.points
     kind = reference.split(":", 1)[0]
     if kind == "track":
@@ -193,11 +196,23 @@ def clearance_move_reason(board, candidate, suggestion, selected):
         index, reference, _ = _clearance_pair(board, {"object": suggestion["object"]})
         after = candidate.tracks[index]
         if len(after.points) != 2:
-            return "间距闸门：写回候选不再是两端点直线段"
+            reason = jog_reason(board, candidate, index)
+            if reason:
+                return reason
+            reason = jog_copper_reason(candidate, index, selected)
+            if reason:
+                return reason
         required_rule = next((r for r in selected if r["id"] == suggestion["rule_id"]), None)
         if required_rule is None:
             return "间距闸门：当前规则配置缺少目标阈值"
-        _i, _reference, obj = _clearance_pair(candidate, {"object": suggestion["object"]})
+        # Resolve the fixed copper from the current candidate, while retaining
+        # the original straight target for pair validation.
+        from copy import copy
+
+        references = copy(candidate)
+        references.tracks = list(candidate.tracks)
+        references.tracks[index] = board.tracks[index]
+        _i, _reference, obj = _clearance_pair(references, {"object": suggestion["object"]})
         gap = _track_reference_gap(after, reference, obj)
         if not math.isfinite(gap) or gap < required_rule["threshold_mm"] + CLEARANCE_MARGIN_MM - 1e-9:
             return "间距闸门：目标铜间距未达到推荐阈值及 0.001 mm 量化余量"
@@ -295,6 +310,17 @@ def propose(board, suggestion):
         index, pair_reference, _ = _clearance_pair(board, {"object": suggestion["object"]})
         if target != f"track:{index}" or suggestion["move"].get("reference_object") != pair_reference:
             raise ValueError("间距闸门：移动目标与原始违规对象不一致")
+        if suggestion["move"].get("mode") == "clearance_jog":
+            points = suggestion["move"]["target_mm"]
+            if tuple(points[0]) != tuple(obj.points[0]) or tuple(points[-1]) != tuple(obj.points[-1]):
+                raise ValueError("jog 闸门：端点坐标改变")
+            points = [tuple(coordinate_mm(v) for v in p) for p in points]
+            points[0], points[-1] = obj.points[0], obj.points[-1]
+            candidate = moved_board(board, {target: points})
+            reason = jog_reason(board, candidate, index)
+            if reason:
+                raise ValueError(reason)
+            return candidate, {target: points}
         if abs(delta[0]) > 1e-12 or abs(delta[1]) <= 1e-12:
             raise ValueError("间距闸门：只允许非零垂直平移")
         return _propose_clearance_track(board, suggestion, target, index, delta)
@@ -358,4 +384,77 @@ def edge_reason(board, updates, selected):
         for p in points:
             if not _inside(p, rings) or min(_point_segment(p, a, b) for a, b in _ring_segments(rings)) < margin - 1e-9:
                 return f'板框闸门：{target} 出板框或到板边未满足阈值'
+    return None
+
+
+def jog_reason(before, after, index):
+    """Validate fixed endpoints, 45 degree ramps and every same-net contact."""
+    old, new = before.tracks[index], after.tracks[index]
+    if (old.width, old.layer, old.net) != (new.width, new.layer, new.net):
+        return "jog 闸门：线宽、层或网络变化"
+    if len(old.points) != 2 or len(new.points) != 6:
+        return "jog 闸门：必须为两端固定的五段折线"
+    if new.points[0] != old.points[0] or new.points[-1] != old.points[-1]:
+        return "jog 闸门：端点坐标改变"
+    if any(not math.isfinite(v) for p in new.points for v in p):
+        return "jog 闸门：非有限坐标"
+    length = math.dist(*old.points)
+    ux, uy = ((old.points[1][i] - old.points[0][i]) / length for i in range(2))
+    local = [((p[0]-old.points[0][0])*ux + (p[1]-old.points[0][1])*uy,
+              -(p[0]-old.points[0][0])*uy + (p[1]-old.points[0][1])*ux) for p in new.points]
+    if any(b[0] - a[0] <= 1e-9 for a, b in zip(local, local[1:], strict=False)):
+        return "jog 闸门：折线倒退或退化"
+    tol = 1e-8
+    if (abs(local[1][1]) > tol or abs(local[4][1]) > tol
+            or abs(local[2][1] - local[3][1]) > tol or abs(local[2][1]) <= tol
+            or any(abs((local[b][0]-local[a][0]) - abs(local[b][1]-local[a][1])) > tol
+                   for a, b in ((1, 2), (3, 4)))):
+        return "jog 闸门：过渡段不是 45° 斜接"
+    if topology(before) != topology(after):
+        return "连通性闸门：jog 改变端点拓扑"
+    refs = [(f"track:{i}", o) for i, o in enumerate(before.tracks) if i != index
+            and _layers_overlap(old.layer, o.layer)]
+    refs += [(f"pad:{i}", o) for i, o in enumerate(before.pads) if o.layer in (old.layer, 12)]
+    refs += [(f"via:{i}", o) for i, o in enumerate(before.vias)
+             if o.layer is None or _layers_overlap(old.layer, o.layer)]
+    refs += [(f"{o.kind}:{i}", o) for i, o in enumerate(before.copper_polygons)
+             if _layers_overlap(old.layer, o.layer)]
+    for ref, obj in refs:
+        if not old.net or old.net != obj.net:
+            continue
+        try:
+            if (_track_reference_gap(old, ref, obj) <= 1e-6) != (_track_reference_gap(new, ref, obj) <= 1e-6):
+                return "连通性闸门：jog 改变同网铜接触"
+            # Preserve interior branches: all changed copper must be disjoint
+            # from same-net objects. Endpoint stubs remain exactly in place.
+            middle = type(old)(old.width, old.layer, old.net, new.points[1:5])
+            removed = type(old)(old.width, old.layer, old.net, [new.points[1], new.points[4]])
+            if min(_track_reference_gap(middle, ref, obj), _track_reference_gap(removed, ref, obj)) <= 1e-6:
+                return "连通性闸门：折线区间连接固定同网铜，需人工重布线"
+        except ValueError:
+            return "连通性闸门：同网铜轮廓未知"
+    return None
+
+
+def jog_copper_reason(board, index, selected):
+    """No part of the new route may violate any foreign copper clearance."""
+    track = board.tracks[index]
+    thresholds = {r['id']: r['threshold_mm'] for r in selected}
+    refs = [(f'track:{i}', o, 'min_clearance') for i, o in enumerate(board.tracks)
+            if i != index and _layers_overlap(track.layer, o.layer)]
+    refs += [(f'via:{i}', o, 'min_clearance') for i, o in enumerate(board.vias)
+             if o.layer is None or _layers_overlap(track.layer, o.layer)]
+    refs += [(f'pad:{i}', o, 'pad_track_clearance') for i, o in enumerate(board.pads)
+             if o.layer in (track.layer, 12)]
+    refs += [(f'{o.kind}:{i}', o, 'min_clearance') for i, o in enumerate(board.copper_polygons)
+             if _layers_overlap(track.layer, o.layer)]
+    for ref, obj, rule in refs:
+        if obj.net == track.net or rule not in thresholds:
+            continue
+        try:
+            gap = _track_reference_gap(track, ref, obj)
+            if not math.isfinite(gap) or gap < thresholds[rule] - 1e-9:
+                return f'jog 闸门：插入后仍与 {ref} 存在 {rule} 冲突'
+        except ValueError:
+            return f'jog 闸门：无法证明 {ref} 的铜间距'
     return None

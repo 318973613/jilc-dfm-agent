@@ -264,6 +264,7 @@ def apply_plan(
                 if suggestion["rule_id"] in CLEARANCE_MOVE_RULES:
                     result.update(source_object=target, target=suggestion["move"]["target"])
                 result.update(action="move", status="applied", after=updates,
+                              move_mode=suggestion["move"].get("mode"),
                               reason="用户已确认建议位移；连通性、板框及复检闸门通过")
                 working, current = candidate, after
                 for changed in updates:

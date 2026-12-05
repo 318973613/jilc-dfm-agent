@@ -8,6 +8,7 @@ import os
 import sqlite3
 import tempfile
 from pathlib import Path
+from uuid import uuid4
 
 from dfm_agent.fix.quantization import native_number as _number
 from dfm_agent.parser import parse_all
@@ -67,14 +68,14 @@ def _field_span(text: str, path: tuple[int, ...]) -> tuple[int, int]:
     return span
 
 
-def _patch_line(line: str, updates: list[tuple[tuple[int, ...], object]]) -> str:
+def _patch_line(line: str, updates: list[tuple[tuple[int, ...], object]], *, signed=False) -> str:
     spans = []
     for path, value in updates:
         start, end = _field_span(line, path)
         old = json.loads(line[start:end])
         if isinstance(old, bool) or not isinstance(old, (int, float)):
             raise ValueError("目标尺寸字段不是数值，拒绝写回")
-        spans.append((start, end, _number(value)))
+        spans.append((start, end, ("-" if value < 0 else "") + _number(abs(value)) if signed else _number(value)))
     for start, end, value in sorted(spans, reverse=True):
         line = line[:start] + value + line[end:]
     return line
@@ -121,12 +122,27 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
                 if mi < 0 or moved_kind not in {"track", "via"}:
                     raise ValueError("位移目标无效")
                 line_index, primitive = (tracks if moved_kind == "track" else vias)[mi]
+                if moved_kind == "track" and action.get("move_mode") == "clearance_jog":
+                    if primitive != "LINE" or len(points) != 6:
+                        raise ValueError("jog 仅支持六点 LINE 拆段")
+                    original = moved_lines[line_index]
+                    records = []
+                    for si, (a, b) in enumerate(zip(points, points[1:], strict=False)):
+                        record = _patch_line(original, [((f,), v/_SCALE_MM)
+                                             for f, v in zip((5, 6, 7, 8), [*a, *b], strict=True)], signed=True)
+                        if si:
+                            start, end = _field_span(record, (1,))
+                            record = record[:start] + json.dumps(uuid4().hex) + record[end:]
+                        records.append(record.rstrip("\r\n") + ("\r\n" if original.endswith("\r\n") else "\n"))
+                    moved_lines[line_index] = "".join(records)
+                    continue
                 if primitive not in {"LINE", "VIA"} or len(points) != (2 if moved_kind == "track" else 1):
                     raise ValueError("位移仅支持原生 LINE/VIA")
                 fields = (5, 6, 7, 8) if moved_kind == "track" else (5, 6)
                 values = [v / _SCALE_MM for point in points for v in point]
-                moved_lines[line_index] = _patch_line(moved_lines[line_index],
-                                                     [((f,), v) for f, v in zip(fields, values, strict=True)])
+                moved_lines[line_index] = _patch_line(
+                    moved_lines[line_index], [((f,), v) for f, v in zip(fields, values, strict=True)], signed=True,
+                )
             lines = moved_lines
         elif kind in ("widen_track", "neck_track") and category == "track" and 0 <= index < len(tracks):
             line_index, primitive = tracks[index]
@@ -322,6 +338,10 @@ def write_applied_actions(
             raise ValueError("PCB 文档索引已变化，拒绝写回")
         rowid, data = source_rows[index - 1]
         mapped = []
+        # Split in descending index order after scalar edits, so rescanning
+        # cannot shift the original targets of later actions.
+        actions = sorted(actions, key=lambda a: (a.get("move_mode") == "clearance_jog",
+                                                -int(a["target"].split(":")[1])))
         for action in actions:
             target = str(action.get("target", ""))
             if _package_pad(baselines[key], action):
@@ -380,6 +400,9 @@ def write_applied_actions(
             after = by_key.get(key)
             if after is None:
                 raise ValueError("写回副本重解析后找不到目标 PCB")
+            from .moves import logical_written_board
+
+            after = logical_written_board(before, after, mapped_by_board[key])
             if _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
             verified_reports[key] = validate_written(

@@ -65,6 +65,7 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         clearance_anchor_reason,
         clearance_move_reason,
         edge_reason,
+        jog_reason,
         topology,
     )
 
@@ -81,7 +82,8 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
                 )
                 if not reason:
                     index = int(action["target"].split(":")[1])
-                    reason = clearance_anchor_reason(before, index) or clearance_anchor_reason(after, index)
+                    reason = (jog_reason(before, after, index) if action.get("move_mode") == "clearance_jog"
+                              else clearance_anchor_reason(before, index) or clearance_anchor_reason(after, index))
             if topology(before) != topology(after):
                 reason = "连通性闸门：写回后拓扑改变"
             for target, points in action["after"].items():

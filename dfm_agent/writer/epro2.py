@@ -52,7 +52,10 @@ def _patch_property(line, field, value):
     if len(matches) != 1:
         raise ValueError(f"V3 尺寸字段缺失或重复：{field}")
     start, end = matches[0]
-    return line[:start] + _number(value) + line[end:]
+    token = (("-" if value < 0 else "") + _number(abs(value))
+             if field in {"startX", "startY", "endX", "endY", "centerX", "centerY", "x", "y"}
+             else _number(value))
+    return line[:start] + token + line[end:]
 
 
 def _targets(lines):
@@ -260,6 +263,10 @@ def write_applied_actions(
         verified_reports = {}
         for key, before in baselines.items():
             after = reparsed.get(key)
+            from .moves import logical_written_board
+
+            if after is not None:
+                after = logical_written_board(before, after, mapped[key])
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
             verified_reports[key] = validate_written(

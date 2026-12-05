@@ -1,0 +1,254 @@
+"""Fixed endpoint jogs, independent gates and native split round trips."""
+
+import json
+import sqlite3
+import zipfile
+from copy import deepcopy
+
+import pytest
+
+from dfm_agent.fix import apply_plan, plan
+from dfm_agent.fix.accept_moves import clearance_move_reason, propose, topology
+from dfm_agent.models import Board, Pad, Track
+from dfm_agent.parser import parse_all
+from dfm_agent.rules.engine import check, load_rules
+from dfm_agent.writer import write_applied_actions
+from tests.test_fix_clearance_moves import _clearance_source
+from tests.test_fix_silk import snapshot
+from tests.test_writer_epro2 import record
+
+
+def board():
+    return Board(board_outline=[[(0, 0), (12, 0), (12, 10), (0, 10), (0, 0)]],
+                 tracks=[Track(.2, 1, 'A', [(2, 4), (8, 4)])],
+                 pads=[Pad('A', 1, (2, 4), 'RECT', .5, .5),
+                       Pad('B', 1, (5, 4.25), 'RECT', .4, .4)])
+
+
+def jog(b):
+    return next(s for s in plan(b)['manual_suggestions'] if s.get('move', {}).get('mode') == 'clearance_jog')
+
+
+def test_jog_is_opt_in_and_keeps_endpoints_and_contacts():
+    b = board()
+    original = deepcopy(b)
+    p = plan(b)
+    assert jog(b)['status'] == 'computed'
+    unchanged, _ = apply_plan(b, p)
+    assert unchanged == b
+    fixed, result = apply_plan(b, p, accept_moves=True)
+    assert result['violations_after'] == 0
+    assert result['network_unchanged']
+    assert fixed.tracks[0].points[0] == b.tracks[0].points[0]
+    assert fixed.tracks[0].points[-1] == b.tracks[0].points[-1]
+    assert len(fixed.tracks[0].points) == 6
+    assert topology(fixed) == topology(b)
+    assert b == original
+
+
+@pytest.mark.parametrize('failure', ['endpoint', 'angle', 'margin'])
+def test_jog_independent_gates(failure):
+    b = board()
+    suggestion = jog(b)
+    if failure == 'endpoint':
+        suggestion['move']['target_mm'][0] = (2.01, 4)
+        with pytest.raises(ValueError, match='端点'):
+            propose(b, suggestion)
+    elif failure == 'angle':
+        suggestion['move']['target_mm'][2] = (5, 3)
+        with pytest.raises(ValueError, match='45°|倒退'):
+            propose(b, suggestion)
+    else:
+        fixed, _ = propose(b, suggestion)
+        fixed.tracks[0].points[2] = (4.5, 3.95)
+        _, selected = load_rules()
+        assert clearance_move_reason(b, fixed, suggestion, selected)
+
+
+@pytest.mark.parametrize('failure', ['endpoint', 'blocked', 'interior'])
+def test_unavailable_has_reason(failure):
+    b = board()
+    if failure == 'endpoint':
+        b.pads[1].xy = (2.1, 4.25)
+    elif failure == 'blocked':
+        b.tracks.append(Track(.2, 1, 'C', [(2, 3.6), (8, 3.6)]))
+        b.tracks.append(Track(.2, 1, 'D', [(2, 4.6), (8, 4.6)]))
+    else:
+        b.pads.append(Pad('A', 1, (5, 4), 'RECT', .2, .2))
+    p = plan(b)
+    item = next(s for s in p['manual_suggestions'] if s['object'] == 'pad:1/track:0')
+    assert item['status'] == 'unavailable'
+    assert item['reason']
+
+
+def source(tmp_path, fmt):
+    path = _clearance_source(tmp_path, fmt, 'pad')
+    # The middle pad is the obstacle; anchor the moving track at its start.
+    pad = dict(netName='A', layerId=1, centerX=2/.0254, centerY=4/.0254,
+               padAngle=0, plated=True, hole={'holeType': 'ROUND', 'width': 0, 'height': 0},
+               defaultPad={'padType': 'RECT', 'width': .5/.0254, 'height': .5/.0254})
+    if fmt == 'eprj2':
+        from dfm_agent.parser.epru import _array_record
+
+        with sqlite3.connect(path) as db:
+            data = db.execute('SELECT dataStr FROM documents').fetchone()[0]
+            data += json.dumps(_array_record({'type': 'PAD', 'id': 'anchor'}, pad)) + '\n'
+            db.execute('UPDATE documents SET dataStr=?', (data,))
+    elif fmt == 'epro2':
+        with zipfile.ZipFile(path) as z:
+            members = {n: z.read(n) for n in z.namelist()}
+        members['pcb.epru'] += record('PAD', pad, 'anchor').encode()
+        with zipfile.ZipFile(path, 'w') as z:
+            for n, data in members.items():
+                z.writestr(n, data)
+    else:
+        pcb = path / 'pcb' / 'pcb.epcb2'
+        pcb.write_text(pcb.read_text() + record('PAD', pad, 'anchor'))
+    return path
+
+
+@pytest.mark.parametrize('fmt', ['eprj2', 'epro2', 'eprj3'])
+@pytest.mark.parametrize('variant', ['normal', 'negative', 'multiple'])
+def test_split_writeback_preserves_original_and_roundtrips(tmp_path, fmt, variant):
+    path = source(tmp_path, fmt)
+    if variant != 'normal':
+        transform_source(path, fmt, variant)
+    original = snapshot(path)
+    b = parse_all(path)[0]
+    fixed, result = apply_plan(b, plan(b), accept_moves=True)
+    assert len(fixed.tracks[0].points) == 6
+    assert result['violations_after'] == 0
+    out = tmp_path / ('fixed.' + fmt)
+    assert write_applied_actions(path, out, [(b, {'verification': result})]) == out
+    after = parse_all(out)[0]
+    assert len(after.tracks) == 5 * len(b.tracks)
+    assert all((t.width, t.layer, t.net) == (.2, 1, 'A') for t in after.tracks)
+    assert not check(after)['violations']
+    assert snapshot(path) == original
+
+
+def transform_source(path, fmt, variant):
+    """Shift the entire board to signed coordinates or append a second route."""
+    from dfm_agent.parser.epru import _array_record
+
+    if fmt == 'eprj2':
+        with sqlite3.connect(path) as db:
+            payload = db.execute('SELECT dataStr FROM documents').fetchone()[0]
+    elif fmt == 'epro2':
+        with zipfile.ZipFile(path) as z:
+            members = {n: z.read(n) for n in z.namelist()}
+        payload = members['pcb.epru'].decode()
+    else:
+        pcb = path / 'pcb' / 'pcb.epcb2'
+        payload = pcb.read_text()
+    lines = payload.splitlines()
+    if variant == 'negative':
+        result = []
+        for line in lines:
+            if fmt == 'eprj2':
+                row = json.loads(line)
+                for field in ((6, 8) if row[0] == 'LINE' else (7,) if row[0] == 'PAD' else ()):
+                    row[field] -= 10/.0254
+                if row[0] == 'POLY' and row[4] == 11:
+                    row[6] = [0, -10/.0254, 'L', 12/.0254, -10/.0254,
+                              'L', 12/.0254, 0, 'L', 0, 0, 'L', 0, -10/.0254]
+                result.append(json.dumps(row))
+            else:
+                head, value = line.split('||', 1)
+                obj = json.loads(value.rstrip('| \r\n'))
+                for field in ('startY', 'endY', 'centerY'):
+                    if field in obj:
+                        obj[field] -= 10/.0254
+                if json.loads(head)['type'] == 'POLY' and obj.get('layerId') == 11:
+                    obj['path'] = [0, -10/.0254, 'L', 12/.0254, -10/.0254,
+                                   'L', 12/.0254, 0, 'L', 0, 0, 'L', 0, -10/.0254]
+                result.append(head + '||' + json.dumps(obj) + '|')
+        payload = '\n'.join(result) + '\n'
+    else:
+        additions = []
+        for line in lines:
+            if fmt == 'eprj2':
+                row = json.loads(line)
+                if row[0] == 'LINE' and row[4] != 11:
+                    row[1] += '-second'
+                    row[6] += 3/.0254
+                    row[8] += 3/.0254
+                    additions.append(json.dumps(row))
+                elif row[0] == 'PAD':
+                    row[1] += '-second'
+                    row[7] += 3/.0254
+                    additions.append(json.dumps(row))
+            else:
+                head, value = line.split('||', 1)
+                h, obj = json.loads(head), json.loads(value.rstrip('| \r\n'))
+                row = _array_record(h, obj)
+                if (h['type'] == 'LINE' and row[4] != 11) or h['type'] == 'PAD':
+                    h['id'] = 'second-' + str(len(additions))
+                    for field in ('startY', 'endY', 'centerY'):
+                        if field in obj:
+                            obj[field] += 3/.0254
+                    additions.append(json.dumps(h) + '||' + json.dumps(obj) + '|')
+        payload += '\n'.join(additions) + '\n'
+    if fmt == 'eprj2':
+        with sqlite3.connect(path) as db:
+            db.execute('UPDATE documents SET dataStr=?', (payload,))
+    elif fmt == 'epro2':
+        members['pcb.epru'] = payload.encode()
+        with zipfile.ZipFile(path, 'w') as z:
+            for n, data in members.items():
+                z.writestr(n, data)
+    else:
+        pcb.write_text(payload)
+
+
+@pytest.mark.parametrize('angle', [90, 45, 180])
+def test_jog_uses_segment_normal_in_either_direction(angle):
+    import math
+
+    b = board()
+    radians = math.radians(angle)
+
+    def rotate(p):
+        x, y = p[0]-5, p[1]-5
+        return (5+x*math.cos(radians)-y*math.sin(radians),
+                5+x*math.sin(radians)+y*math.cos(radians))
+
+    b.tracks[0].points = [rotate(p) for p in b.tracks[0].points]
+    for pad in b.pads:
+        pad.xy = rotate(pad.xy)
+        pad.rotation_degrees = angle
+    fixed, result = apply_plan(b, plan(b), accept_moves=True)
+    assert result['violations_after'] == 0
+    assert len(fixed.tracks[0].points) == 6
+    assert topology(fixed) == topology(b)
+
+
+def test_jog_uses_explicit_threshold_and_writeback_checks_each_segment():
+    from dfm_agent.fix.suggestions import manual_suggestions
+    from dfm_agent.writer.moves import logical_written_board
+
+    b = board()
+    _, selected = load_rules()
+    for r in selected:
+        if r['id'] == 'pad_track_clearance':
+            r['threshold_mm'] = .3
+    finding = next(v for v in check(b)['violations'] if v['rule_id'] == 'pad_track_clearance')
+    advice = manual_suggestions(b, [finding], [{'action': 'manual_review'}], selected)[0]
+    assert advice['status'] == 'computed'
+    fixed, updates = propose(b, advice)
+    assert clearance_move_reason(b, fixed, advice, selected) is None
+    physical = deepcopy(b)
+    points = fixed.tracks[0].points
+    physical.tracks = [Track(.2, 1, 'A', [a, c]) for a, c in zip(points, points[1:], strict=False)]
+    action = dict(target='track:0', move_mode='clearance_jog', after=updates)
+    assert logical_written_board(b, physical, [action]).tracks == fixed.tracks
+    physical.tracks[2].points[0] = (0, 0)
+    with pytest.raises(ValueError, match='拆段坐标'):
+        logical_written_board(b, physical, [action])
+
+
+def test_legacy_epro_split_is_explicit_manual_writeback():
+    from dfm_agent.writer.epro import _patch_action
+
+    with pytest.raises(ValueError, match='EPRO.*人工写回'):
+        _patch_action([], {}, {'move_mode': 'clearance_jog'})

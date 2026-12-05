@@ -201,12 +201,14 @@ def _spacing_move(board, violation):
     raise ValueError("该对象组合缺少可证明最小平移的几何模型，需移动元件并重布线")
 
 
-def _clearance_track_move(board, violation, threshold):
+def _clearance_track_move(board, violation, threshold, selected=None):
     index, reference, copper = _clearance_pair(board, violation)
     track = board.tracks[index]
     anchor_reason = clearance_anchor_reason(board, index)
     if anchor_reason:
-        raise ValueError(anchor_reason)
+        if selected is None:
+            raise ValueError(anchor_reason)
+        return _clearance_jog(board, violation, threshold, index, reference, copper, anchor_reason, selected)
     required = threshold + CLEARANCE_MARGIN_MM
 
     def gap(points):
@@ -254,7 +256,119 @@ def _clearance_track_move(board, violation, threshold):
     raise ValueError(str(failure or "安全量化后无法满足推荐间距"))
 
 
+def _clearance_jog(board, violation, threshold, index, reference, copper, anchor_reason, selected):
+    """Bound the convex conflict interval; keep both endpoint stubs untouched."""
+    import json
+    import tempfile
+
+    from .accept_moves import edge_reason, jog_copper_reason, jog_reason, moved_board
+    from .incremental import IncrementalCheck
+    from .planner import new_violations
+
+    track = board.tracks[index]
+    a, b = track.points
+    length = math.dist(a, b)
+    ux, uy = ((b[i] - a[i]) / length for i in range(2))
+    required = threshold + CLEARANCE_MARGIN_MM + 1e-7
+
+    def point(t, shift=0):
+        return (a[0] + ux*t - uy*shift, a[1] + uy*t + ux*shift)
+
+    def gap(points):
+        return _track_reference_gap(type(track)(track.width, track.layer, track.net, points), reference, copper)
+
+    def at(t):
+        p = point(t)
+        return gap([p, p])
+
+    if min(at(0), at(length)) < required:
+        raise ValueError(anchor_reason + "；冲突区间离端点太近，放不下 45° 斜段")
+    lo, hi = 0., length
+    for _ in range(56):
+        x, y = (2*lo+hi)/3, (lo+2*hi)/3
+        if at(x) < at(y):
+            hi = y
+        else:
+            lo = x
+    centre = (lo+hi)/2
+    bounds = []
+    for end in (0., length):
+        good, bad = end, centre
+        for _ in range(56):
+            mid = (good+bad)/2
+            if at(mid) >= required:
+                good = mid
+            else:
+                bad = mid
+        bounds.append(good)
+    left, right = bounds
+    baseline = None
+    failure = "插入后仍冲突，无法证明安全折线"
+    for sign in (-1, 1):
+        low, high = 0., .001
+        for _ in range(32):
+            if gap([point(left, sign*high), point(right, sign*high)]) >= required:
+                break
+            high *= 2
+        else:
+            continue
+        for _ in range(50):
+            mid = (low+high)/2
+            if gap([point(left, sign*mid), point(right, sign*mid)]) >= required:
+                high = mid
+            else:
+                low = mid
+        shift = sign * (high + 1e-7)
+        # Ramps lie entirely outside the conflict interval, including the
+        # target clearance envelope, rather than cutting across its corners.
+        if left <= abs(shift)+1e-6 or right+abs(shift)+1e-6 >= length:
+            failure = "冲突区间离端点太近，放不下 45° 斜段"
+            continue
+        points = [a, point(left-abs(shift)), point(left, shift), point(right, shift),
+                  point(right+abs(shift)), b]
+        points = [tuple(coordinate_mm(v) for v in p) for p in points]
+        points[0], points[-1] = a, b
+        candidate = moved_board(board, {f"track:{index}": points})
+        failure = (jog_reason(board, candidate, index)
+                   or edge_reason(candidate, {f"track:{index}": points}, selected)
+                   or jog_copper_reason(candidate, index, selected))
+        if failure:
+            continue
+        if gap(points) < required-1e-9:
+            failure = "插入后仍冲突（含 mil 量化）"
+            continue
+        # Feed the already resolved rule set into the existing incremental
+        # engine. Do not re-resolve user thresholds as default rigid-board rules.
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".json") as config:
+            rules = [{k: v for k, v in r.items() if k not in {
+                "profile_thresholds_mm", "copper_thresholds_mm", "edge_thresholds_mm",
+                "profile_limits_mm", "copper_limits_mm", "edge_limits_mm"
+            }} | {"layers": [2], "copper": "any"} for r in selected]
+            json.dump({"rules": rules}, config)
+            config.flush()
+            verifier = IncrementalCheck(board, config.name, 2, "1oz", "2layer", "cnc", "standard")
+            if baseline is None:
+                baseline = verifier.recheck(board, board, [], f"track:{index}")
+            findings = verifier.recheck(board, candidate, baseline, f"track:{index}")
+        added = new_violations(baseline, findings)
+        # A newly routed segment must not retain any foreign-copper violation,
+        # even if that pair already appeared in the baseline.
+        added += [v for v in findings if v["rule_id"] in CLEARANCE_MOVE_RULES and v not in added]
+        if added:
+            failure = "插入后新增违规：" + ", ".join(v["rule_id"]+"/"+v["object"] for v in added[:3])
+            continue
+        delta = [-uy*shift, ux*shift]
+        return {"target": f"track:{index}", "mode": "clearance_jog", "reference_object": reference,
+                "from_mm": list(track.points), "target_mm": points,
+                "target_mil": [[v/MIL_MM for v in p] for p in points],
+                "delta_mm": delta, "delta_mil": [v/MIL_MM for v in delta]}, reference
+    raise ValueError(anchor_reason + "；" + (failure or "插入后仍冲突"))
+
+
 def manual_suggestions(board, violations, actions, selected=None):
+    # Legacy geometry-only callers retain translation advice. Jog requires
+    # an explicit resolved rule set, as provided by the normal planner.
+    jog_selected = selected
     if selected is None:
         _, selected = load_rules(profile=resolve_profile(board, None, 2)[0])
     thresholds = {r['id']: r['threshold_mm'] for r in selected}
@@ -270,7 +384,7 @@ def manual_suggestions(board, violations, actions, selected=None):
                 reference = "board_outline"
             elif rule in CLEARANCE_MOVE_RULES and "/" in violation["object"]:
                 move, reference = _clearance_track_move(
-                    board, violation, thresholds.get(rule, violation["threshold_mm"])
+                    board, violation, thresholds.get(rule, violation["threshold_mm"]), jog_selected
                 )
             elif "/" in violation["object"] and "spacing" in rule:
                 move, reference = _spacing_move(board, violation)
@@ -285,7 +399,9 @@ def manual_suggestions(board, violations, actions, selected=None):
                      if rule in CLEARANCE_MOVE_RULES
                      else "仅消除本条约束")
             item.update(status="computed", move=move, fixed_reference=reference,
-                        reason=f"基于当前解析几何的最短平移，按六位小数安全取整；{proof}，移动后需复核网络、其他间距及元件关联")
+                        reason=(f"端点固定的 45° 折线避让，原生 mil 量化；{proof}"
+                                if move.get("mode") == "clearance_jog" else
+                                f"基于当前解析几何的最短平移，按六位小数安全取整；{proof}，移动后需复核网络、其他间距及元件关联"))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError) as exc:
             item["reason"] = str(exc)
         result.append(item)

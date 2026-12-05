@@ -50,6 +50,8 @@ def _targets(text, member):
 
 
 def _patch_action(lines, targets, action):
+    if action.get("move_mode") == "clearance_jog":
+        raise ValueError("旧版 EPRO 无法安全拆分 LINE，jog 需在编辑器人工写回")
     kind = action["action"]
     if kind == "move":
         staged = list(lines)

@@ -237,6 +237,10 @@ def write_applied_actions(
         verified_reports = {}
         for key, before in baselines.items():
             after = reparsed.get(key)
+            from .moves import logical_written_board
+
+            if after is not None:
+                after = logical_written_board(before, after, mapped[key])
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
             verified_reports[key] = validate_written(
