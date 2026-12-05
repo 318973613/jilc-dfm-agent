@@ -11,7 +11,7 @@
 
 ## 功能列表
 
-以下于 2026-12-05 按 `git log -5`（截至 `28ebd84`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
+以下于 2026-12-05 按 `git log v0.2.0..HEAD`（截至 `5dde051`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
 
 | 功能 | 状态 | 仓库证据与边界 |
 | --- | --- | --- |
@@ -19,15 +19,16 @@
 | 现代 `.eprj3` 索引与命名字段记录解析（`f5290e9`） | 部分验证 | [解析器](dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py)；读取 `profile.pcbs` 与 `pcb/*.epcb2`，生成夹具通过，非真实工程全面兼容 |
 | `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
 | 规则检查与局部修复安全闸门 | 已验证 | [规则测试](tests/test_rules.py)、[禁止区域测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)、[增量复检测试](tests/test_fix_incremental.py)；新增阻焊桥按焊盘铜边距近似、板外丝印按包围盒近似 |
+| 可选锐角启发式与报告小节（`677ec5e`、`25c7581`、`5dde051`） | 已验证 | [锐角测试](tests/test_rules_acute_angle.py)、[报告测试](tests/test_report_heuristics.py)、[逐条复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；过滤 T 型汇合、极短端段、角度残差与重叠铜带，本机只读重跑 8 工程 10 PCB 命中 211→5；HTML 单列启发式、SVG 标顶点，不计违规总数，非制造验收 |
 | 钻孔孔壁间距与孔到板边（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[阈值与近似说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔对补充结构化证据，孔边 warning 借用铜边阈值，非官方钻孔制造限值 |
 | `.eprj2` 与 V3 `.epro2` 副本写回 | 已验证 | [SQLite 写回测试](tests/test_writer_eprj2.py)、[V3 写回测试](tests/test_writer_epro2.py)；仅支持可映射动作，非桌面验证 |
 | 一键体验与报告修复前后对比（`ef4eca7`、`ec0b4c9`） | 已验证 | [一键体验测试](tests/test_quickstart_cmd.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)、[演示说明](docs/demo.md)；草稿 111.4 秒，含桌面占位卡 |
 | EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)；本机运行 `try --format eprj3` 为 4→2，限原创合成工程，非真实工程全面兼容 |
 | 中文解说稿与本地配音混音（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)支持 `--voiceover-dir`；本次未生成配音成片，桌面实录与发布仍待完成 |
 | 十类变异基准与静态检查（`c315d12`、`b291406`） | 已验证 | [基准结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)、[ruff 配置](pyproject.toml)；标注范围内指标不代表真实全板准确率 |
-| MCP 五工具与官方格式 skill 联用说明（`21d6cdd`） | 部分验证 | [MCP 测试](tests/test_mcp_server.py)、[技能文件](skill/SKILL.md)、[联用说明](docs/mcp.md)；说明联用 easyeda-eprj3 / easyeda-cli，完整桌面链路未验证 |
+| MCP 六工具与官方格式 skill 联用说明（`21d6cdd`、`5dde051`） | 部分验证 | [MCP 测试](tests/test_mcp_server.py)、[真实 Codex + gpt-6.1-sol 写副本](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[联用说明](docs/mcp.md)；`dfm_fix_apply_copy` 4→2 与离线一致，完整桌面链路未验证 |
 | Windows 保存、原生 DRC、Gerber | 待桌面验证 | [桌面入口](scripts/desktop/run_windows.ps1)、[验证记录](docs/desktop-verify.md)；mock 不代表实机成功 |
-| 多厂商模型真实兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[模型说明](docs/agent.md)；四家预设与 mock 不计真实兼容厂商 |
+| 多厂商模型真实兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[模型说明](docs/agent.md)；Codex / gpt-6.1-sol 记录属同一模型厂商，不算多厂商兼容；四家预设与 mock 不计真实兼容厂商 |
 
 ## 快速开始
 
@@ -136,7 +137,7 @@ python -m pytest -q -rs
 
 `check`、`fix`、`agent`、`report` 支持 `--profile auto|2layer|4layer|6layer`（默认 `auto`）和 `--edge cnc|vcut`（默认 cnc）。自动模式合并工程层设置与实际铜对象使用的铜层，逐板选档：≤2 层用 `2layer`，3–4 层用 `4layer`，≥5 层用 `6layer`；超过 6 层需按实际叠层复核，无法识别层数时使用双层档。显式指定档位优先于自动检测；旧 `--layers` 默认值不会强制自动模式使用双层档。检查与 CLI 修复试算共用所选阈值，JSON 记录 `profile`、`profile_source` 和 `detected_copper_layer_count`。详见[规则说明](docs/rules.md)。
 
-默认规则文件 [jlc_default.json](dfm_agent/rules/jlc_default.json) 共 20 条配置：19 条参与默认检查，另 1 条 `acute_trace_angle` 默认关闭，通过 `dfm-agent check <工程路径> --heuristics` 启用。运行时板框几何错误 `outside_board` 不在这 20 条配置中。旧引擎把 45° 折线误报为锐角的判定已移除；可选锐角筛查结果单列在 `heuristics`，不计入 `violations` 或违规总数。[实测 8 个工程、10 块 PCB 命中 211 条](docs/field-test.md#新规则实测2026-12-05)，抽查有误报，须人工复核，不能视为已确认的制造缺陷。
+默认规则文件 [jlc_default.json](dfm_agent/rules/jlc_default.json) 共 20 条配置：19 条参与默认检查，另 1 条 `acute_trace_angle` 默认关闭，通过 `dfm-agent check <工程路径> --heuristics` 启用。运行时板框几何错误 `outside_board` 不在这 20 条配置中。旧引擎把 45° 折线误报为锐角的判定已移除；可选锐角筛查结果单列在 `heuristics`，不计入 `violations` 或违规总数。8 个工程、10 块 PCB 实测命中 **211→7→5**；[逐条复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条记录，后续默认 0.01° 容差与重叠铜带过滤排除其中 2 条误报，本机只读重跑合计 5 条。HTML 报告单列“启发式提示（非制造违规）”及角度/筛查阈值，SVG 标顶点；几何命中须人工复核，不能视为已确认的制造缺陷。
 
 `keepout_violation` 默认启用，在所有工艺档位均为 error：按 REGION 明确的禁止类型，检查同层或多层对象是否侵入禁止区域，边界接触也报错。覆盖走线、过孔、铜填充、实际覆铜缓存等；未填充的 POUR 边框不视为铜，禁止覆铜也不等于禁止走线。输出含 `object_id`、`region_id`、`object_type`、`source`；元件仅按放置原点近似判断，封装外形仍需编辑器复核。详见[禁止区域规则与局限](docs/rules.md#keepout_violation禁止区域)。
 
@@ -190,7 +191,7 @@ python -m pip install -e '.[dev]'
 python -m pytest -q -rs
 ```
 
-2026-12-05（UTC）本机实际执行 `python -m pytest -q`，输出为 **428 passed, 19 warnings in 59.20s**，退出码 0。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
+2026-12-05（UTC）本机实际执行 `python -m pytest -q`，输出为 **596 passed, 19 warnings in 66.28s (0:01:06)**，退出码 0。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
 
 本地复现缺少外部工程的 CI 场景可运行 `bash scripts/ci_local.sh`（先安装上述开发依赖）。[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
 
@@ -258,7 +259,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
 
-本次本地检查（2026-12-05，UTC）：`python -m pytest -q` 为 **428 passed, 19 warnings in 59.20s**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **405 passed, 23 skipped in 27.27s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
+本次本地检查（2026-12-05，UTC）：`python -m pytest -q` 为 **596 passed, 19 warnings in 66.28s (0:01:06)**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **573 passed, 23 skipped in 33.73s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
 
 ## 真实工程实测与近期修复
 
@@ -327,6 +328,7 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | 现代 `.eprj3` 解析与完整兼容目标（`f5290e9`） | 部分验证 | [test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py) 与 `test_generated_eprj3_fixture_contains_the_expected_dfm_findings`；索引、命名字段记录、细线/间距/过孔告警有生成夹具证据，真实工程全覆盖未验收 |
 | 多 PCB 逐板检查、`--pcb` 与 FPC 阈值 | 已验证 | [多板 CLI 测试](tests/test_cli_multi.py)、[FPC 测试](tests/test_rules_fpc.py)；铜厚须按实际工艺提供 |
 | 禁止区域、阻焊桥、板外丝印 | 已验证 | [keepout 测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)；阻焊桥未计实际开窗扩展，丝印为包围盒近似 |
+| 锐角启发式改进与报告启发式小节 | 已验证 | [锐角测试](tests/test_rules_acute_angle.py)、[报告测试](tests/test_report_heuristics.py)、[实测复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；本机重跑 211→5，报告单列角度/阈值并标顶点，不计违规总数，非制造限值 |
 | 钻孔孔对证据与孔壁到板边筛查（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[规则说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔边阈值借用铜边，warning，官方专用限值待核实 |
 | EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)、本页快速开始实跑 4→2；仅合成文件夹工程 |
 | 配音解说稿与 `--voiceover-dir`（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)；本次未运行混音，桌面实录、内容核实与发布待完成 |
@@ -339,14 +341,14 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | BOM 提取与本地快照检查 | 已验证 | [BOM 测试](tests/test_bom.py)、[演示快照](data/jlc_parts_snapshot.csv)；非实时库存或报价 |
 | 中文 Agent、离线模板和模型工具循环 | 已验证 | [Agent 测试](tests/test_agent.py)；本地 HTTP mock / Fake，不代表真实厂商兼容 |
 | SVG、HTML 与修复前后对比（`ef4eca7`） | 已验证 | [预览测试](tests/test_render.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)；独立复检、前后值、并排板图，非手机实机验证 |
-| MCP stdio 五工具与路径约束 | 已验证 | [MCP 子进程测试](tests/test_mcp_server.py)；握手、调用、拒绝覆盖 |
-| Codex CLI 经 MCP 调用真实模型 | 已验证 | [gpt-6.1-sol 历史记录](samples/mcp_e2e/codex_gpt-6.1-sol.md)；未固定后端快照，本次未重跑 |
+| MCP stdio 六工具与路径约束 | 已验证 | [MCP 子进程测试](tests/test_mcp_server.py)；含 `dfm_fix_apply_copy`，握手、调用、拒绝覆盖 |
+| Codex CLI + gpt-6.1-sol 经 MCP 真实调用 | 已验证 | [历史试算 6→5](samples/mcp_e2e/codex_gpt-6.1-sol.md)、[真实写副本 4→2](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)；`dfm_fix_apply_copy` 实际修改线宽/过孔外径，MCP 复检与离线 CLI 一致；限合成 EPRJ3，同一模型厂商，未固定后端快照，本次未重跑模型，桌面原生 DRC 待桌面验证 |
 | skill 官方格式对齐与两个官方技能联用（`21d6cdd`） | 部分验证 | [skill/SKILL.md](skill/SKILL.md)、[MCP 文档](docs/mcp.md)；文档已列联用流程，未证明完整桌面执行成功 |
 | Claude Code / Cursor 接入与 skill 桌面联动 | 待桌面验证 | [接入配置](docs/mcp.md)、[技能文件](skill/SKILL.md)；真实宿主未验证 |
 | Windows 一键桌面验证、保存与原生 DRC | 待桌面验证 | [Windows 入口](scripts/desktop/run_windows.ps1)、[mock 测试](tests/test_desktop_workflow.py)、[桌面记录](docs/desktop-verify.md)；实机闭环未完成 |
 | Gerber 落盘与独立查看器复核 | 待桌面验证 | [桌面 runner](dfm_agent/desktop.py)、[验证说明](docs/desktop-verify.md)；尚无实际文件内容复核证据 |
 | Python CI 远端矩阵与本地质量检查 | 部分验证 | [CI 配置](.github/workflows/ci.yml)、[本地脚本](scripts/ci_local.sh)、[ruff 配置](pyproject.toml)；本地通过不等于远端矩阵验收 |
-| 至少两家模型实测兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[Agent 说明](docs/agent.md)；四家官方端点预设与 mock 均不计实测厂商 |
+| 至少两家模型实测兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[Agent 说明](docs/agent.md)；Codex / gpt-6.1-sol 两份记录属同一模型厂商，不算多厂商兼容；四家官方端点预设与 mock 均不计实测厂商 |
 | 十类变异基准 P/R/F1 与修复复检通过率（`c315d12`） | 已验证 | [存档结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)；标注范围内各 100%，插件孔修复 33.3%，不代表全板准确率 |
 | 真实工程准确率/召回率、自动修复≥90%与原生 DRC 零新增 | 部分验证 | [设计目标](docs/design.md)、[变异基准](docs/benchmark.md)；尚无真实缺陷盲审，完整指标未验收 |
 | BOM 分类≥95%、报告修复可追溯率100% | 部分验证 | [BOM 测试](tests/test_bom.py)、[报告测试](tests/test_report_html.py)；功能已有，完整标注和字段审计未开展 |

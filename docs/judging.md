@@ -1,6 +1,6 @@
 # 评审速览
 
-核对日期：2026-12-05（UTC），按 `git log -5` 核对最近 5 个提交，截至 `28ebd84`。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
+核对日期：2026-12-05（UTC），按 `git log v0.2.0..HEAD` 核对 5 个提交，截至 `5dde051`。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
 ## 要求与证据
 
@@ -13,8 +13,8 @@
 | 至少 3 个可运行测试案例，附安装、命令及预期 | 已验证 | [CLI subprocess 测试](../tests/test_cli_smoke.py)、[输入夹具](../tests/fixtures/bad_board.json)、[README 案例表](../README.md#至少-3-个可运行测试)；无需桌面或 key |
 | 视频展示用户、场景、真实过程、结果及异常 | 部分验证 | [生成器](../scripts/demo/make_demo.py)、[解说 JSON](../demo/narration.json)、[分镜与混音说明](demo.md)；111.4 秒静音草稿，已实现 `--voiceover-dir` 本地混音；本次未生成配音成片，待桌面实录、解说内容核实、异常处理成片与外部发布，无已核验公开视频地址 |
 | README 与发布简介统一标签 | 部分验证 | [README](../README.md)、[生成器](../scripts/demo/make_demo.py)已含 `#嘉立创EDA AI生态热身赛`；发布简介待核验 |
-| 模型接入与可复现材料 | 部分验证 | [Codex CLI 0.174.0 / gpt-6.1-sol 真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)；MCP 检查 6 条、试算 5 条；本次未重跑，未固定后端快照、厂商直连与计数证明 |
-| 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；四家预设均未带 key 实测，不计兼容厂商 |
+| 模型接入与可复现材料 | 部分验证 | [原 MCP 试算记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)为 6→5；新增 [Codex CLI 0.174.0 / gpt-6.1-sol 真实副本写回](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)，经 `dfm_fix_apply_copy` 写副本 4→2、复检 2，与离线 CLI 一致；限合成 EPRJ3，未固定后端快照，本次未重跑模型，原生 DRC 待桌面验证 |
+| 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；上述 Codex / gpt-6.1-sol 两份记录属同一模型厂商，不计多厂商兼容；四家预设均未带 key 实测 |
 | 离线多格式解析、规则检查与有限副本写回 | 部分验证 | [SQLite 写回测试](../tests/test_writer_eprj2.py)、[V3 写回测试](../tests/test_writer_epro2.py)、[EPRJ3 测试](../tests/test_writer_eprj3.py)；写回支持 `.eprj2`、V3 `.epro2` 和现代 `.eprj3`，不支持独立 `.epru`；限可映射动作，EPRJ3 为生成夹具证据，无全面兼容结论 |
 | 桌面修改、保存、重开与原生 DRC | 待桌面验证 | [Windows 入口](../scripts/desktop/run_windows.ps1)、[runner](../dfm_agent/desktop.py)、[桌面记录](desktop-verify.md)；mock / dry-run 不代表实机闭环 |
 | Gerber 落盘与独立查看器复核 | 待桌面验证 | [runner](../dfm_agent/desktop.py)、[桌面说明](desktop-verify.md)；尚无真实导出内容复核证据 |
@@ -26,11 +26,11 @@
 
 | 提交与功能 | 状态 | 仓库证据及验收边界 |
 | --- | --- | --- |
-| `28ebd84`：钻孔证据与 EPRJ3 一键体验 | 已验证 | [钻孔测试](../tests/test_rules_drill.py)、[体验测试](../tests/test_quickstart_eprj3.py)；孔对阈值沿用，孔边 warning 借用铜边阈值，非官方钻孔制造限值；合成 EPRJ3 本机实跑 4→2，详见下文 |
-| `2c7bf36`：中文解说与本地混音、官方 EPRJ3 空白模板样例 | 部分验证 | [解说 JSON](../demo/narration.json)、[生成器](../scripts/demo/make_demo.py)、[模板记录](field-test.md)、[解析测试](../tests/test_parser_eprj3.py)；支持 `--voiceover-dir`，本次未验收混音成片；空白模板不证明真实布线工程全面兼容 |
-| `962eefc`：README 状态与目标验收表更新 | 已验证 | [功能列表](../README.md#功能列表)、[目标验收表](../README.md#目标验收表)；文档逐项指向证据，不等于完整目标验收 |
-| `40d162c`：EPRJ3 文件夹离线写回 | 部分验证 | [writer](../dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](../tests/test_writer_eprj3.py)、`test_fix_cli_dispatches_folder_project_writeback`；复制整目录，仅改 `pcb/*.epcb2` LINE `width` / VIA `viaDiameter`，原件和其余文件哈希不变，输出重解析复检；桌面重开未完成 |
-| `21d6cdd`：官方格式 skill 与两个官方技能联用 | 部分验证 | [skill/SKILL.md](../skill/SKILL.md)、[MCP 文档](mcp.md)；列明 easyeda-eprj3 / easyeda-cli 联用、失败处理；文档不等于实机成功 |
+| `5dde051`：角度容差、重叠铜带过滤与真实 MCP 副本写回 | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[真实模型记录](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)；默认角容差 0.01°，过滤复核中的两条误报；8 工程 10 PCB 本机只读重跑合计 5 条，基线 211→5；MCP 写副本 4→2 与离线一致，同厂商，桌面原生 DRC 未执行 |
+| `25c7581`：报告启发式小节与 SVG 顶点标记 | 已验证 | [报告测试](../tests/test_report_heuristics.py)；HTML 单列“启发式提示（非制造违规）”、角度与筛查阈值，SVG 标顶点，不计违规总数；[逐条复核](field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条记录：5 条明确几何命中、2 条数值/重叠误报，非制造验收 |
+| `677ec5e`：过滤 T 型汇合和极短端段 | 已验证 | [锐角实现](../dfm_agent/rules/acute_angle.py)、[锐角测试](../tests/test_rules_acute_angle.py)、[实测记录](field-test.md)；恰有两条同网同层线相接，端段默认至少为自身线宽两倍；中间结果 211→7 |
+| `d83fa72`：移除旧 45° 折线误报，改可选启发式 | 已验证 | [引擎](../dfm_agent/rules/engine.py)、[锐角测试](../tests/test_rules_acute_angle.py)；`check --heuristics` 启用，结果单列 `heuristics`，不计入制造违规总数 |
+| `2d0588e`：新增锐角启发式与丝印压焊盘回归 | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[制造规则测试](../tests/test_rules_manufacturing.py)；锐角默认关闭，未核实为制造限值 |
 
 钻孔阈值来源与近似以 [rules.md](rules.md#钻孔孔壁检查2026-12-05) 为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm；中心距减两个孔半径，同网也检查，每对只报一次。新增 `objects` 数组含对象索引、孔中心及孔径，不冒充原生 ID。
 
@@ -54,7 +54,7 @@ dfm-agent fix "工程.eprj3" --apply --profile 2layer --edge cnc -o "修复后.e
 dfm-agent report "工程.eprj3" --fixed "修复后.eprj3" -o "修复对比.html"
 ```
 
-MCP `dfm_fix_plan` 始终只做内存试算；写回副本须走本地 `fix --apply`。官方技能联用细节见 [skill/SKILL.md](../skill/SKILL.md)，桌面结果须另行保存证据。
+MCP `dfm_fix_plan` 始终只做内存试算；写回副本可走 `dfm_fix_apply_copy` 或本地 `fix --apply`，真实 MCP 证据见[副本写回记录](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)。官方技能联用细节见 [skill/SKILL.md](../skill/SKILL.md)，桌面结果须另行保存证据。
 
 ## 三条可运行案例
 
@@ -73,6 +73,8 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本须走本地 `fix --ap
 按 [MCP 接入](mcp.md)配置宿主后，使用有对应权限的模型，仅调用 `dfm_check` 与 `dfm_fix_plan` 读取仓库 bad_board 夹具，参数固定为 `profile=2layer, edge=cnc`，核对 [真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)中的 6→5 结果。存档时间 2026-12-05 02:08 CST 即 2026-12-04 18:08 UTC，本次未重跑模型。
 
 四家国产厂商后续应固定同一提交、同一夹具，按 [Agent 说明](agent.md)带 key 运行，保存厂商、模型 ID/版本、真实工具回执与离线规则比对；mock、配置预设和离线模板不计真实厂商实测。
+
+新增[真实副本写回存档](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)：Codex + gpt-6.1-sol 经 MCP `dfm_check` → `dfm_fix_apply_copy` → `dfm_check`，合成 EPRJ3 违规 4→2，线宽与过孔外径两项修改及离线复检一致；路径错误及重试已保留。两份存档属同一模型厂商，不能计为多厂商兼容；`desktop_verified=false`，桌面原生 DRC 仍待桌面验证，本次文档核对未重跑模型。
 
 ## 3 分钟体验路径
 
@@ -104,8 +106,8 @@ python -m dfm_agent try --format eprj3 -o /tmp/x
 
 | 检查命令 | 实际结果 |
 | --- | --- |
-| `python -m pytest -q` | `428 passed, 19 warnings in 59.20s` |
+| `python -m pytest -q` | `596 passed, 19 warnings in 66.28s (0:01:06)` |
 | `python -m ruff check .` | `All checks passed!` |
-| `bash scripts/ci_local.sh` | `405 passed, 23 skipped in 27.27s` |
+| `bash scripts/ci_local.sh` | `573 passed, 23 skipped in 33.73s` |
 
 完整 pytest 使用本机可用样例；19 条警告为未支持图元及旧多板接口诊断，非失败。[本地脚本](../scripts/ci_local.sh)将外部工程目录指向不存在的临时路径；23 项因缺少外部样例跳过，跳过不计验证通过。EPRJ3 生成夹具测试属于本次通过范围，但可选官方格式校验分支未单独确认执行，不能记为本次官方校验通过。远端 Python 版本矩阵不由本地结果证明；耗时随环境变化。

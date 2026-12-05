@@ -37,7 +37,10 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
         "project": {
             "type": "string",
             "minLength": 1,
-            "description": "Input .json Board, .eprj2/.epro2 file or .eprj3 directory under --root",
+            "description": (
+                "Input .json Board, .eprj2/.epro2 file or .eprj3 directory under --root or --output-dir; "
+                "relative paths try --root first, then --output-dir if missing"
+            ),
         }
     }
     if rules:
@@ -137,13 +140,29 @@ class Server:
         path = Path(value).expanduser()
         if ".." in path.parts:
             raise ValueError("parent traversal is not allowed")
-        if not path.is_absolute():
-            path = self.root / path
-        _no_links(path)
-        path = path.resolve(strict=True)
-        _inside(path, self.root)
+        if path.is_absolute():
+            candidates = [(path, self.root if path.is_relative_to(self.root) else self.output_dir)]
+        else:
+            candidates = [(base / path, base) for base in (self.root, self.output_dir)]
+        for candidate, base in candidates:
+            _no_links(candidate)
+            _inside(candidate.resolve(), base)
+            try:
+                path = candidate.resolve(strict=True)
+            except FileNotFoundError:
+                continue
+            _inside(path, base)
+            break
+        else:
+            raise FileNotFoundError("未找到输入路径，已尝试：" + "、".join(str(p) for p, _ in candidates))
         if path.is_dir():
             if path.suffix.lower() != ".eprj3":
+                projects = [p for p in path.iterdir() if p.suffix.lower() == ".eprj3" and p.is_dir()]
+                if len(projects) == 1:
+                    child = projects[0]
+                    _no_links(child)
+                    _inside(child.resolve(strict=True), base)
+                    raise ValueError(f"输入目录必须是 .eprj3 工程；发现唯一的 .eprj3 子目录，请使用：{child}")
                 raise ValueError("input directory must be an .eprj3 project")
             # The folder parser recursively reads JSON. Check the whole tree,
             # without following directory links, before handing it to the parser.

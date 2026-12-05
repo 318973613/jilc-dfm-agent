@@ -204,6 +204,105 @@ def test_bad_input_paths(session, tmp_path, path):
     assert not output.exists()
 
 
+@pytest.mark.parametrize("tool", ["dfm_stats", "dfm_check", "dfm_fix_plan"])
+def test_read_tools_resolve_output_relative_and_absolute_paths(session, tool):
+    client, _, output, board = session
+    output.mkdir()
+    copied = output / "子目录" / board.name
+    copied.parent.mkdir()
+    shutil.copyfile(board, copied)
+    client.initialize()
+    expected = value(client.call(tool, project=board.name))
+    assert value(client.call(tool, project=str(copied.relative_to(output)))) == expected
+    assert value(client.call(tool, project=str(copied))) == expected
+
+
+def test_input_path_root_precedes_output_and_only_missing_paths_fall_back(session):
+    client, _, output, board = session
+    output.mkdir()
+    copied = output / board.name
+    copied.write_text("{broken", encoding="utf-8")
+    client.initialize()
+    assert value(client.call("dfm_stats", project=board.name))["counts"]["tracks"] == 3
+    shutil.copyfile(board, copied)
+    board.write_text("{broken", encoding="utf-8")
+    assert "JSONDecodeError" in rejected(client.call("dfm_stats", project=board.name))
+
+
+def test_missing_relative_input_lists_both_attempts_in_chinese(session):
+    client, root, output, _ = session
+    client.initialize()
+    message = rejected(client.call("dfm_check", project="不存在.eprj3"))
+    assert "未找到输入路径，已尝试：" in message
+    assert str(root / "不存在.eprj3") in message
+    assert str(output / "不存在.eprj3") in message
+    assert message.index(str(root)) < message.index(str(output))
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("base", ["root", "output"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_input_fallback_rejects_links(session, tmp_path, base, dangling):
+    client, root, output, board = session
+    output.mkdir()
+    target = tmp_path / "outside.json" if dangling else board
+    symlink(target, (root if base == "root" else output) / "linked.json")
+    if base == "root":
+        shutil.copyfile(board, output / "linked.json")
+    client.initialize()
+    assert "symbolic links/junctions" in rejected(client.call("dfm_check", project="linked.json"))
+
+
+def test_input_fallback_rejects_replaced_output_directory(session, tmp_path):
+    client, _, output, board = session
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    shutil.copyfile(board, elsewhere / board.name)
+    client.initialize()
+    # Ensure startup has completed before replacing the configured directory.
+    symlink(elsewhere, output, target_is_directory=True)
+    assert "symbolic links/junctions" in rejected(client.call("dfm_check", project=str(output / board.name)))
+    assert "symbolic links/junctions" in rejected(client.call("dfm_check", project="missing.json"))
+
+
+def test_output_project_members_still_reject_links(session):
+    client, _, output, board = session
+    folder = output / "copy.eprj3"
+    folder.mkdir(parents=True)
+    symlink(board, folder / "pcb.json")
+    client.initialize()
+    assert "symbolic links/junctions" in rejected(client.call("dfm_check", project=folder.name))
+
+
+@pytest.mark.parametrize("base", ["root", "output"])
+def test_plain_directory_hints_unique_eprj3_without_running_it(session, base):
+    client, root, output, _ = session
+    parent = (root if base == "root" else output) / "普通目录"
+    parent.mkdir(parents=True)
+    child = make_eprj3_dfm_fixture(parent / "工程.eprj3")
+    (parent / "ignored.eprj3").write_text("not a directory", encoding="utf-8")
+    before = snapshot(parent)
+    client.initialize()
+    message = rejected(client.call("dfm_check", project=parent.name))
+    assert "发现唯一的 .eprj3 子目录，请使用：" in message
+    assert str(child) in message
+    assert snapshot(parent) == before
+    assert value(client.call("dfm_stats", project=str(child)))["units"] == "mm"
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_plain_directory_does_not_hint_without_unique_eprj3(session, count):
+    client, root, _, _ = session
+    parent = root / "ordinary"
+    parent.mkdir()
+    for index in range(count):
+        (parent / f"project{index}.eprj3").mkdir()
+    client.initialize()
+    message = rejected(client.call("dfm_check", project=parent.name))
+    assert "input directory must be an .eprj3 project" in message
+    assert "请使用" not in message
+
+
 @pytest.mark.parametrize("destination", ["../escape.svg", "wrong.eprj2", "wrong.json", "../outputs/a.svg"])
 def test_bad_output_paths(session, destination):
     client, _, output, board = session
@@ -404,6 +503,14 @@ def test_fix_apply_copy_formats_and_disk_recheck(session, suffix):
     assert result["violations_after"] < result["violations_before"]
     assert snapshot(source) == original
     saved = snapshot(destination)
+    server = Server(root, output)
+    assert server.input_path(destination.name) == destination
+    assert server.input_path(str(destination)) == destination
+    # The multi-PCB .epro2 fixture uses parse_all above; read tools use parse().
+    if suffix != ".epro2":
+        rechecked = value(client.call("dfm_check", project=destination.name, profile="4layer", edge="vcut"))
+        assert rechecked == value(client.call("dfm_check", project=str(destination), profile="4layer", edge="vcut"))
+        assert len(rechecked["violations"]) == result["violations_after"]
     rejected(client.call("dfm_fix_apply_copy", project=source.name, output=str(destination)))
     assert snapshot(destination) == saved
     assert not list(output.glob(".dfm-mcp-*"))
