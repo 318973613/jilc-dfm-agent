@@ -43,30 +43,29 @@ def _apply_and_check(board, suggestion):
 def test_try_eprj3_via_direction_value_and_recheck(demo):
     _, board = demo
     before = board.to_dict()
-    s = _suggestion(board, 'drill_to_board_edge', 'via:0')
-    assert s['move']['delta_mm'] == pytest.approx([0, -25.8524], abs=1.01e-6)
-    assert s['move']['target_mm'][0] == pytest.approx([38.1, -.4524], abs=1.01e-6)
-    assert s['move']['target_mil'][0] == pytest.approx([1500, -.4524 / .0254], abs=1.01e-6)
+    s = _suggestion(board, 'drill_to_board_edge', 'via:1')
+    assert s['move']['delta_mm'] == pytest.approx([-1.25, 0], abs=1.01e-6)
+    assert s['move']['target_mm'][0] == pytest.approx([79.55, 30], abs=1.01e-6)
+    assert s['move']['target_mil'][0] == pytest.approx([79.55 / .0254, 30 / .0254], abs=1.01e-6)
     _apply_and_check(board, s)
     fixed, _ = apply_plan(board, plan(board))
-    assert fixed.vias[0].xy == board.vias[0].xy
+    assert fixed.vias[1].xy == board.vias[1].xy
     assert board.to_dict() == before
 
 
 def test_try_eprj3_track_direction_endpoints_and_recheck(demo):
     _, board = demo
-    s = _suggestion(board, 'outside_board', 'track:0')
-    assert s['move']['delta_mm'] == pytest.approx([0, -2.5654], abs=1.01e-6)
-    for actual, expected in zip(s['move']['target_mil'], [[100, -1], [1000, -1]], strict=True):
+    s = _suggestion(board, 'copper_to_board_edge', 'track:1')
+    assert s['move']['delta_mm'] == pytest.approx([0, .225], abs=1.01e-6)
+    for actual, expected in zip(s['move']['target_mm'], [[22, .425], [32, .425]], strict=True):
         assert actual == pytest.approx(expected, abs=1.01e-6)
-    assert [p['endpoint'] for p in s['move']['outside_points']] == ['start', 'end']
-    assert [p['outside_distance_mm'] for p in s['move']['outside_points']] == pytest.approx([2.54, 2.54])
+    assert s['move']['outside_points'] == []
     _apply_and_check(board, s)
 
 
 def test_track_single_outside_endpoint(demo):
     _, board = demo
-    board.tracks[0].points = [(2.54, -2.54), (-.254, -2.54)]
+    board.tracks[0].points = [(2.54, 10), (-.254, 10)]
     s = _suggestion(board, 'outside_board', 'track:0')
     assert s['move']['delta_mm'] == pytest.approx([.2794, 0], abs=1.01e-6)
     assert s['move']['outside_points'][0]['point_index'] == 1
@@ -118,7 +117,7 @@ def test_cli_json_backward_compatible_and_reports(demo, tmp_path):
     text = subprocess.run(args + ['--format', 'text'], capture_output=True, text=True, check=True).stdout
     html = create_report(board, path, tmp_path / 'report.html').read_text()
     for report in (text, html):
-        assert '人工处理建议' in report and 'dx=' in report and 'mil' in report and '越出' in report
+        assert '人工处理建议' in report and 'dx=' in report and 'mil' in report and '最短平移' in report
 
 
 def test_negative_zero_and_six_decimal_output(demo):

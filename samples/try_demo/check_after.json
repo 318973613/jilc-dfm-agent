@@ -1,0 +1,50 @@
+{
+  "units": "mm",
+  "layers": 2,
+  "copper": "1oz",
+  "profile": "2layer",
+  "profile_source": "auto(检测到2层)",
+  "detected_copper_layer_count": 2,
+  "edge": "cnc",
+  "process": "standard",
+  "violations": [
+    {
+      "rule_id": "copper_to_board_edge",
+      "severity": "warning",
+      "object": "track:1",
+      "measured_mm": 0.075,
+      "threshold_mm": 0.3,
+      "location": [
+        22.0,
+        0.2
+      ],
+      "source": "https://www.jlc.com/portal/1/serviceGuide"
+    },
+    {
+      "rule_id": "drill_to_board_edge",
+      "severity": "warning",
+      "object": "via:1",
+      "object_id": "via:1",
+      "location": [
+        80.8,
+        30.0
+      ],
+      "hole_diameter_mm": 0.3,
+      "edge_segment_mm": [
+        [
+          80.0,
+          3.0
+        ],
+        [
+          80.0,
+          57.0
+        ]
+      ],
+      "measured_mm": -0.95,
+      "threshold_mm": 0.3,
+      "source": "approximation:copper_to_board_edge",
+      "message": "钻孔/过孔孔壁到板边：近似借用 copper_to_board_edge 阈值（CNC 0.3，V割0.4），孔壁专用官方数值待核实；非官方钻孔制造限值。",
+      "approximation": "unverified drill-to-edge limit borrowed from copper_to_board_edge; circular drill model; slot geometry unavailable"
+    }
+  ]
+}

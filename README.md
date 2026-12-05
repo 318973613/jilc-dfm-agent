@@ -55,6 +55,8 @@
 
 [打开离线 HTML 示例](docs/report_preview.html)（由 `dfm-agent try --format eprj3` 生成，修复前后 4 → 2 条违规）。
 
+原创演示板包含 80×60 mm 圆角板框、LQFP-48 MCU、0603 阻容、USB、4 个安装孔和顶底层 45° 走线。两种格式均为 4→2；[当前检查样例](samples/try_demo/README.md)与[具体坐标及故意板外孔说明](docs/quickstart.md)。
+
 无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
 
 默认不传 `--format` 时生成 EPRJ2；EPRJ3 生成最小文件夹工程。2026-12-05（UTC）本机实际执行以下等价模块命令：

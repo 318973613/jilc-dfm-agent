@@ -1,5 +1,6 @@
 # 真实运行：dfm-agent agent --backend codex-cli
 
+> 此处保留当时旧版稀疏演示板的真实模型调用记录，不改写历史输出。当前演示板已扩充为 80×60 mm，仍为 4→2；当前对象坐标与预期见 [quickstart](../../docs/quickstart.md) 及 [最新离线检查](../try_demo/check_before.json)。
 - 日期：2026-12-05 11:45 CST；Codex CLI 0.174.0；模型 gpt-6.1-sol（用户自己的 Codex 配置，后端不读取密钥）。
 - 输入：`python -m dfm_agent try --format eprj3 -o agentreal` 生成的 EPRJ3 演示工程。
 - 命令：`python -m dfm_agent agent agentreal/demo.eprj3 '检查工程，自动修复可修复项写副本并复检，报告人工处理项' --backend codex-cli --profile 2layer --edge cnc`，退出码 0。

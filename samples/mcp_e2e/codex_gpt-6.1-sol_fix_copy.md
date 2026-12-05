@@ -1,5 +1,6 @@
 # 真实模型端到端：Codex CLI + MCP 修复 EPRJ3 副本
 
+> 此处保留当时旧版稀疏演示板的真实模型调用记录，不改写历史输出。当前演示板已扩充为 80×60 mm，仍为 4→2；当前对象坐标与预期见 [quickstart](../../docs/quickstart.md) 及 [最新离线检查](../try_demo/check_before.json)。
 - 日期：2026-12-05；Codex CLI 0.174.0；模型 gpt-6.1-sol。
 - 使用正常加载的 Codex 配置，通过 -c 覆盖 mcp_servers.dfm.command=python 和 args=[-m, dfm_agent.mcp_server, --root, /tmp, --output-dir, /tmp/mcpdemo-mcp-results]；未记录或输出任何密钥。
 - 演示工程由 python -m dfm_agent try --format eprj3 -o /tmp/mcpdemo 生成。MCP 要求目录名以 .eprj3 结尾，故把生成目录移至 /tmp/mcpdemo.eprj3；实际源工程为 mcpdemo.eprj3/demo.eprj3。

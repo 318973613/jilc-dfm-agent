@@ -119,7 +119,7 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本可走 `dfm_fix_apply_
 
 1. **0:00–0:30** 安装：`python -m pip install -e .`。
 2. **0:30–1:30** 执行：`dfm-agent try --format eprj3 -o out/judging-demo/`。使用全新目录，无需外部工程、桌面或 key；默认不传 `--format` 则生成 EPRJ2。
-3. **1:30–2:30** 打开 `out/judging-demo/report.html`，查看原创合成文件夹工程、违规定位、实际副本修复前后对比、独立复检和人工复核项。EPRJ3 预期 4→2，证据见 [体验测试](../tests/test_quickstart_eprj3.py)；默认 EPRJ2 为 6→4，见 [test_try_command](../tests/test_quickstart_cmd.py)。
+3. **1:30–2:30** 打开 `out/judging-demo/report.html`，查看原创合成文件夹工程、违规定位、实际副本修复前后对比、独立复检和人工复核项。EPRJ3 预期 4→2，证据见 [体验测试](../tests/test_quickstart_eprj3.py)；默认 EPRJ2 同样为 4→2，见 [test_try_command](../tests/test_quickstart_cmd.py)。
 4. **2:30–3:00** 对照本页状态、[模型存档](../samples/mcp_e2e/codex_gpt-6.1-sol.md)与[视频分镜](demo.md)，确认待桌面、待 key 和待发布项。
 
 后续桌面路线按 [Windows 指南](user-guide-windows.md)在工程副本上执行，保存真实重开、原生 DRC、Gerber 落盘与查看器证据。

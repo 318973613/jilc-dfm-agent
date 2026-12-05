@@ -49,12 +49,10 @@ def test_try_command(tmp_path):
     assert before["profile"] == summary["profile"] == "2layer"
     assert {
         "min_track_width",
-        "min_clearance",
         "min_via_annular_ring",
-        "min_silk_width",
-        "min_silk_height",
         "copper_to_board_edge",
     } <= {v["rule_id"] for v in before["violations"]}
+    assert (summary["violations_before"], summary["violations_after"]) == (4, 2)
     # Compare native records against a fresh synthesis, independently of summary.
     reference = generate_demo(tmp_path / "reference.eprj2")
     with sqlite3.connect(source) as db, sqlite3.connect(reference) as expected:
