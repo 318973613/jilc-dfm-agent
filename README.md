@@ -15,7 +15,7 @@
 
 ## 功能列表
 
-以下于 2026-12-05 按 `git log v0.2.0..HEAD`（截至 `5dde051`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
+以下于 2026-12-05 按 `git log -12`（截至 `60c96b0`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
 
 | 功能 | 状态 | 仓库证据与边界 |
 | --- | --- | --- |
@@ -31,6 +31,13 @@
 | 中文解说稿与本地配音混音（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)支持 `--voiceover-dir`；本次未生成配音成片，桌面实录与发布仍待完成 |
 | 十类变异基准与静态检查（`c315d12`、`b291406`） | 已验证 | [基准结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)、[ruff 配置](pyproject.toml)；标注范围内指标不代表真实全板准确率 |
 | MCP 六工具与官方格式 skill 联用说明（`21d6cdd`、`5dde051`） | 部分验证 | [MCP 测试](tests/test_mcp_server.py)、[真实 Codex + gpt-6.1-sol 写副本](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[联用说明](docs/mcp.md)；`dfm_fix_apply_copy` 4→2 与离线一致，完整桌面链路未验证 |
+| `dfm-agent rules` 规则目录与中文帮助（`d1ce84b`） | 已验证 | [规则 CLI 测试](tests/test_cli_rules.py)、[命令实现](dfm_agent/cli.py)、[规则说明](docs/rules.md)；列出阈值、来源、核实状态及修复能力 |
+| `check --format sarif` 输出（`1d38711`） | 已验证 | [SARIF 测试](tests/test_sarif.py)、[序列化实现](dfm_agent/sarif.py)、[CI 接入说明](docs/ci-integration.md)；输出 SARIF 2.1.0 |
+| 本仓库 DFM SARIF 上传 Code Scanning（`46137b7`） | 已验证 | [工作流](.github/workflows/dfm-sarif.yml)、[提交 46137b7 的成功运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)；运行名 `DFM SARIF demo`，结论 success |
+| 本地覆盖率报告 82.72%（`5fca81f`） | 已验证 | [覆盖率实测与限制](docs/testing.md)；为本地全量样例结果，不代表 CI 环境覆盖率 |
+| README EPRJ3 体验 GIF（`5fca81f`） | 已验证 | [README 演示图](docs/img/try.gif)、[生成脚本](scripts/demo/make_try_gif.py)；展示 `try --format eprj3` 真实终端输出 |
+| `agent --backend codex-cli`（`60c96b0`） | 部分验证 | [后端测试](tests/test_agent_codex_backend.py)、[实现](dfm_agent/agent/codex_backend.py)、[使用说明](docs/agent.md)；真实运行记录：待真实运行记录 |
+| 贡献指南与 Issue 模板（`60c96b0`） | 已验证 | [贡献指南](CONTRIBUTING.md)、[缺陷模板](.github/ISSUE_TEMPLATE/bug_report.md)、[规则需求模板](.github/ISSUE_TEMPLATE/rule_request.md) |
 | Windows 保存、原生 DRC、Gerber | 待桌面验证 | [桌面入口](scripts/desktop/run_windows.ps1)、[验证记录](docs/desktop-verify.md)；mock 不代表实机成功 |
 | 多厂商模型真实兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[模型说明](docs/agent.md)；Codex / gpt-6.1-sol 记录属同一模型厂商，不算多厂商兼容；四家预设与 mock 不计真实兼容厂商 |
 
@@ -124,7 +131,9 @@ Windows 可用 `.venv\Scripts\Activate.ps1` 激活环境。安装后 `dfm-agent`
 
 ```bash
 dfm-agent stats tests/fixtures/bad_board.json
+dfm-agent rules
 dfm-agent check tests/fixtures/bad_board.json --profile 2layer --edge cnc
+dfm-agent check tests/fixtures/bad_board.json --format sarif > /tmp/dfm.sarif
 dfm-agent fix tests/fixtures/bad_board.json --dry-run
 dfm-agent bom tests/fixtures/bom_bad.json --snapshot data/jlc_parts_snapshot.csv
 # 强制使用离线模板，不访问模型服务
@@ -195,9 +204,9 @@ python -m pip install -e '.[dev]'
 python -m pytest -q -rs
 ```
 
-2026-12-05（UTC）本机实际执行 `python -m pytest -q`，输出为 **596 passed, 19 warnings in 66.28s (0:01:06)**，退出码 0。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
+2026-12-05（UTC）本机实际执行 `bash scripts/ci_local.sh`，输出为 **610 passed, 23 skipped, 1 warning in 39.47s**，退出码 0。23 项因脚本隐藏外部样例而跳过，不计通过；1 条警告为未注册的 `slow` 标记，耗时随环境变化。
 
-本地复现缺少外部工程的 CI 场景可运行 `bash scripts/ci_local.sh`（先安装上述开发依赖）。[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
+[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
 
 以下五例均由 [tests/test_cli_smoke.py](tests/test_cli_smoke.py) 使用 subprocess 实际运行，每例分别覆盖模块入口和安装后的 `dfm-agent`；该文件还覆盖中文摘要、vendor 离线降级、SVG 等行为。表内命令均预期退出码 0。
 
@@ -319,6 +328,14 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 
 `DFM_MODEL` 可覆盖默认模型，`DFM_API_KEY_ENV` 指定密钥变量名；选择四家厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`，避免误发到旧中转。不选 vendor 或指定 `--vendor openai` 时支持原有通用配置和 `--api responses`。默认模型只是配置预设，可用性、地域与工具能力以控制台为准。缺密钥或调用失败会标注离线降级。完整优先级、地域配置和验证记录见 [Agent 文档](docs/agent.md)。
 
+另可通过 `agent --backend codex-cli` 使用本机已安装并登录的 Codex CLI，经 MCP 检查并写入独立修复副本后复检：
+
+```bash
+dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理项' --backend codex-cli --profile 2layer --edge cnc
+```
+
+后端回归测试使用假 Codex；该后端的真实运行记录：待真实运行记录。参数、写回边界和失败回退见 [Agent 文档](docs/agent.md)。
+
 ## 目标验收表
 
 状态统一为：**已验证**（限定证据范围）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。
@@ -346,7 +363,7 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | 中文 Agent、离线模板和模型工具循环 | 已验证 | [Agent 测试](tests/test_agent.py)；本地 HTTP mock / Fake，不代表真实厂商兼容 |
 | SVG、HTML 与修复前后对比（`ef4eca7`） | 已验证 | [预览测试](tests/test_render.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)；独立复检、前后值、并排板图，非手机实机验证 |
 | MCP stdio 六工具与路径约束 | 已验证 | [MCP 子进程测试](tests/test_mcp_server.py)；含 `dfm_fix_apply_copy`，握手、调用、拒绝覆盖 |
-| Codex CLI + gpt-6.1-sol 经 MCP 真实调用 | 已验证 | [历史试算 6→5](samples/mcp_e2e/codex_gpt-6.1-sol.md)、[真实写副本 4→2](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)；`dfm_fix_apply_copy` 实际修改线宽/过孔外径，MCP 复检与离线 CLI 一致；限合成 EPRJ3，同一模型厂商，未固定后端快照，本次未重跑模型，桌面原生 DRC 待桌面验证 |
+| Codex CLI + gpt-6.1-sol 经 MCP 真实调用 | 已验证 | [历史试算 6→5](samples/mcp_e2e/codex_gpt-6.1-sol.md)、[真实写副本 4→2](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[`agent --backend codex-cli` 实跑 4→2](samples/agent_codex_cli/codex_gpt-6.1-sol.md)；`dfm_fix_apply_copy` 实际修改线宽/过孔外径，MCP 复检与离线 CLI 一致；限合成 EPRJ3，同一模型厂商，未固定后端快照，本次未重跑模型，桌面原生 DRC 待桌面验证 |
 | skill 官方格式对齐与两个官方技能联用（`21d6cdd`） | 部分验证 | [skill/SKILL.md](skill/SKILL.md)、[MCP 文档](docs/mcp.md)；文档已列联用流程，未证明完整桌面执行成功 |
 | Claude Code / Cursor 接入与 skill 桌面联动 | 待桌面验证 | [接入配置](docs/mcp.md)、[技能文件](skill/SKILL.md)；真实宿主未验证 |
 | Windows 一键桌面验证、保存与原生 DRC | 待桌面验证 | [Windows 入口](scripts/desktop/run_windows.ps1)、[mock 测试](tests/test_desktop_workflow.py)、[桌面记录](docs/desktop-verify.md)；实机闭环未完成 |

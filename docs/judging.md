@@ -1,6 +1,6 @@
 # 评审速览
 
-核对日期：2026-12-05（UTC），按 `git log v0.2.0..HEAD` 核对 5 个提交，截至 `5dde051`。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
+核对日期：2026-12-05（UTC），依据 `git log -12` 核对截至 `60c96b0` 的近期变更。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
 ## 要求与证据
 
@@ -13,7 +13,11 @@
 | 至少 3 个可运行测试案例，附安装、命令及预期 | 已验证 | [CLI subprocess 测试](../tests/test_cli_smoke.py)、[输入夹具](../tests/fixtures/bad_board.json)、[README 案例表](../README.md#至少-3-个可运行测试)；无需桌面或 key |
 | 视频展示用户、场景、真实过程、结果及异常 | 部分验证 | [生成器](../scripts/demo/make_demo.py)、[解说 JSON](../demo/narration.json)、[分镜与混音说明](demo.md)；111.4 秒静音草稿，已实现 `--voiceover-dir` 本地混音；本次未生成配音成片，待桌面实录、解说内容核实、异常处理成片与外部发布，无已核验公开视频地址 |
 | README 与发布简介统一标签 | 部分验证 | [README](../README.md)、[生成器](../scripts/demo/make_demo.py)已含 `#嘉立创EDA AI生态热身赛`；发布简介待核验 |
-| 模型接入与可复现材料 | 部分验证 | [原 MCP 试算记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)为 6→5；新增 [Codex CLI 0.174.0 / gpt-6.1-sol 真实副本写回](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)，经 `dfm_fix_apply_copy` 写副本 4→2、复检 2，与离线 CLI 一致；限合成 EPRJ3，未固定后端快照，本次未重跑模型，原生 DRC 待桌面验证 |
+| 模型接入与可复现材料 | 部分验证 | [原 MCP 试算记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)为 6→5；新增 [Codex CLI 0.174.0 / gpt-6.1-sol 真实副本写回](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)，经 `dfm_fix_apply_copy` 写副本 4→2、复检 2，与离线 CLI 一致；[`agent --backend codex-cli` 实跑记录](../samples/agent_codex_cli/codex_gpt-6.1-sol.md)同为 4→2；限合成 EPRJ3，未固定后端快照，本次未重跑模型，原生 DRC 待桌面验证 |
+| `dfm-agent rules` 规则目录与 `check --format sarif` | 已验证 | [规则 CLI 测试](../tests/test_cli_rules.py)、[SARIF 测试](../tests/test_sarif.py)、[SARIF 接入说明](ci-integration.md)；规则目录和 SARIF 2.1.0 输出有自动化测试 |
+| 本仓库 DFM SARIF 上传 Code Scanning | 已验证 | [工作流](../.github/workflows/dfm-sarif.yml)、[提交 46137b7 成功运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)；运行名 `DFM SARIF demo`，结论 success |
+| 覆盖率记录与 README 演示 GIF | 已验证 | [82.72% 本地覆盖率说明](testing.md)、[README](../README.md) 顶部 [EPRJ3 演示 GIF](../docs/img/try.gif)；覆盖率为本地全量样例结果 |
+| `agent --backend codex-cli` 与贡献指南 | 部分验证 | [后端实现](../dfm_agent/agent/codex_backend.py)、[假 CLI 回归测试](../tests/test_agent_codex_backend.py)、[Agent 文档](agent.md)、[贡献指南](../CONTRIBUTING.md)；真实运行记录：待真实运行记录 |
 | 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；上述 Codex / gpt-6.1-sol 两份记录属同一模型厂商，不计多厂商兼容；四家预设均未带 key 实测 |
 | 离线多格式解析、规则检查与有限副本写回 | 部分验证 | [SQLite 写回测试](../tests/test_writer_eprj2.py)、[V3 写回测试](../tests/test_writer_epro2.py)、[EPRJ3 测试](../tests/test_writer_eprj3.py)；写回支持 `.eprj2`、V3 `.epro2` 和现代 `.eprj3`，不支持独立 `.epru`；限可映射动作，EPRJ3 为生成夹具证据，无全面兼容结论 |
 | 桌面修改、保存、重开与原生 DRC | 待桌面验证 | [Windows 入口](../scripts/desktop/run_windows.ps1)、[runner](../dfm_agent/desktop.py)、[桌面记录](desktop-verify.md)；mock / dry-run 不代表实机闭环 |
@@ -22,15 +26,22 @@
 
 仓库目前没有 LICENSE，公开可读不等于明确开源授权，见 [README 许可证说明](../README.md#许可证)。报名账号、赛道选择、原创权属与材料持续可访问性不由本地测试证明。
 
-## 最近 5 个提交的功能核对
+## 最近 12 个提交的功能核对
 
 | 提交与功能 | 状态 | 仓库证据及验收边界 |
 | --- | --- | --- |
+| `60c96b0`：`agent --backend codex-cli`、贡献指南与 Issue 模板 | 部分验证 | [后端测试](../tests/test_agent_codex_backend.py)使用假 Codex 覆盖工具循环、超时与失败回退；[实现](../dfm_agent/agent/codex_backend.py)、[Agent 文档](agent.md)、[贡献指南](../CONTRIBUTING.md)已补齐；真实运行记录：待真实运行记录 |
+| `5fca81f`：覆盖率报告与 README EPRJ3 GIF | 已验证 | [覆盖率说明](testing.md)记录本地 82.72%；[GIF](../docs/img/try.gif)展示真实 `try --format eprj3` 终端输出；[CI 配置](../.github/workflows/ci.yml)收集覆盖率 artifact |
+| `46137b7`：本仓库 DFM SARIF 上传 Code Scanning | 已验证 | [工作流](../.github/workflows/dfm-sarif.yml)；[Actions 运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)对应提交 `46137b7`，运行名 `DFM SARIF demo` 且已成功 |
+| `1d38711`：`check --format sarif` 与 GitHub Actions 接入 | 已验证 | [SARIF 序列化测试](../tests/test_sarif.py)、[实现](../dfm_agent/sarif.py)、[硬件仓库集成说明](ci-integration.md)；输出 SARIF 2.1.0 |
+| `d1ce84b`：`dfm-agent rules` 与性能优化 | 已验证 | [规则 CLI 测试](../tests/test_cli_rules.py)、[规则说明](rules.md)；规则目录输出阈值、来源、核实状态和修复能力 |
+| `f460fed`：文档 CLI 命令防漂移测试 | 已验证 | [文档命令测试](../tests/test_docs_commands.py)通过 argparse 验证 README 与文档中的 `dfm-agent` 命令 |
+| `1530336`：钻孔网格预筛及修复复检优化 | 已验证 | [规则性能测试](../tests/test_rules_perf.py)、[修复性能测试](../tests/test_fix_perf.py)、[基准记录](benchmark.md)；仅覆盖记载的稀疏合成工程 |
+| `bdb6da9`：wheel / 全新 venv 打包验证与 EPRJ3 性能基准 | 已验证 | [打包测试](../tests/test_packaging.py)、[EPRJ3 基准](../benchmarks/perf_eprj3.py)、[基准说明](benchmark.md)；本地构建安装验证不代表其他平台矩阵 |
+| `41f39c0`：MCP 相对路径回退与子工程目录提示 | 已验证 | [MCP 测试](../tests/test_mcp_server.py)、[MCP 文档](mcp.md)；覆盖路径回退和子工程输入提示 |
 | `5dde051`：角度容差、重叠铜带过滤与真实 MCP 副本写回 | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[真实模型记录](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)；默认角容差 0.01°，过滤复核中的两条误报；8 工程 10 PCB 本机只读重跑合计 5 条，基线 211→5；MCP 写副本 4→2 与离线一致，同厂商，桌面原生 DRC 未执行 |
 | `25c7581`：报告启发式小节与 SVG 顶点标记 | 已验证 | [报告测试](../tests/test_report_heuristics.py)；HTML 单列“启发式提示（非制造违规）”、角度与筛查阈值，SVG 标顶点，不计违规总数；[逐条复核](field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条记录：5 条明确几何命中、2 条数值/重叠误报，非制造验收 |
 | `677ec5e`：过滤 T 型汇合和极短端段 | 已验证 | [锐角实现](../dfm_agent/rules/acute_angle.py)、[锐角测试](../tests/test_rules_acute_angle.py)、[实测记录](field-test.md)；恰有两条同网同层线相接，端段默认至少为自身线宽两倍；中间结果 211→7 |
-| `d83fa72`：移除旧 45° 折线误报，改可选启发式 | 已验证 | [引擎](../dfm_agent/rules/engine.py)、[锐角测试](../tests/test_rules_acute_angle.py)；`check --heuristics` 启用，结果单列 `heuristics`，不计入制造违规总数 |
-| `2d0588e`：新增锐角启发式与丝印压焊盘回归 | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[制造规则测试](../tests/test_rules_manufacturing.py)；锐角默认关闭，未核实为制造限值 |
 
 钻孔阈值来源与近似以 [rules.md](rules.md#钻孔孔壁检查2026-12-05) 为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm；中心距减两个孔半径，同网也检查，每对只报一次。新增 `objects` 数组含对象索引、孔中心及孔径，不冒充原生 ID。
 
@@ -106,8 +117,7 @@ python -m dfm_agent try --format eprj3 -o /tmp/x
 
 | 检查命令 | 实际结果 |
 | --- | --- |
-| `python -m pytest -q` | `596 passed, 19 warnings in 66.28s (0:01:06)` |
 | `python -m ruff check .` | `All checks passed!` |
-| `bash scripts/ci_local.sh` | `573 passed, 23 skipped in 33.73s` |
+| `bash scripts/ci_local.sh` | `610 passed, 23 skipped, 1 warning in 39.47s` |
 
-完整 pytest 使用本机可用样例；19 条警告为未支持图元及旧多板接口诊断，非失败。[本地脚本](../scripts/ci_local.sh)将外部工程目录指向不存在的临时路径；23 项因缺少外部样例跳过，跳过不计验证通过。EPRJ3 生成夹具测试属于本次通过范围，但可选官方格式校验分支未单独确认执行，不能记为本次官方校验通过。远端 Python 版本矩阵不由本地结果证明；耗时随环境变化。
+[本地脚本](../scripts/ci_local.sh)将外部工程目录指向不存在的临时路径；23 项因缺少外部样例跳过，跳过不计验证通过。1 条警告为未注册的 `slow` 标记。EPRJ3 生成夹具测试属于本次通过范围，但可选官方格式校验分支未单独确认执行，不能记为本次官方校验通过。远端 Python 版本矩阵不由本地结果证明；耗时随环境变化。

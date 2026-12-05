@@ -9,16 +9,19 @@
 | [Windows 使用指南](user-guide-windows.md) | 一键桌面验证入口与环境准备，待用户桌面实测 |
 | [MCP 与技能接入](mcp.md) | 标准库 stdio 五工具、Codex / Claude Code / Cursor 配置及 skill/，客户端接入待实测 |
 | [变异基准](benchmark.md) | 七类注入缺陷 P/R/F1、内存修复复检通过率、检查性能与适用边界 |
-| [Agent 配置与验证](agent.md) | 四家官方预设、环境变量、工具循环、真实调用边界 |
+| [Agent 配置与验证](agent.md) | 四家官方预设、环境变量、工具循环、Codex CLI 后端与真实调用边界 |
 | [单文件 HTML 报告](report.md) | report、窄屏浏览、板图与违规定位 |
 | [SVG 几何预览](render.md) | render、可选 PNG、图元及历史解析问题记录 |
 | [解析与样例](parser.md) | Board JSON、EPRJ2、旧版 EPRO、V3 日志覆盖范围、PCB 选择与统计 |
 | [真实工程实地测试](field-test.md) | 8 个公开工程包及 6 个 EPRU 日志的来源、逐样本结果、真实解析问题和修复核验 |
 | [规则说明](rules.md) | profile/edge、规则来源、几何近似及插件孔焊环 |
+| [测试与覆盖率](testing.md) | CI 本地复现、覆盖率配置与 82.72% 本地实测记录 |
+| [SARIF CI 接入](ci-integration.md) | `check --format sarif` 与 GitHub Actions Code Scanning 示例 |
 | [修复规划](fix.md) | 内存试算、验证闸门及人工复核 |
 | [桌面验证](desktop-verify.md) | 路径 B、API 核验与待实机闭环项 |
 | [方案设计](design.md) | 目标架构；尚未验收的设计不能当作实现 |
 | [环境记录](env-setup.md) | 历史环境与调用记录，当前模型状态见 Agent 文档 |
 | [调研来源](research.md) | 规则与接口调研参考 |
+| [贡献指南](../CONTRIBUTING.md) | 开发环境、测试、规则贡献与提交说明 |
 
 官方示例当前检查结果见 [samples](../samples/) 下各自的 check.json；3D 外壳与面板打印没有 PCB 文档，其空 violations 不代表检查通过。测试使用 `python -m pytest -q -rs`，缺少外部工程时按实际输出记录跳过项。

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-依据 `git log v0.2.0..HEAD`，截至 `d1ce84b`。
+依据 `git log -12` 补齐近期变更；当前 HEAD 为 `60c96b0`。
 
 - 移除旧引擎中将 45° 折线误报为锐角的 `acute_trace_angle` 判定；锐角改为默认关闭的可选启发式，通过 `check --heuristics` 启用，结果单列为 `heuristics` 警告，不计入违规总数。（`d83fa72`、`2d0588e`）
 - 锐角启发式过滤 T 型汇合、极短端段，加入默认 0.01° 角度容差及重叠铜带过滤；8 个工程、10 块 PCB 实测命中 **211→5**（中间版为 7 条）。[逐条复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条的记录，其中 2 条数值/重叠误报已过滤；剩余几何命中不能据此认定制造缺陷。（`677ec5e`、`5dde051`）
@@ -10,11 +10,18 @@
 - [真实 Codex CLI + gpt-6.1-sol 经 MCP 写副本](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)：`dfm_fix_apply_copy` 应用线宽/过孔外径两项修改，违规 **4→2**，复检与离线 CLI 一致；属同一模型厂商，不计多厂商兼容，桌面原生 DRC 仍待桌面验证。（`5dde051`）
 - 对齐规则表与 README：默认 JSON 共 20 条配置，其中 19 条参与默认检查、1 条锐角启发式可选；明确历史变异基准的十类规则是覆盖范围，并非当前配置总数。
 - 新增 `dfm-agent rules` 子命令：默认输出中文规则表，可用 `--format json` 输出结构化目录，支持 `--profile`、`--edge`；列出阈值/单位、严重级别、来源及核实状态、默认启用状态和自动修复能力，并补充各子命令中文帮助。来源分类沿用已有记录，不代表本次重新核实官方限值。（`d1ce84b`）
+- `dfm-agent check` 新增 `--format sarif`，输出 SARIF 2.1.0，并补充 GitHub Actions 接入文档与序列化测试。（`1d38711`）
+- 增加本仓库 DFM SARIF demo 工作流，生成 EPRJ3 演示工程、检查并上传 Code Scanning；[提交 46137b7 的 `DFM SARIF demo` 运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)实际成功。另审计规则来源并记录官方原文与抓取日期。（`46137b7`）
+- 新增本地覆盖率报告流程；[本地覆盖率记录](docs/testing.md)为 82.72%。README 顶部加入 `try --format eprj3` 实际终端输出 GIF。（`5fca81f`）
+- 新增 `agent --backend codex-cli`，通过 Codex CLI 与 MCP 执行检查、写入修复副本和复检，失败时回退离线流程。当前测试使用假 Codex；真实运行记录：待真实运行记录。（`60c96b0`）
+- 新增[贡献指南](CONTRIBUTING.md)及缺陷、规则需求 Issue 模板。（`60c96b0`）
+- 修正 MCP 相对路径回退与子工程目录提示，并同步验收表及变更日志。（`41f39c0`）
+- 新增 wheel 打包、全新虚拟环境安装验证与 EPRJ3 规模性能基准；文档命令增加 argparse 校验，减少命令与实现漂移。（`bdb6da9`、`f460fed`）
 - 性能优化：钻孔间距采用网格候选预筛；fix 在输入和规则上下文一致时复用初始检查，EPRJ3 writer 重解析后定向复检写回目标；普通走线/过孔使用快速复制以减少 deepcopy 热点，其他可变数据仍深拷贝。保留完整应用安全闸门；本次三档各 3 次的 [EPRJ3 性能实测](docs/benchmark.md#优化后)中，10k 检查中位数 **12.280200→0.199185 秒**，fix 写副本 **50.864587→1.360947 秒**，fix 峰值 RSS **80.551→87.113 MiB**，未宣称内存下降；九轮副本完整复检零告警、源文件哈希未变。仅代表稀疏合成工程的两项修复。（`1530336`、`d1ce84b`）
 
 ### 验证状态
 
-- 2026-12-05（UTC）本机实际执行：`python -m pytest -q` 为 `596 passed, 19 warnings in 66.28s (0:01:06)`；`python -m ruff check .` 为 `All checks passed!`；`bash scripts/ci_local.sh` 为 `573 passed, 23 skipped in 33.73s`，退出码均为 0。23 项因脚本隐藏外部样例而跳过，不计通过；远端矩阵及可选官方格式校验分支未单独确认。
+- 2026-12-05（UTC）本机实际执行：`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 `610 passed, 23 skipped, 1 warning in 39.47s`，退出码均为 0。23 项因脚本隐藏外部样例而跳过，不计通过；1 条警告为未注册的 `slow` 标记。GitHub Actions 的 SARIF demo 另有上述成功运行记录。
 - 本机只读重跑 8 个工程、10 块 PCB，锐角启发式合计 5 条；[现场记录](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)保留 211 条基线及中间 7 条复核，几何筛查不替代制造验收。
 - 真实模型副本写回引用上述存档，本次未重跑模型；同一厂商的新增 MCP 记录不算多厂商兼容。桌面重开、原生 DRC、Gerber 及独立查看器复核仍待桌面验证。
 
