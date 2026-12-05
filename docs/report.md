@@ -82,6 +82,21 @@ python -m dfm_agent report /path/to/original.eprj2 --fixed /tmp/fix_apply.json -
 打印也包含全部记录。沿用报告的暗色配色与响应式表格，无 CDN、外部字体或联网请求。
 “写回项数”统计已确认 action 数，“确认消除原违规”统计对应原违规数，两者含义不同。
 所有确认均明确标注 **“离线结果，桌面 DRC 待验证”**。
+
+结果 JSON 含 `manual_suggestions` 时，“修复结果”末尾增加建议位移卡片，沿用现有暗色
+仪表盘样式。每条显示规则、违规对象、实际移动对象（若不同）、测量值 / 阈值、
+建议 Δx / Δy（mm 与 mil），以及 `computed` 或“不可计算”和原因。
+优先读取顶层 `manual_suggestions`，缺失时读取 `plan.manual_suggestions`；显式空列表不展示卡片。
+测量值和阈值优先取建议自身字段，否则按规则及对象关联本次原板检查 JSON；缺失值显示 `—`。
+位移的两种单位分别读取 `move.delta_mm` / `move.delta_mil`，不推测缺失数据。
+
+`--accept-moves` 的建议按规则与原始对象关联 `verification.actions`（支持 `source_object`）：
+`move/applied` 且存在写回路径、剩余违规明细并确认本条已消除时标注“已确认并应用”；
+验证回退或 `writeback.manual_actions` 拒绝时标注“被闸门拒绝”及 JSON 中的原因。
+旧版拒绝记录保留 `manual_review` 动作类型，通过其原因相对 `plan.actions` 的变化识别闸门尝试。
+缺少写回或复检证据时显示“应用待确认”，未确认的普通建议不标成已应用。
+无建议时沿用原有报告输出；多 PCB 的建议随各板结果分别展示，不参与违规清单的筛选和计数。
+
 多 PCB 输入使用 CLI 的 `pcbs[].name/check` 结构按唯一板名匹配（重名时带 PCB 序号），
 无法唯一匹配会报错，避免将某一板的成功状态套给其他板。
 

@@ -325,6 +325,86 @@ def _fix_result_input(fixed, fix_result):
     return fixed, fix_result
 
 
+def _suggestions_html(result, report):
+    suggestions = result.get("manual_suggestions", result.get("plan", {}).get("manual_suggestions", []))
+    if not suggestions:
+        return ""
+
+    def related(records, item):
+        return [record for record in records
+                if record.get("rule_id", item.get("rule_id")) == item.get("rule_id")
+                and record.get("source_object", record.get("object", record.get("target"))) == item.get("object")]
+
+    def delta(move, key, axis, unit):
+        values = move.get(key)
+        value = values[axis] if isinstance(values, (list, tuple)) and len(values) == 2 else None
+        return "—" if value is None else f"{value:.6f} {unit}"
+
+    cards = []
+    verification = result["verification"]
+    writeback = result.get("writeback") or {}
+    for item in suggestions:
+        findings = related(report.get("violations", []), item)
+        finding = findings[0] if findings else {}
+        move = item.get("move") or {}
+        rule = item.get("rule_id", "—")
+        state = item.get("status", "unavailable")
+        label = "computed（已计算）" if state == "computed" else "不可计算"
+        reason = item.get("reason", "未提供原因")
+        confirmation = ""
+        actions = related(verification.get("actions", []), item)
+        planned = related(result.get("plan", {}).get("actions", []), item)
+        rejected = [action for action in writeback.get("manual_actions", [])
+                    if action.get("action", "move") == "move"
+                    and action.get("rule_id", rule) == rule
+                    and action.get("source_object", action.get("target"))
+                    in {item.get("object"), move.get("target")}]
+        moves = [action for action in actions if action.get("action") == "move"]
+        # Older accept-moves results retain manual_review on a rejected attempt,
+        # replacing the original plan reason with the gate's reason.
+        attempts = moves or [action for action in actions if state == "computed"
+                             and action.get("status") == "manual_review"
+                             and action.get("reason") and any(
+                                 p.get("action") == "manual_review" and p.get("reason") != action["reason"]
+                                 for p in planned)]
+        if attempts:
+            failures = rejected + [a for a in attempts if a.get("status") != "applied"]
+            if failures:
+                confirmation = "被闸门拒绝：" + "；".join(a.get("reason", "未提供原因") for a in failures)
+            elif writeback.get("output") and verification.get("remaining_violations") is not None:
+                if related(verification["remaining_violations"], item):
+                    confirmation = "已确认位移；写回复检仍有本条违规，需人工复核"
+                else:
+                    confirmation = "已确认并应用"
+            else:
+                confirmation = "已确认位移；缺少写回或复检证据，应用待确认"
+            details = "；".join(a.get("reason", "") for a in moves if a.get("status") == "applied")
+            if details:
+                confirmation += "；" + details
+        displacement = []
+        for axis, name in enumerate(("Δx", "Δy")):
+            displacement.append(
+                f'{name}：{_e(delta(move, "delta_mm", axis, "mm"))} / '
+                f'{_e(delta(move, "delta_mil", axis, "mil"))}'
+            )
+        target = move.get("target")
+        target_html = f'<small>移动对象：{_e(target)}</small>' if target else ""
+        confirmation_html = f'<p class="recheck-result">{_e(confirmation)}</p>' if confirmation else ""
+        cards.append(
+            f'<article class="rule-card suggestion-card" data-suggestion-status="{_e(state)}">'
+            f'<div class="rule-heading"><h3>{_e(RULE_NAMES.get(rule, rule))}</h3>'
+            f'<span class="badge">{_e(label)}</span></div>'
+            '<div class="table-wrap"><table><thead><tr><th>规则</th><th>对象</th><th>测量值 / 阈值</th>'
+            '<th>建议 Δx / Δy</th><th>状态与原因</th></tr></thead><tbody><tr>'
+            f'<td>{_e(rule)}</td><td>{_e(item.get("object", "—"))}{target_html}</td>'
+            f'<td>{_e(_mm(item.get("measured_mm", finding.get("measured_mm"))))} / '
+            f'{_e(_mm(item.get("threshold_mm", finding.get("threshold_mm"))))}</td>'
+            f'<td>{"<br>".join(displacement)}</td><td>{_e(label)}：{_e(reason)}</td>'
+            f'</tr></tbody></table></div>{confirmation_html}</article>'
+        )
+    return '<div class="manual-suggestions"><h3>建议位移（manual_suggestions）</h3>' + "".join(cards) + '</div>'
+
+
 def _fix_results_html(result, report, source, source_sha256):
     verification = result["verification"]
     writeback = result["writeback"] or {}
@@ -432,7 +512,8 @@ def _fix_results_html(result, report, source, source_sha256):
     note = f'<p class="note">{_e(writeback["note"])}</p>' if writeback.get("note") else ""
     return summary, (
         '<section class="fix-results" id="fix-results"><h2>修复结果</h2>' + note + controls
-        + (''.join(cards) or '<p class="ok">原板未发现违规。</p>') + '</section>'
+        + (''.join(cards) or '<p class="ok">原板未发现违规。</p>')
+        + _suggestions_html(result, report) + '</section>'
     )
 
 
