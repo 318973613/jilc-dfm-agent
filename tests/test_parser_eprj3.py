@@ -1,6 +1,9 @@
 import json
 from pathlib import Path
 
+import pytest
+
+from dfm_agent.cli import stats
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.engine import check
 
@@ -168,3 +171,46 @@ def test_generated_eprj3_fixture_contains_the_expected_dfm_findings(tmp_path):
     assert ("min_track_width", "track:0") in findings
     assert ("min_via_annular_ring", "via:0") in findings
     assert any(rule == "min_clearance" for rule, _ in findings)
+
+
+@pytest.mark.parametrize("entry", ["directory", "index", "container"])
+def test_official_blank_template_shape(tmp_path, entry):
+    """Independently rewrite only the observed blank-template structure in tmp."""
+    uid = "blank-board"
+    index = tmp_path / "blank.eprj3"
+    index.write_text(
+        json.dumps({"format": "folder", "profile": {"pcbs": {uid: {"title": "Blank"}}}}),
+        encoding="utf-8",
+    )
+    # Like the official templates, the container can sit beside the index;
+    # DOCHEAD has neither an id nor a ticket. No third-party file is loaded.
+    container = tmp_path / "blank.epcb2"
+    container.write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "DOCHEAD"}) + "||" + json.dumps({"docType": "PCB", "uuid": uid}) + "|",
+                _record("META", "META", {"title": "Blank"}),
+                _record("LAYER", '["LAYER",1]', {"layerType": "TOP", "use": True}),
+                _record("LAYER", '["LAYER",2]', {"layerType": "BOTTOM", "use": True}),
+                _record("POLY", "edge", {"layerId": 11, "path": ["R", 0, 0, 700, 400, 0, 0]}),
+                _record("D3_ATTRIBUTE", "D3_ATTRIBUTE", {"boardColor": "green"}),
+            ]
+        ) + "\n",
+        encoding="utf-8",
+    )
+    source = {"directory": tmp_path, "index": index, "container": container}[entry]
+
+    with pytest.warns(UserWarning, match="D3_ATTRIBUTE"):
+        boards = parse_all(source)
+
+    assert len(boards) == 1
+    board = boards[0]
+    assert board.pcb_name == "Blank"
+    assert stats(board)["counts"] == {"tracks": 0, "vias": 0, "pads": 0, "texts": 0, "board_outline": 1}
+    assert max(x for x, _ in board.board_outline[0]) == pytest.approx(17.78)
+    assert min(y for _, y in board.board_outline[0]) == pytest.approx(-10.16)
+    assert board.parser_info["unknown_primitives"] == {"D3_ATTRIBUTE": 1}
+    result = check(board, profile="auto")
+    assert result["profile"] == "2layer"
+    assert result["profile_source"] == "auto(检测到2层)"
+    assert result["violations"] == []

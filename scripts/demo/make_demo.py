@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -146,6 +147,67 @@ def ffmpeg_path() -> str:
 def cli_executable() -> list[str]:
     path = shutil.which("dfm-agent")
     return [path] if path else [sys.executable, "-m", "dfm_agent"]
+
+
+def load_voiceovers(directory: Path) -> list[tuple[Path, float, float]]:
+    """Validate local recordings before the output directory is rebuilt."""
+    directory = directory.expanduser().resolve()
+    if not directory.is_dir():
+        raise ValueError(f"Voiceover directory does not exist: {directory}")
+    if directory == OUT.resolve() or OUT.resolve() in directory.parents:
+        raise ValueError("Voiceover directory must be outside demo/out (which is rebuilt)")
+    narration = json.loads((ROOT / "demo" / "narration.json").read_text(encoding="utf-8"))
+    if not isinstance(narration, list) or not narration:
+        raise ValueError("narration.json must be a nonempty list")
+    recordings = []
+    for index, segment in enumerate(narration):
+        if not isinstance(segment, list) or len(segment) != 3:
+            raise ValueError(f"Invalid narration segment {index}: expected [start, limit, text]")
+        start, limit, text = segment
+        if (
+            any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in (start, limit))
+            or not all(math.isfinite(value) for value in (start, limit))
+            or start < 0
+            or limit <= 0
+            or not isinstance(text, str)
+            or not text.strip()
+        ):
+            raise ValueError(f"Invalid narration segment {index}")
+        recording = directory / f"s{index:02d}.mp3"
+        if not recording.is_file():
+            raise ValueError(f"Missing voiceover recording: {recording}")
+        if OUT.resolve() in recording.resolve().parents:
+            raise ValueError(f"Voiceover recording must be outside demo/out: {recording}")
+        recordings.append((recording, start, limit))
+    return recordings
+
+
+def mix_voiceovers(video: Path, recordings: list[tuple[Path, float, float]], duration: float) -> Path:
+    """Delay and mix user-supplied audio without re-encoding the silent video."""
+    output = video.with_name("demo_voiced.mp4")
+    command = [ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error", "-i", str(video)]
+    filters = []
+    for index, (recording, start, limit) in enumerate(recordings):
+        command.extend(["-i", str(recording)])
+        filters.append(
+            f"[{index + 1}:a:0]atrim=duration={limit:g},asetpts=PTS-STARTPTS,"
+            f"adelay={round(start * 1000)}:all=1[voice{index}]"
+        )
+    labels = "".join(f"[voice{index}]" for index in range(len(recordings)))
+    filters.append(
+        f"{labels}amix=inputs={len(recordings)}:duration=longest:dropout_transition=0:normalize=0,"
+        f"apad=whole_dur={duration:g},atrim=duration={duration:g}[narration]"
+    )
+    command.extend([
+        "-filter_complex", ";".join(filters),
+        "-map", "0:v:0", "-map", "[narration]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        "-t", f"{duration:g}", "-movflags", "+faststart", str(output),
+    ])
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError("ffmpeg voiceover mix failed:\n" + result.stderr)
+    return output
 
 
 def clean_environment() -> dict[str, str]:
@@ -528,6 +590,10 @@ def mcp_demo_excerpt(source: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--voiceover-dir", type=Path, metavar="DIR",
+        help="mix local s00.mp3, s01.mp3, ... using demo/narration.json into demo_voiced.mp4",
+    )
+    parser.add_argument(
         "--quickstart",
         type=Path,
         default=Path(
@@ -539,6 +605,12 @@ def main() -> int:
         help="path to the real quickstart .eprj2 (or set DFM_DEMO_QUICKSTART)",
     )
     args = parser.parse_args()
+    recordings = None
+    if args.voiceover_dir is not None:
+        try:
+            recordings = load_voiceovers(args.voiceover_dir)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "frames").mkdir(parents=True, exist_ok=True)
@@ -833,6 +905,9 @@ def main() -> int:
     if result.returncode:
         raise RuntimeError("ffmpeg failed:\n" + result.stderr)
     print(f"Video: {video.relative_to(ROOT)}")
+    if recordings is not None:
+        voiced = mix_voiceovers(video, recordings, total_duration)
+        print(f"Voiced video: {voiced.relative_to(ROOT)}")
     print(f"Timeline: {total_duration:g} seconds, {len(entries)} frames/scenes, 1920x1080, 30 fps")
     print(f"Frames, CLI outputs, reports, and browser screenshots: {OUT.relative_to(ROOT)}")
     return 0

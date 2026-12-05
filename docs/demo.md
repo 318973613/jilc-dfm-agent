@@ -40,6 +40,80 @@ python scripts/demo/make_demo.py
 
 Windows 段落仍是明确标注的占位卡，需要实际工程的原生 DRC 修复前后结果、修改/保存和 Gerber 文件落盘录屏替换。离线检查不等于原生 DRC，当前草稿也不宣称已完成 Windows 实机验证。草稿无音轨。
 
+### 解说词与用户自有 TTS
+
+正式解说词保存于 `demo/narration.json`，逐字复制自 `/tmp/segs.json`，共 11 段。每项为 `[开始秒, 时长上限, 中文解说]`；配音按数组顺序命名为 `s00.mp3` 至 `s10.mp3`，不按画面帧编号命名。上表是画面与旁白建议，混音以 JSON 的时间和文字为准。桌面段解说描述的是目标演示，发布前仍须替换占位画面并核实实际结果。
+
+配音由用户使用自有 TTS 账号自行生成；仓库脚本只读取本地 MP3，不调用任何 TTS API，也不保存密钥。以下仅为用户在**仓库目录外**运行的 Fish Audio 示例；本次开发不执行这些请求。按 Fish Audio 官方开发者文档，免费开发模型可使用 `s2.1-pro-free`，实际可用性、额度和使用条款以用户账号及官方说明为准：
+https://fish.audio/developers/
+
+先在仓库根目录复制解说词到仓库外的临时目录，然后在该目录中生成配音。密钥仅通过环境变量传递，交互输入不会写入命令历史或文件：
+
+```bash
+export VOICEOVER_DIR="$(mktemp -d /tmp/dfm-voiceover.XXXXXX)"
+cp demo/narration.json "$VOICEOVER_DIR/narration.json"
+(
+  cd "$VOICEOVER_DIR"
+  read -rsp 'Fish Audio API key: ' FISH_API_KEY
+  printf '\n'
+  export FISH_API_KEY
+  python - <<'PY'
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+segments = json.loads(Path("narration.json").read_text(encoding="utf-8"))
+for index, (_, limit, text) in enumerate(segments):
+    payload = json.dumps({"text": text, "format": "mp3"}).encode("utf-8")
+    request = urllib.request.Request(
+        "https://api.fish.audio/v1/tts",
+        data=payload,
+        headers={
+            "Authorization": "Bearer " + os.environ["FISH_API_KEY"],
+            "Content-Type": "application/json",
+            "model": "s2.1-pro-free",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=120) as response:
+        Path(f"s{index:02d}.mp3").write_bytes(response.read())
+    print(f"s{index:02d}.mp3: 请试听并确认不超过 {limit:g} 秒")
+PY
+)
+```
+
+逐段试听，调整 TTS 语速或自行录音，使每段完整解说不超过时长上限；混音会截去超限部分，不会自动加速。不得将真实密钥或用户音频提交到仓库。
+
+### 本地配音混音命令
+
+在仓库根目录执行（`VOICEOVER_DIR` 为上述目录或用户已有 MP3 目录）：
+
+```bash
+python scripts/demo/make_demo.py --voiceover-dir "$VOICEOVER_DIR"
+# 也可同时指定 --quickstart /path/to/示例工程_快速入门.eprj2
+```
+
+此命令保留静音版 `demo/out/demo_draft.mp4`，另输出 `demo/out/demo_voiced.mp4`。脚本读取 JSON 的开始秒，换算为毫秒后使用 FFmpeg `adelay` 延迟各段，以 `amix` 混合；每段先按时长上限 `atrim`，末尾补静音至视频全长，AAC 编码音轨，视频用 `-c:v copy` 直接复用。缺失任意一段会报错；配音目录必须位于 `demo/out/` 外，因为生成时该输出目录会被重建。
+
+如果静音版已经生成，可只运行本地混音，无需重建画面（调用同一 FFmpeg `adelay` + `amix` 实现）：
+
+```bash
+python - "$VOICEOVER_DIR" <<'PY'
+import json
+import runpy
+import sys
+from pathlib import Path
+
+demo = runpy.run_path("scripts/demo/make_demo.py")
+out = demo["OUT"]
+duration = sum(item["duration"] for item in json.loads((out / "timeline.json").read_text()))
+recordings = demo["load_voiceovers"](Path(sys.argv[1]))
+print(demo["mix_voiceovers"](out / "demo_draft.mp4", recordings, duration))
+PY
+```
+
+不传 `--voiceover-dir` 时，保持原有静音草稿生成行为，不读取解说词或配音文件。
+
 ## 核验
 
 ```bash

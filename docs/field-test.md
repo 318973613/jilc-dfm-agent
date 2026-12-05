@@ -2,6 +2,65 @@
 
 测试日期：2026-12-04。样本位于 `/workspace/work/fieldtest/`，8 个公开工程包（2 个 `.epro`、6 个 `.epro2`）及从后者取出的 6 个 `.epru`。本轮只读测试，没有写回工程或提交 git commit。
 
+## 官方 eprj3 样例
+
+测试日期：2026-12-05。本节独立于下文 2026-12-04 的其他格式实测。
+来源为本地官方 MIT 仓库 `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/`，
+其 origin 为 `https://github.com/easyeda/easyeda-eprj3-skill.git`，
+固定提交 `acb1ed3a8c25cd4365cff95198885e46902b054d`；测试时该来源仓库工作区干净，
+根目录 `LICENSE` 声明 MIT。未联网核实上游最新版本。
+
+递归扫描整个来源目录（不依赖 `.gitignore`，后缀不区分大小写），实际仅找到以下 **2 个文件**。
+`test/`、`test/fixtures/`、`test/corpus/`、`eval/` 均无 `.eprj3` / `.epcb2` 文件，
+`examples/` 不存在；模板说明虽然引用 `examples/blink`，本次检出没有该目录。
+测试脚本和 eval 的 JSON 设计描述不属于现成工程，未将其当成已实测 PCB。
+这两个入口实际指向**同一块空白模板板**，不是两个独立真实设计。
+
+以下来源路径相对于上述仓库根目录；散列均为逐文件 SHA-256 前 12 位。
+图元按 `stats.counts` 的“走线/过孔/焊盘/文本/板框”计数，不把配置记录算作几何图元。
+
+| 来源路径 | 字节 | SHA-256（前12位） | 能否解析 / PCB数 | 图元（线/孔/盘/字/框） | check违规数 | stats/check退出码 | 警告 | 崩溃 |
+|---|---:|---|---|---|---:|---|---|---|
+| `templates/project-index.eprj3` | 1825 | `fd98918691d8` | 是 / 1 | 0/0/0/0/1 | 0 | 0/0 | 两命令各1条：`D3_ATTRIBUTE:1` 未支持提示 | 无 |
+| `templates/pcb.epcb2` | 30803 | `843ca1a65eea` | 是 / 1 | 0/0/0/0/1 | 0 | 0/0 | 两命令各1条：`D3_ATTRIBUTE:1` 未支持提示 | 无 |
+
+逐个实际运行了 `dfm-agent stats` 和 `dfm-agent check --profile auto`，共 4 条命令。
+`stats` 没有 `--profile` 参数；`check` 均输出 `profile=2layer`、
+`profile_source=auto(检测到2层)`，违规列表为空。
+PCB 容器共有 155 条原始记录（含 60 条 LAYER、57 条 PRIMITIVE 等配置记录），
+只有 1 条 POLY 板框，没有 LINE/VIA/PAD/STRING。
+`D3_ATTRIBUTE` 原始字段描述板色、材质等 3D 显示属性；当前通用解码器仍将其列为未支持项，
+本轮保留警告，没有通过屏蔽警告来制造“完整支持”的结果。
+
+复核命令（输入只读）：
+
+```bash
+sample_root=/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill
+find "$sample_root" -type f \( -iname '*.eprj3' -o -iname '*.epcb2' \) -print0 |
+while IFS= read -r -d '' f; do
+  sha256sum "$f"
+  dfm-agent stats "$f"
+  dfm-agent check "$f" --profile auto
+done
+```
+
+本轮原始 stdout/stderr、完整散列、退出码和耗时记录在临时目录
+`/tmp/dfm-official-eprj3-q0qkjxe1/`，汇总为其中 `results.json`；临时文件不保证长期保留，
+本节保留可复现命令与结果。未将第三方文件复制入本仓库，也未修改来源工程。
+
+本轮没有发现需要修复的解析 bug，因此 `dfm_agent/parser/eprj3.py` 未改动。
+在 `tests/test_parser_eprj3.py` 增加独立最小重写的 tmp 夹具，覆盖目录、索引、
+独立容器三个入口、无 ticket/id 的 DOCHEAD、mil 到 mm 的板框尺寸、自动双层档位、
+空违规列表以及未支持项警告保留；不依赖第三方仓库存在。
+结论仅为**本次检出的空白模板可解析且检查未崩溃**；零违规不能证明有元件或布线的真实工程兼容，
+也不能证明完整图元支持或制造合格，尚无原生编辑器 DRC 交叉验证。
+
+验证结果：`python -m pytest -q tests/test_parser_eprj3.py` 为 **5 passed**；
+`python -m ruff check .` 通过；`bash scripts/ci_local.sh` 为
+**372 passed, 23 skipped in 26.64s**（退出 0）。23 项跳过是该脚本按设计隔离的
+外部示例/实测目录依赖，不代表这些外部样本已通过；上表官方模板已另行实际运行。
+本轮只修改本测试文件和本文档，未 git commit。
+
 ## 来源与样本身份
 
 来源依据同目录已有 `manifest.json`、`discovery.json` 和 LICENSE 文件；本轮重新计算 SHA-256，与 manifest 的 8 项全部一致。来源链接固定到下载时的提交，不声称核实了上游最新状态。工程和日志未复制入仓库。
