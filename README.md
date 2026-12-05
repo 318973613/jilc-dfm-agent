@@ -1,5 +1,7 @@
 <h1 align="center">AI 辅助 DFM 检查与自动修复 Agent</h1>
 
+> **在线体验：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)
+
 <p align="center">面向嘉立创 EDA 专业版的离线 DFM 检查与安全修复副本工具，由 AI Agent 协助交互与解释。</p>
 
 <p align="center">
