@@ -265,6 +265,7 @@ def apply_plan(
                     result.update(source_object=target, target=suggestion["move"]["target"])
                 result.update(action="move", status="applied", after=updates,
                               move_mode=suggestion["move"].get("mode"),
+                              jog_indices=suggestion["move"].get("chain_indices"),
                               reason="用户已确认建议位移；连通性、板框及复检闸门通过")
                 working, current = candidate, after
                 for changed in updates:
@@ -310,7 +311,8 @@ def apply_plan(
                               if (reason := clearance_move_reason(
                                   board, working,
                                   {"object": result.get("source_object", result["target"]),
-                                   "rule_id": result["rule_id"]}, selected))), None)
+                                   "rule_id": result["rule_id"],
+                                   "jog_indices": result.get("jog_indices")}, selected))), None)
     if added or final_via_reason or final_hole_reason or final_neck_reason or final_silk_reason or final_move_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)

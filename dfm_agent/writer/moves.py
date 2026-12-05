@@ -17,8 +17,8 @@ def patch_properties(lines, targets, action, patch):
         line = targets[kind][index]
         fields = ('startX', 'startY', 'endX', 'endY') if kind == 'track' else ('centerX', 'centerY')
         if kind == 'track' and action.get('move_mode') == 'clearance_jog':
-            if len(points) != 6:
-                raise ValueError('jog 必须包含六个点')
+            if len(points) < 2:
+                raise ValueError('jog 拆段至少需要两个点')
             original = staged[line]
             head_text, _ = original.split('||', 1)
             head = json.loads(head_text.lstrip('\ufeff'))
@@ -60,21 +60,23 @@ def logical_written_board(before, after, actions):
     All unchanged objects retain their original logical indices for independent
     clearance/topology and before/after violation comparisons.
     """
-    splits = {int(a['target'].split(':')[1]): a for a in actions
-              if a.get('move_mode') == 'clearance_jog'}
+    splits = {int(target.split(':')[1]): (action, target) for action in actions
+              if action.get('move_mode') == 'clearance_jog'
+              for target in action.get('after', {}) if target.startswith('track:')}
     if not splits:
         return after
     from copy import copy
 
     tracks, cursor = [], 0
     for index, old in enumerate(before.tracks):
-        action = splits.get(index)
-        count = len(action['after'][f'track:{index}']) - 1 if action else 1
+        split = splits.get(index)
+        action, target = split if split else (None, None)
+        count = len(action['after'][target]) - 1 if action else 1
         group = after.tracks[cursor:cursor+count]
         if len(group) != count:
             raise ValueError('写回复检：jog 拆段数量不符')
         if action:
-            points = action['after'][f'track:{index}']
+            points = action['after'][target]
             for segment, a, b in zip(group, points, points[1:], strict=False):
                 if (segment.width, segment.layer, segment.net) != (old.width, old.layer, old.net):
                     raise ValueError('写回复检：jog 线宽、层或网络变化')

@@ -252,3 +252,148 @@ def test_legacy_epro_split_is_explicit_manual_writeback():
 
     with pytest.raises(ValueError, match='EPRO.*人工写回'):
         _patch_action([], {}, {'move_mode': 'clearance_jog'})
+
+
+def chain_board(vertex=4, reverse=False):
+    b = board()
+    b.pads[1].xy = (4, 4.25)
+    b.pads.append(Pad('A', 1, (8, 4), 'RECT', .5, .5))
+    b.tracks = [Track(.2, 1, 'A', [(2, 4), (vertex, 4)]),
+                Track(.2, 1, 'A', [(vertex, 4), (8, 4)])]
+    if reverse:
+        b.tracks[1].points.reverse()
+    return b
+
+
+@pytest.mark.parametrize('vertex', [3.5, 4, 6])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_chain_moves_shared_vertex_and_keeps_only_outer_endpoints(vertex, reverse):
+    b = chain_board(vertex, reverse)
+    p = plan(b)
+    assert apply_plan(b, p)[0] == b
+    fixed, result = apply_plan(b, p, accept_moves=jog(b)['move']['target'])
+    assert result['violations_after'] == 0
+    assert fixed.tracks[0].points[0] == (2, 4)
+    assert fixed.tracks[1].points[0 if reverse else -1] == (8, 4)
+    shared = fixed.tracks[0].points[-1]
+    assert shared == fixed.tracks[1].points[-1 if reverse else 0]
+    if vertex <= 4:
+        assert shared != (vertex, 4)
+    assert topology(fixed) == topology(b)
+
+
+@pytest.mark.parametrize('failure', ['outer', 'shared', 'backward', 'branch', 'copper'])
+def test_chain_independent_gate_rejects_changed_topology_or_fixed_contact(failure):
+    from dfm_agent.fix.accept_moves import jog_chain_reason
+
+    b = chain_board()
+    fixed, _ = propose(b, jog(b))
+    if failure == 'outer':
+        fixed.tracks[0].points[0] = (2.01, 4)
+    elif failure == 'shared':
+        fixed.tracks[1].points[0] = (4.01, 3.822)
+    elif failure == 'backward':
+        fixed.tracks[0].points[1:3] = reversed(fixed.tracks[0].points[1:3])
+    elif failure == 'branch':
+        b.tracks.append(Track(.2, 1, 'A', [(4, 4), (4, 6)]))
+        fixed.tracks.append(deepcopy(b.tracks[-1]))
+    else:
+        # A wide pad still touches both routes, but its interior contact moved.
+        pad = Pad('A', 1, (4, 4), 'RECT', .2, 1)
+        b.pads.append(pad)
+        fixed.pads.append(deepcopy(pad))
+    assert jog_chain_reason(b, fixed, [0, 1])
+
+
+def split_chain_source(path, fmt):
+    """Split the original native LINE at the obstacle and add a far terminal."""
+    if fmt == 'eprj2':
+        with sqlite3.connect(path) as db:
+            payload = db.execute('SELECT dataStr FROM documents').fetchone()[0]
+    elif fmt == 'epro2':
+        with zipfile.ZipFile(path) as z:
+            members = {n: z.read(n) for n in z.namelist()}
+        payload = members['pcb.epru'].decode()
+    else:
+        pcb = path / 'pcb' / 'pcb.epcb2'
+        payload = pcb.read_text()
+    result = []
+    for line in payload.splitlines():
+        if fmt == 'eprj2':
+            row = json.loads(line)
+            if row[0] == 'LINE' and row[4] != 11:
+                second = deepcopy(row)
+                row[7] = second[5] = 4 / .0254
+                second[1] += '-chain'
+                result.extend([json.dumps(row), json.dumps(second)])
+                continue
+            if row[0] == 'PAD' and row[3] == 'A':
+                far = deepcopy(row)
+                far[1] += '-far'
+                far[6] = 8 / .0254
+                result.append(json.dumps(far))
+        else:
+            head, value = line.split('||', 1)
+            h, obj = json.loads(head), json.loads(value.rstrip('| \r\n'))
+            if h['type'] == 'LINE' and obj['layerId'] != 11:
+                second = deepcopy(obj)
+                obj['endX'] = second['startX'] = 4 / .0254
+                result.extend([record('LINE', obj, h['id']), record('LINE', second, h['id']+'-chain')])
+                continue
+            if h['type'] == 'PAD' and obj.get('netName') == 'A':
+                far = deepcopy(obj)
+                far['centerX'] = 8 / .0254
+                result.append(record('PAD', far, h['id']+'-far'))
+        result.append(line)
+    payload = '\n'.join(result) + '\n'
+    if fmt == 'eprj2':
+        with sqlite3.connect(path) as db:
+            db.execute('UPDATE documents SET dataStr=?', (payload,))
+    elif fmt == 'epro2':
+        members['pcb.epru'] = payload.encode()
+        with zipfile.ZipFile(path, 'w') as z:
+            for n, data in members.items():
+                z.writestr(n, data)
+    else:
+        pcb.write_text(payload)
+
+
+@pytest.mark.parametrize('fmt', ['eprj2', 'epro2', 'eprj3'])
+def test_chain_native_split_writeback_and_independent_recheck(tmp_path, fmt):
+    path = source(tmp_path, fmt)
+    split_chain_source(path, fmt)
+    original = snapshot(path)
+    b = parse_all(path)[0]
+    assert len(b.tracks) == 2
+    fixed, result = apply_plan(b, plan(b), accept_moves=True)
+    assert result['violations_after'] == 0
+    assert fixed.tracks[0].points[-1] == fixed.tracks[1].points[0]
+    assert fixed.tracks[0].points[-1] != b.tracks[0].points[-1]
+    out = tmp_path / ('chain.' + fmt)
+    write_applied_actions(path, out, [(b, {'verification': result})])
+    after = parse_all(out)[0]
+    assert len(after.tracks) == 6
+    assert not check(after)['violations']
+    assert snapshot(path) == original
+
+
+@pytest.mark.parametrize('terminal', ['via', 'copper', 'third_track'])
+def test_chain_stops_at_fixed_terminal(terminal):
+    from dfm_agent.models import CopperPolygon, Via
+
+    b = chain_board()
+    b.pads.pop()
+    if terminal == 'via':
+        b.vias.append(Via(.3, .6, 'A', (8, 4)))
+    elif terminal == 'copper':
+        b.copper_polygons.append(CopperPolygon('A', 1, [[
+            (7.8, 3.8), (8.2, 3.8), (8.2, 4.2), (7.8, 4.2), (7.8, 3.8)
+        ]], source_id='terminal'))
+    else:
+        b.tracks.append(Track(.2, 1, 'A', [(8, 4), (8, 6)]))
+    advice = jog(b)
+    assert advice['move']['chain_indices'] == [0, 1]
+    fixed, result = apply_plan(b, plan(b), accept_moves=True)
+    assert result['violations_after'] == 0
+    assert fixed.tracks[1].points[-1] == (8, 4)
+    assert topology(fixed) == topology(b)

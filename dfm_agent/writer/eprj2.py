@@ -123,8 +123,8 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
                     raise ValueError("位移目标无效")
                 line_index, primitive = (tracks if moved_kind == "track" else vias)[mi]
                 if moved_kind == "track" and action.get("move_mode") == "clearance_jog":
-                    if primitive != "LINE" or len(points) != 6:
-                        raise ValueError("jog 仅支持六点 LINE 拆段")
+                    if primitive != "LINE" or len(points) < 2:
+                        raise ValueError("jog 仅支持至少两点 LINE 拆段")
                     original = moved_lines[line_index]
                     records = []
                     for si, (a, b) in enumerate(zip(points, points[1:], strict=False)):

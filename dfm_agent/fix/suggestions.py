@@ -271,6 +271,20 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
     ux, uy = ((b[i] - a[i]) / length for i in range(2))
     required = threshold + CLEARANCE_MARGIN_MM + 1e-7
 
+    # If the line is part of a simple, collinear same-net chain, plan over the
+    # whole chain. This lets a ramp cross an internal LINE vertex while keeping
+    # the two terminal pad/via coordinates fixed.
+    chain = _collinear_track_chain(board, index)
+    if chain and len(chain["indices"]) > 1:
+        try:
+            return _clearance_chain_jog(
+                board, threshold, index, reference, copper, selected, chain, required,
+            ), reference
+        except ValueError as exc:
+            chain_failure = str(exc)
+    else:
+        chain_failure = None
+
     def point(t, shift=0):
         return (a[0] + ux*t - uy*shift, a[1] + uy*t + ux*shift)
 
@@ -282,7 +296,8 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
         return gap([p, p])
 
     if min(at(0), at(length)) < required:
-        raise ValueError(anchor_reason + "；冲突区间离端点太近，放不下 45° 斜段")
+        raise ValueError(anchor_reason + "；冲突区间离端点太近，放不下 45° 斜段"
+                         + (f"；跨顶点方案不可用：{chain_failure}" if chain_failure else ""))
     lo, hi = 0., length
     for _ in range(56):
         x, y = (2*lo+hi)/3, (lo+2*hi)/3
@@ -362,7 +377,257 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
                 "from_mm": list(track.points), "target_mm": points,
                 "target_mil": [[v/MIL_MM for v in p] for p in points],
                 "delta_mm": delta, "delta_mil": [v/MIL_MM for v in delta]}, reference
-    raise ValueError(anchor_reason + "；" + (failure or "插入后仍冲突"))
+    raise ValueError(anchor_reason + "；" + (failure or "插入后仍冲突")
+                     + (f"；跨顶点方案不可用：{chain_failure}" if chain_failure else ""))
+
+
+def _collinear_track_chain(board, index):
+    """Find a simple endpoint-linked route between fixed pad/via terminals."""
+    from dfm_agent.rules.engine import _segment_polygon_distance
+
+    from .accept_moves import _layers_overlap, _pad_distance
+
+    target = board.tracks[index]
+    if len(target.points) != 2 or math.dist(*target.points) <= 1e-12 or not target.net:
+        return None
+    a, b = target.points
+    length = math.dist(a, b)
+    ux, uy = ((b[i] - a[i]) / length for i in range(2))
+
+    def terminal(point, track):
+        if any(p.net == track.net and (p.layer in (track.layer, 12) or p.hole)
+               and _pad_distance(point, p) <= track.width / 2 + 1e-6 for p in board.pads):
+            return True
+        return any(v.net == track.net and (v.layer is None or _layers_overlap(track.layer, v.layer))
+                   and math.dist(point, v.xy) <= (track.width + v.diameter) / 2 + 1e-6
+                   for v in board.vias)
+
+    def polygon_contact(point, track):
+        return any(poly.net == track.net and _layers_overlap(track.layer, poly.layer) and poly.rings
+                   and min(_segment_polygon_distance(point, point, [ring]) for ring in poly.rings)
+                   <= track.width / 2 + 1e-6 for poly in board.copper_polygons)
+
+    def endpoint_neighbors(point, self_index):
+        found = []
+        for ti, other in enumerate(board.tracks):
+            if ti == self_index or other.net != target.net or not _layers_overlap(target.layer, other.layer):
+                continue
+            if len(other.points) != 2:
+                return None
+            for endpoint, p in enumerate((other.points[0], other.points[1])):
+                if math.dist(point, p) <= 1e-6:
+                    found.append((ti, endpoint))
+            # A same-net branch into the interior cannot be rewritten safely.
+            if any(_point_segment(point, p, q) <= (target.width + other.width) / 2 + 1e-6
+                   for p, q in zip(other.points, other.points[1:], strict=False)
+                   ) and not any(ti == found_ti for found_ti, _ in found):
+                return None
+        return found
+
+    def walk(endpoint, self_index):
+        point = board.tracks[self_index].points[endpoint]
+        chain, visited = [], {index}
+        while True:
+            neighbors = endpoint_neighbors(point, self_index)
+            fixed = (terminal(point, board.tracks[self_index])
+                     or polygon_contact(point, board.tracks[self_index]))
+            if fixed or neighbors is None or len(neighbors) > 1:
+                return chain
+            if not neighbors:
+                return None
+            ti, joined_endpoint = neighbors[0]
+            if ti in visited:
+                return None
+            other = board.tracks[ti]
+            # The complete source chain must lie on the target's baseline.
+            for p in other.points:
+                off = -(p[0] - a[0]) * uy + (p[1] - a[1]) * ux
+                if abs(off) > 1e-6:
+                    return chain  # A fixed third track terminates this chain.
+            if other.width != target.width:
+                return chain
+            visited.add(ti)
+            chain.append(ti)
+            self_index = ti
+            endpoint = 1 - joined_endpoint
+            point = other.points[endpoint]
+
+    left = walk(0, index)
+    right = walk(1, index)
+    if left is None or right is None:
+        return None
+    indices = set(left) | {index} | set(right)
+    intervals = []
+    for ti in indices:
+        tr = board.tracks[ti]
+        if len(tr.points) != 2:
+            return None
+        values = []
+        for p in tr.points:
+            t = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+            off = -(p[0] - a[0]) * uy + (p[1] - a[1]) * ux
+            if abs(off) > 1e-6:
+                return None
+            values.append(t)
+        low, high = sorted(values)
+        if high - low <= 1e-9:
+            return None
+        intervals.append((low, high, ti, values[0] <= values[1]))
+    intervals.sort()
+    if any(abs(x[1] - y[0]) > 1e-6 for x, y in zip(intervals, intervals[1:], strict=False)):
+        return None
+    return {"indices": [row[2] for row in intervals], "intervals": intervals,
+            "start": intervals[0][0], "end": intervals[-1][1], "axis": (ux, uy),
+            "origin": a, "target_length": length}
+
+
+def _clearance_chain_jog(board, threshold, index, reference, copper, selected, chain, required):
+    import json
+    import tempfile
+
+    from .accept_moves import edge_reason, jog_chain_reason, jog_copper_reason, moved_board
+    from .incremental import IncrementalCheck
+    from .planner import new_violations
+
+    track = board.tracks[index]
+    ox, oy = chain["origin"]
+    ux, uy = chain["axis"]
+    nx, ny = -uy, ux
+    lo_chain, hi_chain = chain["start"], chain["end"]
+
+    def point(t, shift=0.0):
+        return (ox + ux * t + nx * shift, oy + uy * t + ny * shift)
+
+    def gap(points):
+        probe = type(track)(track.width, track.layer, track.net, [tuple(p) for p in points])
+        return _track_reference_gap(probe, reference, copper)
+
+    def at(t):
+        return gap([point(t), point(t)])
+
+    if min(at(lo_chain), at(hi_chain)) < required:
+        raise ValueError("链路两端焊盘/过孔固定，端点间距不足")
+    low, high = lo_chain, hi_chain
+    for _ in range(56):
+        x, y = (2 * low + high) / 3, (low + 2 * high) / 3
+        if at(x) < at(y):
+            high = y
+        else:
+            low = x
+    centre = (low + high) / 2
+    bounds = []
+    for endpoint in (lo_chain, hi_chain):
+        good, bad = endpoint, centre
+        for _ in range(56):
+            mid = (good + bad) / 2
+            if at(mid) >= required:
+                good = mid
+            else:
+                bad = mid
+        bounds.append(good)
+    left, right = bounds
+    baseline = None
+    failure = "插入后仍冲突，无法证明安全折线"
+    for sign in (-1, 1):
+        low_shift, high_shift = 0.0, 0.001
+        for _ in range(32):
+            if gap([point(left, sign * high_shift), point(right, sign * high_shift)]) >= required:
+                break
+            high_shift *= 2
+        else:
+            continue
+        for _ in range(50):
+            mid = (low_shift + high_shift) / 2
+            if gap([point(left, sign * mid), point(right, sign * mid)]) >= required:
+                high_shift = mid
+            else:
+                low_shift = mid
+        shift = sign * (high_shift + 1e-7)
+        ramp = abs(shift)
+        if left - ramp <= lo_chain + 1e-6 or right + ramp >= hi_chain - 1e-6:
+            failure = "链路长度不足以放置 45° 斜段且保持两端固定"
+            continue
+        route = [point(lo_chain), point(left - ramp), point(left, shift),
+                 point(right, shift), point(right + ramp), point(hi_chain)]
+        route = [tuple(coordinate_mm(v) for v in p) for p in route]
+        route[0] = point(lo_chain)
+        route[-1] = point(hi_chain)
+
+        def route_point(t, route=route):
+            for p, q in zip(route, route[1:], strict=False):
+                pt = (p[0] - ox) * ux + (p[1] - oy) * uy
+                qt = (q[0] - ox) * ux + (q[1] - oy) * uy
+                if pt - 1e-8 <= t <= qt + 1e-8:
+                    ratio = max(0.0, min(1.0, (t - pt) / max(qt - pt, 1e-30)))
+                    return tuple(coordinate_mm(p[i] + (q[i] - p[i]) * ratio) for i in range(2))
+            return route[0] if t <= lo_chain else route[-1]
+
+        updates = {}
+        for lo, hi, ti, forward in chain["intervals"]:
+            split = [lo, *( (p[0] - ox) * ux + (p[1] - oy) * uy
+                            for p in route[1:-1]
+                            if lo + 1e-8 < (p[0] - ox) * ux + (p[1] - oy) * uy < hi - 1e-8), hi]
+            points = [route_point(t) for t in sorted(split)]
+            if not forward:
+                points.reverse()
+            original = board.tracks[ti].points
+            # Preserve unchanged shared vertices exactly as well as terminals.
+            for endpoint in (0, -1):
+                if math.dist(points[endpoint], original[endpoint]) <= 1e-9:
+                    points[endpoint] = original[endpoint]
+            if forward:
+                if abs(lo - lo_chain) <= 1e-8:
+                    points[0] = original[0]
+                if abs(hi - hi_chain) <= 1e-8:
+                    points[-1] = original[-1]
+            else:
+                if abs(hi - hi_chain) <= 1e-8:
+                    points[0] = original[0]
+                if abs(lo - lo_chain) <= 1e-8:
+                    points[-1] = original[-1]
+            if len(points) != 2 or any(math.dist(p, q) > 1e-9
+                                       for p, q in zip((points[0], points[-1]), original, strict=True)):
+                updates[f"track:{ti}"] = points
+        if f"track:{index}" not in updates:
+            failure = "目标冲突段在量化后未发生变化"
+            continue
+        candidate = moved_board(board, updates)
+        failure = (jog_chain_reason(board, candidate, chain["indices"])
+                   or edge_reason(candidate, updates, selected)
+                   or jog_copper_reason(candidate, index, selected, chain["indices"]))
+        if failure:
+            continue
+        if min(_track_reference_gap(candidate.tracks[ti], reference, copper)
+               for ti in chain["indices"]) < required - 1e-9:
+            failure = "插入后仍冲突（含 mil 量化）"
+            continue
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".json") as config:
+            rules = [{k: v for k, v in r.items() if k not in {
+                "profile_thresholds_mm", "copper_thresholds_mm", "edge_thresholds_mm",
+                "profile_limits_mm", "copper_limits_mm", "edge_limits_mm"
+            }} | {"layers": [2], "copper": "any"} for r in selected]
+            json.dump({"rules": rules}, config)
+            config.flush()
+            verifier = IncrementalCheck(board, config.name, 2, "1oz", "2layer", "cnc", "standard")
+            if baseline is None:
+                baseline = verifier.recheck_moves(board)
+            findings = verifier.recheck_moves(candidate)
+        added = new_violations(baseline, findings)
+        added += [v for v in findings if v["rule_id"] in CLEARANCE_MOVE_RULES and v not in added]
+        if added:
+            failure = "插入后新增违规：" + ", ".join(v["rule_id"] + "/" + v["object"] for v in added[:3])
+            continue
+        target_points = updates[f"track:{index}"]
+        delta = [nx * shift, ny * shift]
+        return {"target": f"track:{index}", "mode": "clearance_jog", "reference_object": reference,
+                "from_mm": list(track.points), "target_mm": target_points,
+                "target_mil": [[v / MIL_MM for v in p] for p in target_points],
+                "chain_indices": chain["indices"],
+                "chain_from_mm": {name: list(board.tracks[int(name.split(":")[1])].points)
+                                  for name in updates},
+                "chain_target_mm": updates,
+                "delta_mm": delta, "delta_mil": [v / MIL_MM for v in delta]}
+    raise ValueError(failure)
 
 
 def manual_suggestions(board, violations, actions, selected=None):

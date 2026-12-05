@@ -195,11 +195,17 @@ def clearance_move_reason(board, candidate, suggestion, selected):
     try:
         index, reference, _ = _clearance_pair(board, {"object": suggestion["object"]})
         after = candidate.tracks[index]
-        if len(after.points) != 2:
+        chain_indices = suggestion.get("move", {}).get("chain_indices") or suggestion.get("jog_indices")
+        if chain_indices is not None:
+            reason = jog_chain_reason(board, candidate, chain_indices)
+        elif len(after.points) != 2:
             reason = jog_reason(board, candidate, index)
-            if reason:
-                return reason
-            reason = jog_copper_reason(candidate, index, selected)
+        else:
+            reason = None
+        if reason:
+            return reason
+        if chain_indices is not None or len(after.points) != 2:
+            reason = jog_copper_reason(candidate, index, selected, chain_indices)
             if reason:
                 return reason
         required_rule = next((r for r in selected if r["id"] == suggestion["rule_id"]), None)
@@ -213,7 +219,9 @@ def clearance_move_reason(board, candidate, suggestion, selected):
         references.tracks = list(candidate.tracks)
         references.tracks[index] = board.tracks[index]
         _i, _reference, obj = _clearance_pair(references, {"object": suggestion["object"]})
-        gap = _track_reference_gap(after, reference, obj)
+        chain_indices = suggestion.get("move", {}).get("chain_indices") or suggestion.get("jog_indices")
+        gap = (min(_track_reference_gap(candidate.tracks[ti], reference, obj) for ti in chain_indices)
+               if chain_indices is not None else _track_reference_gap(after, reference, obj))
         if not math.isfinite(gap) or gap < required_rule["threshold_mm"] + CLEARANCE_MARGIN_MM - 1e-9:
             return "间距闸门：目标铜间距未达到推荐阈值及 0.001 mm 量化余量"
         return None
@@ -311,6 +319,37 @@ def propose(board, suggestion):
         if target != f"track:{index}" or suggestion["move"].get("reference_object") != pair_reference:
             raise ValueError("间距闸门：移动目标与原始违规对象不一致")
         if suggestion["move"].get("mode") == "clearance_jog":
+            chain_updates = suggestion["move"].get("chain_target_mm")
+            if chain_updates:
+                updates = {}
+                chain_indices = suggestion["move"].get("chain_indices", [])
+                if target not in chain_updates or any(
+                    name not in {f"track:{i}" for i in chain_indices} for name in chain_updates
+                ):
+                    raise ValueError("jog 闸门：链路目标与拆段对象不一致")
+                chain_from = suggestion["move"].get("chain_from_mm", {})
+                for changed_target, destinations in chain_updates.items():
+                    changed_kind, raw_index = changed_target.split(":")
+                    changed_index = int(raw_index)
+                    if changed_kind != "track" or changed_index < 0 or changed_index >= len(board.tracks):
+                        raise ValueError("jog 闸门：链路目标无效")
+                    source_points = [tuple(p) for p in board.tracks[changed_index].points]
+                    if source_points != [tuple(p) for p in chain_from[changed_target]]:
+                        raise ValueError("建议生成后链路坐标已变化，需重新计算建议")
+                    if len(destinations) < 2:
+                        raise ValueError("jog 闸门：链路拆段坐标不足")
+                    points = [tuple(coordinate_mm(v) for v in p) for p in destinations]
+                    # Fixed endpoints must retain the exact parsed coordinates.
+                    # Internal shared vertices are quantized together instead.
+                    for endpoint in (0, -1):
+                        if tuple(destinations[endpoint]) == source_points[endpoint]:
+                            points[endpoint] = source_points[endpoint]
+                    updates[changed_target] = points
+                candidate = moved_board(board, updates)
+                reason = jog_chain_reason(board, candidate, suggestion["move"].get("chain_indices", []))
+                if reason:
+                    raise ValueError(reason)
+                return candidate, updates
             points = suggestion["move"]["target_mm"]
             if tuple(points[0]) != tuple(obj.points[0]) or tuple(points[-1]) != tuple(obj.points[-1]):
                 raise ValueError("jog 闸门：端点坐标改变")
@@ -387,21 +426,19 @@ def edge_reason(board, updates, selected):
     return None
 
 
-def jog_reason(before, after, index):
-    """Validate fixed endpoints, 45 degree ramps and every same-net contact."""
-    old, new = before.tracks[index], after.tracks[index]
-    if (old.width, old.layer, old.net) != (new.width, new.layer, new.net):
-        return "jog 闸门：线宽、层或网络变化"
-    if len(old.points) != 2 or len(new.points) != 6:
+def _jog_geometry_reason(old_points, new_points):
+    if len(old_points) != 2 or len(new_points) != 6:
         return "jog 闸门：必须为两端固定的五段折线"
-    if new.points[0] != old.points[0] or new.points[-1] != old.points[-1]:
+    if new_points[0] != old_points[0] or new_points[-1] != old_points[-1]:
         return "jog 闸门：端点坐标改变"
-    if any(not math.isfinite(v) for p in new.points for v in p):
+    if any(not math.isfinite(v) for p in new_points for v in p):
         return "jog 闸门：非有限坐标"
-    length = math.dist(*old.points)
-    ux, uy = ((old.points[1][i] - old.points[0][i]) / length for i in range(2))
-    local = [((p[0]-old.points[0][0])*ux + (p[1]-old.points[0][1])*uy,
-              -(p[0]-old.points[0][0])*uy + (p[1]-old.points[0][1])*ux) for p in new.points]
+    length = math.dist(*old_points)
+    if length <= 1e-12:
+        return "jog 闸门：原始走线长度为零"
+    ux, uy = ((old_points[1][i] - old_points[0][i]) / length for i in range(2))
+    local = [((p[0]-old_points[0][0])*ux + (p[1]-old_points[0][1])*uy,
+              -(p[0]-old_points[0][0])*uy + (p[1]-old_points[0][1])*ux) for p in new_points]
     if any(b[0] - a[0] <= 1e-9 for a, b in zip(local, local[1:], strict=False)):
         return "jog 闸门：折线倒退或退化"
     tol = 1e-8
@@ -410,6 +447,17 @@ def jog_reason(before, after, index):
             or any(abs((local[b][0]-local[a][0]) - abs(local[b][1]-local[a][1])) > tol
                    for a, b in ((1, 2), (3, 4)))):
         return "jog 闸门：过渡段不是 45° 斜接"
+    return None
+
+
+def jog_reason(before, after, index):
+    """Validate fixed endpoints, 45 degree ramps and every same-net contact."""
+    old, new = before.tracks[index], after.tracks[index]
+    if (old.width, old.layer, old.net) != (new.width, new.layer, new.net):
+        return "jog 闸门：线宽、层或网络变化"
+    reason = _jog_geometry_reason(old.points, new.points)
+    if reason:
+        return reason
     if topology(before) != topology(after):
         return "连通性闸门：jog 改变端点拓扑"
     refs = [(f"track:{i}", o) for i, o in enumerate(before.tracks) if i != index
@@ -436,8 +484,100 @@ def jog_reason(before, after, index):
     return None
 
 
-def jog_copper_reason(board, index, selected):
+def _collapse_collinear(points):
+    result = []
+    for point in points:
+        if result and math.dist(result[-1], point) <= 1e-9:
+            continue
+        while len(result) >= 2:
+            a, b = result[-2:]
+            ab = (b[0] - a[0], b[1] - a[1])
+            bp = (point[0] - b[0], point[1] - b[1])
+            if abs(ab[0] * bp[1] - ab[1] * bp[0]) <= 1e-8 and ab[0] * bp[0] + ab[1] * bp[1] >= 0:
+                result.pop()
+            else:
+                break
+        result.append(point)
+    return result
+
+
+def jog_chain_reason(before, after, indices):
+    """Validate one collinear logical chain after its native LINEs are edited."""
+    indices = list(indices or [])
+    if len(indices) < 2 or len(set(indices)) != len(indices):
+        return "jog 闸门：同网链路身份无效"
+    if any(type(i) is not int or i < 0 or i >= len(before.tracks)
+           or i >= len(after.tracks) for i in indices):
+        return "jog 闸门：同网链路身份无效"
+    tracks = [before.tracks[i] for i in indices]
+    target = tracks[0]
+    if any(len(t.points) != 2 or math.dist(*t.points) <= 1e-12
+           or (t.width, t.layer, t.net) != (target.width, target.layer, target.net)
+           for t in tracks) or not target.net:
+        return "jog 闸门：链路仅支持同网同层同宽非零直线"
+    if any((before.tracks[i].width, before.tracks[i].layer, before.tracks[i].net)
+           != (after.tracks[i].width, after.tracks[i].layer, after.tracks[i].net) for i in indices):
+        return "jog 闸门：线宽、层或网络变化"
+    a, b = target.points
+    length = math.dist(a, b)
+    ux, uy = ((b[k] - a[k]) / length for k in range(2))
+    ordered = sorted(indices, key=lambda i: min((p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+                                                 for p in before.tracks[i].points))
+    old_route, new_route = [], []
+    for i in ordered:
+        old_points = before.tracks[i].points
+        new_points = after.tracks[i].points
+        if len(old_points) != 2 or len(new_points) < 2:
+            return "jog 闸门：链路仅支持直线 LINE 拆段"
+        if (old_points[1][0] - old_points[0][0]) * ux + (old_points[1][1] - old_points[0][1]) * uy < 0:
+            old_points = list(reversed(old_points))
+            new_points = list(reversed(new_points))
+        if old_route and (math.dist(old_route[-1], old_points[0]) > 1e-6
+                          or math.dist(new_route[-1], new_points[0]) > 1e-6):
+            return "连通性闸门：链内部共享顶点不再重合"
+        if any((q[0]-p[0])*ux + (q[1]-p[1])*uy <= 1e-9
+               for p, q in zip(new_points, new_points[1:], strict=False)):
+            return "jog 闸门：折线倒退或退化"
+        old_route.extend(old_points if not old_route else old_points[1:])
+        new_route.extend(new_points if not new_route else new_points[1:])
+    old_route = _collapse_collinear(old_route)
+    new_route = _collapse_collinear(new_route)
+    if len(old_route) != 2:
+        return "jog 闸门：同网链路并非单一直线"
+    reason = _jog_geometry_reason(old_route, new_route)
+    if reason:
+        return reason
+    if topology(before) != topology(after):
+        return "连通性闸门：jog 改变端点拓扑"
+    chain_set = set(indices)
+    old_obj = type(target)(target.width, target.layer, target.net, old_route)
+    new_obj = type(target)(target.width, target.layer, target.net, new_route)
+    refs = [(f"track:{i}", o) for i, o in enumerate(before.tracks) if i not in chain_set
+            and _layers_overlap(target.layer, o.layer)]
+    refs += [(f"pad:{i}", o) for i, o in enumerate(before.pads) if o.layer in (target.layer, 12)]
+    refs += [(f"via:{i}", o) for i, o in enumerate(before.vias)
+             if o.layer is None or _layers_overlap(target.layer, o.layer)]
+    refs += [(f"{o.kind}:{i}", o) for i, o in enumerate(before.copper_polygons)
+             if _layers_overlap(target.layer, o.layer)]
+    for ref, obj in refs:
+        if not target.net or target.net != obj.net:
+            continue
+        try:
+            if (_track_reference_gap(old_obj, ref, obj) <= 1e-6) != (_track_reference_gap(new_obj, ref, obj) <= 1e-6):
+                return "连通性闸门：jog 改变同网铜接触"
+            middle = type(target)(target.width, target.layer, target.net, new_route[1:5])
+            removed = type(target)(target.width, target.layer, target.net, [new_route[1], new_route[4]])
+            if min(_track_reference_gap(middle, ref, obj), _track_reference_gap(removed, ref, obj)) <= 1e-6:
+                return "连通性闸门：折线区间连接固定同网铜，需人工重布线"
+        except ValueError:
+            return "连通性闸门：同网铜轮廓未知"
+    return None
+
+
+def jog_copper_reason(board, index, selected, indices=None):
     """No part of the new route may violate any foreign copper clearance."""
+    indices = list(indices or [index])
+    tracks = [board.tracks[i] for i in indices]
     track = board.tracks[index]
     thresholds = {r['id']: r['threshold_mm'] for r in selected}
     refs = [(f'track:{i}', o, 'min_clearance') for i, o in enumerate(board.tracks)
@@ -452,7 +592,7 @@ def jog_copper_reason(board, index, selected):
         if obj.net == track.net or rule not in thresholds:
             continue
         try:
-            gap = _track_reference_gap(track, ref, obj)
+            gap = min(_track_reference_gap(candidate, ref, obj) for candidate in tracks)
             if not math.isfinite(gap) or gap < thresholds[rule] - 1e-9:
                 return f'jog 闸门：插入后仍与 {ref} 存在 {rule} 冲突'
         except ValueError:
