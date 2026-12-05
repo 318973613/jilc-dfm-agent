@@ -52,8 +52,8 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 | --- | --- | --- |
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
 | `dfm_check` | `profile`、`edge`、`tier` | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度 |
-| `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification |
-| `dfm_fix_apply_copy` | 必填 `output`；profile/edge | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
+| `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
+| `dfm_fix_apply_copy` | 必填 `output`；profile/edge；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
 | `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |
 | `dfm_report_html` | 必填 `output`；profile/edge | 新 HTML 的绝对路径、字节数、source |
 
@@ -265,7 +265,7 @@ DRC 是不同检查，各自报告结果；不能把一个步骤的通过解释�
 ## 验证与排错
 
 ```bash
-python -m pytest -q tests/test_mcp_server.py
+python -m pytest -q tests/test_mcp*.py
 python -m pytest -q
 ```
 
@@ -297,7 +297,40 @@ Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，
 位移和目标坐标按六位小数向满足约束的方向安全取整，负零归一为零；JSON 数字不保证尾随零。
 `unavailable` 项说明无法可靠计算的原因。
 
-Agent 应把每个人工项的建议文本（对象、规则、方向/位移、目标坐标、固定参照及复核提示）
-转述给用户；无法计算时转述原因。**这些建议仅供人工处理，不得据此自动移动孔、焊盘、
-走线或修改板框**，也不属于已应用动作。建议仅解决对应约束，用户在编辑器中调整后仍需
-复核网络连接、元件关联、其他间距与原生 DRC。
+Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用副本修复工具**。
+
+1. 调用 `dfm_fix_plan`，向用户展示 `manual_suggestions` 中每项的 `object`、`rule_id`、
+   `status`、`reason`，以及 `move.delta_mm` 的 Δx/Δy、目标坐标、固定参照和复核提示。
+   `unavailable` 项只说明原因，不承诺可执行。
+2. 等待用户明确确认全部或指定对象的建议位移。一般的检查/修复授权不代表接受位移；
+   未确认时省略 `accept_moves`（默认 false），不得自行推断确认。
+3. 需用户明确确认后才可传入 `accept_moves` 调用 `dfm_fix_apply_copy`：`true` 接受全部建议，
+   `["track:1", "via:1"]` 这样的对象 ID 列表仅接受指定对象。
+   ID 从 0 开始，按每个 PCB 分别匹配；多 PCB 工程应展示 `pcb_index` 并明确同名 ID 的影响。
+   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge；
+   若工程或建议变化，重新展示并确认。
+4. 读取 `applied_actions`、`manual_actions` 和磁盘复检数量。接受位移复用 CLI
+   `--accept-moves` 的 `apply_plan` 逻辑，仍须通过连通性、板框、新增违规及 writer 写回闸门；
+   确认不保证执行成功。建议本身不属于已应用动作，不能绕过闸门直接改坐标。
+
+例如，仅在用户确认 `track:1` 后调用：
+
+```json
+{"project":"board.eprj2","output":"confirmed-001.eprj2","accept_moves":["track:1"]}
+```
+
+输出必须为全新副本；原工程只读。后续仍需复核网络连接、元件关联、其他间距与原生 DRC，
+`desktop_verified=false` 不表示桌面验证完成。
+
+### 人工确认位移的 stdio 实测
+
+2026-12-05 使用独立 MCP stdio 子进程完成 initialize → initialized → tools/list，
+对生成的 demo.eprj3 调用 `dfm_fix_plan` 获取两项 computed 建议，然后分别写入全新副本：
+
+| 参数 | 违规（源工程 → 磁盘副本复检） |
+| --- | --- |
+| `accept_moves: true` | 4 → 0 |
+| 省略 `accept_moves` | 4 → 2 |
+
+两份副本均再经 MCP `dfm_check` 核对；原工程 SHA-256 始终不变。
+`tests/test_mcp_accept_moves.py` 另覆盖 EPRJ2/EPRJ3、false、空列表、按 ID 接受和非法参数。

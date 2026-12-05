@@ -46,7 +46,7 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 | `dfm_stats` | `{"project":"board.eprj2"}` | 对象数、铜层、最小线宽和孔径 |
 | `dfm_check` | `{"project":"board.eprj2","profile":"2layer","edge":"cnc"}` | 违规对象、测量值、阈值、规则来源 |
 | `dfm_fix_plan` | 同 `dfm_check` | 仅内存试算的动作、验证闸门、人工复核项 |
-| `dfm_fix_apply_copy` | 上述参数加 `"output":"board-fixed.eprj2"` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
+| `dfm_fix_apply_copy` | 上述参数加 `"output":"board-fixed.eprj2"`；用户明确确认位移后才可加 `accept_moves` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
 | `dfm_render_svg` | 上述参数加 `"output":"board-check.svg"` | 几何位置和违规编号 |
 | `dfm_report_html` | 上述参数加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
 
@@ -233,7 +233,27 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 位移和目标坐标按六位小数向满足约束的方向安全取整，负零归一为零；JSON 数字不保证尾随零。
 `unavailable` 项说明无法可靠计算的原因。
 
-Agent 应把每个人工项的建议文本（对象、规则、方向/位移、目标坐标、固定参照及复核提示）
-转述给用户；无法计算时转述原因。**这些建议仅供人工处理，不得据此自动移动孔、焊盘、
-走线或修改板框**，也不属于已应用动作。建议仅解决对应约束，用户在编辑器中调整后仍需
-复核网络连接、元件关联、其他间距与原生 DRC。
+Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用副本修复工具**。
+
+1. 调用 `dfm_fix_plan`，向用户展示 `manual_suggestions` 中每项的 `object`、`rule_id`、
+   `status`、`reason`，以及 `move.delta_mm` 的 Δx/Δy、目标坐标、固定参照和复核提示。
+   `unavailable` 项只说明原因，不承诺可执行。
+2. 等待用户明确确认全部或指定对象的建议位移。一般的检查/修复授权不代表接受位移；
+   未确认时省略 `accept_moves`（默认 false），不得自行推断确认。
+3. 需用户明确确认后才可传入 `accept_moves` 调用 `dfm_fix_apply_copy`：`true` 接受全部建议，
+   `["track:1", "via:1"]` 这样的对象 ID 列表仅接受指定对象。
+   ID 从 0 开始，按每个 PCB 分别匹配；多 PCB 工程应展示 `pcb_index` 并明确同名 ID 的影响。
+   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge；
+   若工程或建议变化，重新展示并确认。
+4. 读取 `applied_actions`、`manual_actions` 和磁盘复检数量。接受位移复用 CLI
+   `--accept-moves` 的 `apply_plan` 逻辑，仍须通过连通性、板框、新增违规及 writer 写回闸门；
+   确认不保证执行成功。建议本身不属于已应用动作，不能绕过闸门直接改坐标。
+
+例如，仅在用户确认 `track:1` 后调用：
+
+```json
+{"project":"board.eprj2","output":"confirmed-001.eprj2","accept_moves":["track:1"]}
+```
+
+输出必须为全新副本；原工程只读。后续仍需复核网络连接、元件关联、其他间距与原生 DRC，
+`desktop_verified=false` 不表示桌面验证完成。

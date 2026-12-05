@@ -21,6 +21,7 @@ from tempfile import TemporaryDirectory
 
 from dfm_agent.cli import stats
 from dfm_agent.fix import apply_plan, plan
+from dfm_agent.fix.accept_moves import selection
 from dfm_agent.models import Board
 from dfm_agent.parser import parse, parse_all
 from dfm_agent.render import render_svg
@@ -50,6 +51,19 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
         )
     if name == "dfm_check":
         properties["tier"] = {"type": "string", "enum": ["all", "limit"], "default": "all"}
+    if name == "dfm_fix_apply_copy":
+        properties["accept_moves"] = {
+            "anyOf": [
+                {"type": "boolean"},
+                {"type": "array", "items": {"type": "string", "pattern": "^(track|via):[0-9]+$"}},
+            ],
+            "default": False,
+            "description": (
+                "需用户明确确认后才可传入 accept_moves。先展示 dfm_fix_plan.manual_suggestions 并等待确认；"
+                "true 接受全部建议位移，ID 列表仅接受指定 track:N/via:N（从 0 开始），false 或省略不接受。"
+                "ID 按每个 PCB 分别匹配；仍须通过 CLI --accept-moves 的验证与写回闸门。"
+            ),
+        }
     required = ["project"]
     if output:
         properties["output"] = {
@@ -83,10 +97,17 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
 TOOLS = [
     _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
     _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
-    _tool("dfm_fix_plan", "Dry-run repair plan and in-memory verification; never saves the modified board."),
+    _tool(
+        "dfm_fix_plan",
+        "Dry-run repair plan and in-memory verification; never saves the modified board. "
+        "manual_suggestions 返回对象、建议 Δx/Δy（move.delta_mm / delta_mil）、状态和原因；"
+        "先向用户展示建议并等待确认，需用户明确确认后才可传入 accept_moves 调用 dfm_fix_apply_copy。",
+    ),
     _tool(
         "dfm_fix_apply_copy",
-        "Apply safe fixes to a new .eprj2/.epro2/.eprj3 copy and recheck offline; no desktop validation.",
+        "Apply safe fixes to a new .eprj2/.epro2/.eprj3 copy and recheck offline; no desktop validation. "
+        "默认不接受建议位移；先展示 dfm_fix_plan.manual_suggestions 并等待确认。"
+        "需用户明确确认后才可传入 accept_moves。",
         output=True,
         copy=True,
     ),
@@ -179,7 +200,7 @@ class Server:
             raise ValueError("input must be a regular .json/.eprj2/.epro2 file or .eprj3 directory")
         return path
 
-    def fix_apply_copy(self, project, destination, options):
+    def fix_apply_copy(self, project, destination, options, accept_moves=False):
         if project.suffix.lower() not in (".eprj2", ".epro2", ".eprj3"):
             raise ValueError("copy repair requires .eprj2/.epro2/.eprj3 input")
         output = self.output_path(destination, project, project.suffix.lower())
@@ -192,7 +213,7 @@ class Server:
         for board in boards:
             fix_plan = plan(board, **options)
             suggestions.extend({**item, "pcb_index": len(pairs) + 1} for item in fix_plan["manual_suggestions"])
-            _, verification = apply_plan(board, fix_plan, **options)
+            _, verification = apply_plan(board, fix_plan, accept_moves=accept_moves, **options)
             pairs.append((board, {"verification": verification}))
         before = sum(len(check(board, **options)["violations"]) for board in boards)
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -268,6 +289,17 @@ class Server:
             raise RpcError(-32602, "missing or unknown tool arguments")
         for key, value in args.items():
             spec = schema["properties"][key]
+            if key == "accept_moves":
+                if not (
+                    isinstance(value, bool)
+                    or (isinstance(value, list) and all(isinstance(item, str) for item in value))
+                ):
+                    raise RpcError(-32602, "accept_moves must be a boolean or an object ID list")
+                try:
+                    selection(value)
+                except ValueError as exc:
+                    raise RpcError(-32602, str(exc)) from exc
+                continue
             if not isinstance(value, str) or not value.strip() or "\x00" in value:
                 raise RpcError(-32602, f"{key} must be a nonempty string")
             if "enum" in spec and value not in spec["enum"]:
@@ -282,7 +314,9 @@ class Server:
                 output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
             options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
             if name == "dfm_fix_apply_copy":
-                data = self.fix_apply_copy(project, args["output"], options)
+                data = self.fix_apply_copy(
+                    project, args["output"], options, accept_moves=args.get("accept_moves", False)
+                )
             else:
                 board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
             if name == "dfm_fix_apply_copy":
