@@ -8,7 +8,7 @@ from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
 from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
-from .via_clearance import via_resize_reason
+from .via_clearance import clearance_transaction, via_resize_reason
 from .via_hole import ACTION, evaluate_hole, hole_dimensions
 
 # None means unlimited; explicit budgets count rejected trials too.
@@ -138,6 +138,7 @@ def gate_reason(findings):
     return "整板复检新增违规，需人工复核：" + ", ".join(f"{v['rule_id']} ({v['object']})" for v in findings)
 
 
+@clearance_transaction
 def plan(
     board,
     rules_path=None,

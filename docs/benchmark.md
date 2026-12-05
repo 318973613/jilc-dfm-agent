@@ -195,3 +195,63 @@ python -m benchmarks.perf_eprj3 --sizes 1000 5000 10000 --repeats 3 --output /tm
 10k 档检查中位数由 12.280200 秒降至 0.199185 秒（约 61.7 倍），fix 写副本由 50.864587 秒降至 1.360947 秒（约 37.4 倍）。解析耗时基本持平。时间改善不代表内存下降：10k 档 fix 峰值 RSS 中位数由 80.551 MiB 升至 87.113 MiB；本次未单独归因内存变化。
 
 此结果只代表上述稀疏、短线段、无焊盘/铺铜/丝印的合成工程，修复阶段每档始终只有两项动作，不代表数千项缺陷的自动修复吞吐量。优化后的稀疏样本检查耗时随规模近似线性增长，这一观察不构成其他布局的复杂度保证。独立进程不等于冷文件缓存，本次未清理系统文件缓存；结果受硬件、系统负载、Python 内存分配及文件缓存影响。此表的内存口径是 RSS，不能与 tracemalloc 的 Python 分配峰值直接比较。
+
+
+## 大实板 fix --apply 热点与等价性（2026-12-05）
+
+本节仅修改 fix/writer 热路径；实板未纳入仓库。保留开始本任务时的 fix/writer 源码到 `/tmp/dfm-fix-perf/baseline/dfm_agent/`，基线和优化版使用相同解析器、规则与 CLI（并行任务的疑似 FPC 提示不参与动作/违规对比）。不是拿 `docs/field-fix.md` 的历史 300–430 秒直接充作本次基线。
+运行环境：Linux 6.12.110+ aarch64、Python 3.12.16、2 CPU；默认规则、auto profile、1oz、CNC、standard、不限制试算动作数。
+
+输入 SHA256：
+
+- 01 `OpenEMG_v0.01_DualBoard.epro2`：`70f534e358555f26b07110be8ac9ac76e65fea0904045cffd4dec6faadcf8a24`，两块 PCB。
+- 04 `C08B-AFE采集板-D20-原理图+PCB+3D.epro2`：`ca77e9b10cf20279d4cbccbcb3f2ee01815658824d5fd05911b1e22e2b6a96ae`，一块 PCB。
+
+优化内容：
+
+- 文字尺寸试算只检查目标文字、所有焊盘与完整板框，选用原规则引擎中的文字尺寸、丝印/焊盘、丝印/板框规则，再映射全局对象编号。保留其他违规及证据；文字平移、增孔以及最终整板审计仍走原来的完整检查。
+- 过孔扩径闸门在单次 plan/apply/write 操作内缓存铺铜的规范化轮廓、包围盒及边段；通过包围盒距离下界排除远端填充，临界候选保留精确距离计算和原遍历顺序，因此首个拒绝原因不变。缺失几何仍拒绝；缓存使用 ContextVar 隔离，操作结束即释放，后续调用前修改几何不会读到旧缓存。
+- 局部铜尺寸复检通过空间索引查询邻域，保留原包围盒精筛、短线另一端的连接上下文。已接受改动单独参加每次查询，防止扩大的对象离开原始索引范围而漏检。
+- apply 最终整板审计、写回后重新解析、结构核对及整板违规对比均保留；没有取消 writer 重试或缩减安全闸门。
+
+等价对比脚本随合成回归测试保存在 `tests/test_perf_fix.py`，以完整 JSON 记录的多重集合比较计划动作、各 applied/manual_review/rolled_back 动作、复检违规与写回人工动作，并核对 network_unchanged；不只比较条数，也不丢弃 reason、测量值、tier 或证据。只忽略输出路径、提示等非动作/违规字段和集合顺序。
+
+```sh
+# 优化前在临时基线目录、优化后在仓库根目录执行；分别使用独立输出名。
+python -m dfm_agent fix /workspace/work/fieldtest/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-serial-after.epro2
+python -m dfm_agent fix /workspace/work/fieldtest/04-*.epro2 --apply -o /tmp/dfm-fix-perf/04-serial-after.epro2
+python tests/test_perf_fix.py /tmp/dfm-fix-perf/01-plain-before.json /tmp/dfm-fix-perf/01-serial-after.json
+python tests/test_perf_fix.py /tmp/dfm-fix-perf/04-plain-before.json /tmp/dfm-fix-perf/04-serial-after.json
+# 基线目录执行下列剖析，04 同理：
+python -m cProfile -o /tmp/dfm-fix-perf/01-before.prof -m dfm_agent fix /workspace/work/fieldtest/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-before.epro2
+python -m pstats /tmp/dfm-fix-perf/01-before.prof
+```
+
+合成回归使用 2000 条走线、60 个文字及焊盘/闭合板框，断言每次文字尺寸试算仅含一个目标文字、不含走线，并以小板完整检查作为独立决策对照；另用 120 个过孔和 1000 个远端填充，断言每块填充在单次操作中仅规范化一次，且下一操作能看到几何修改。宽松耗时上限分别为 20 秒、5 秒，调用规模断言是主要性能回归保护，不依赖真实工程或严格的机器速度。
+
+验证命令：`python -m ruff check` 通过；`python -m pytest -q tests/test_fix_writeback.py tests/test_fix_via_hole.py tests/test_writer_epro.py tests/test_perf_fix.py` 为 66 passed；额外运行 `tests/test_fix_incremental.py tests/test_fix_silk.py tests/test_fix_via.py tests/test_fix_perf.py tests/test_writer_epro2.py` 为 91 passed（4 条已有示例解析警告）。未执行 git commit。
+
+实板等价结果（脚本实测通过）：
+
+| 工程/PCB | applied | manual_review | rolled_back | 写回复检违规 |
+|---|---:|---:|---:|---:|
+| 01 / PCB 1 | 115 | 47 | 0 | 47 |
+| 01 / PCB 2 | 235 | 5 | 0 | 5 |
+| 04 / PCB 1 | 279 | 61 | 0 | 61 |
+
+两工程的计划动作、分状态验证动作、剩余违规和写回人工动作的完整多重集合全部一致，network_unchanged 一致；进一步读取输出文件验证，优化前后两个 `.epro2` 完整归档逐字节相同。运行前后输入 SHA256 均与上表相同。
+
+实测完整 CLI 耗时（perf_counter 包括进程启动、解析、plan/apply、写副本、写回重检和 JSON 序列化；每项 1 次，无预热，不含 cProfile）：
+
+| 工程 | 本次优化前（秒） | 优化后串行（秒） | 本次比值 | 首轮优化后（秒，有并行负载） |
+|---|---:|---:|---:|---:|
+| 01 | 182.658540 | 35.133748 | 5.20× | 50.570278 |
+| 04 | 173.593643 | 25.097535 | 6.92× | 39.539101 |
+
+优化后两工程均低于 60 秒。原始 JSON、输出工程、计时和剖析文件保存在本机 `/tmp/dfm-fix-perf/`，未提交。优化前两项串行执行，但部分时段与基线 cProfile/测试进程有 CPU 竞争；优化后串行计时暂停了基线剖析（01 开始时有短暂重叠），没有清理文件缓存。比值受系统负载影响，不能视为严格隔离条件下的统计加速比。首轮有并行剖析负载时也满足目标。串行输出再次通过完整动作/违规多重集合对比。
+
+热点定位的补充抽样：对 04 解析后的原板独立执行 10 次 `via_resize_reason`，cProfile 实测总计 2.140 秒，其中 polygon_reason 累计 1.952 秒、5216 次调用；`_copper_rings` 累计 1.073 秒、5216 次调用。这解释了多次 plan/apply/写回闸门中同一填充轮廓反复规范化的成本。单个过孔的 IncrementalCheck.recheck 抽样为 0.062 秒，其中为短线连接上下文扫描包围盒约 0.036 秒、68769 次 `_near` 调用。完整 CLI 剖析与无剖析计时分开记录，不将剖析器开销当作用户实际等待时间。
+
+cProfile 的 01 记录包含完整的两板 plan/apply：718 次 check、712 次 IncrementalCheck.recheck，总调用约 11.34 亿；recheck 累计 750.563 秒、check 累计 748.327 秒，plan/apply 累计分别 245.420/559.725 秒。这份剖析在写回模块延迟导入时受到同工作区源码更新影响，以导入错误结束，故只用于定位 plan/apply 热点，不作为完整 CLI 耗时或写回结论；完整等价验证采用临时隔离基线的成功无剖析输出。剖析过程有暂停和并行竞争，累计墙钟包含暂停；这些数值不能与无剖析秒数直接计算加速比。04 基线从隔离源码启动，无此导入问题。
+
+04 的隔离基线完整 cProfile 成功（退出码 0），约 12.67 亿调用、563 次 check（累计 639.034 秒）、559 次 recheck（614.237 秒）、812100 次 `_copper_rings`（204.279 秒）。plan/apply 累计 353.607/410.743 秒。原始累计总计 820.566 秒，含暂停及争用，不作为生产耗时。该剖析的成功 JSON 也独立通过同一对比脚本。由此可见主要成本在逐动作试算和重复几何处理，而非 writer 的少数整板检查；本次未修改规则引擎。

@@ -1,20 +1,50 @@
 """Conservative copper and outline proof for a via diameter increase (mm)."""
 
 import math
+from contextvars import ContextVar
+from functools import wraps
 
 from dfm_agent.models import point_polygon_distance
 from dfm_agent.rules.engine import (
+    _box_distance,
     _copper_rings,
     _inside,
     _layers_overlap,
     _outline_rings,
     _pad_distance,
     _point_segment,
+    _polygon_box,
     _ring_segments,
     _same_net,
 )
 
 from .quantization import CLEARANCE_MARGIN_MM, written_mm
+
+# Scoped to one synchronous plan/apply/write transaction. Supported repairs never
+# mutate polygon/pour geometry; no cache survives to hide caller edits later.
+_geometry_cache = ContextVar("via_clearance_geometry", default=None)
+
+
+def clearance_transaction(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        token = _geometry_cache.set({})
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _geometry_cache.reset(token)
+    return wrapped
+
+
+def _geometry(value):
+    cache = _geometry_cache.get()
+    if cache is not None and id(value) in cache:
+        return cache[id(value)][1]
+    rings = _copper_rings(value)
+    result = rings, _polygon_box(rings), _ring_segments(rings)
+    if cache is not None:
+        cache[id(value)] = value, result
+    return result
 
 
 def via_resize_reason(board, index, diameter, selected, original_diameter=None):
@@ -83,12 +113,14 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
             return reason
 
     def polygon_reason(value, label):
-        rings = _copper_rings(value)
+        rings, box, segments = _geometry(value)
         if not rings:
             return f"{label} 填充几何缺失，无法证明扩径间距"
-        distance = (
-            0.0 if _inside(via.xy, rings) else min(_point_segment(via.xy, a, b) for a, b in _ring_segments(rings))
-        )
+        # Distance to the enclosing box is a lower bound, including holes.
+        # Strict extra slack keeps floating point boundary cases on the exact path.
+        if box is not None and _box_distance((*via.xy, *via.xy), box) > radius + clearance + CLEARANCE_MARGIN_MM + 1e-9:
+            return None
+        distance = 0.0 if _inside(via.xy, rings) else min(_point_segment(via.xy, a, b) for a, b in segments)
         return failure(distance - radius, clearance, label)
 
     for i, poly in enumerate(board.copper_polygons):

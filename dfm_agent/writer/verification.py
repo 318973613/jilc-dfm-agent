@@ -3,7 +3,7 @@
 from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
-from dfm_agent.fix.via_clearance import verify_written_vias
+from dfm_agent.fix.via_clearance import clearance_transaction, verify_written_vias
 from dfm_agent.fix.via_hole import ACTION, hole_reason
 from dfm_agent.rules.engine import load_rules, resolve_profile
 
@@ -17,6 +17,7 @@ class _RejectedItems(ValueError):
 
 def retry_writeback(write):
     @wraps(write)
+    @clearance_transaction
     def wrapped(source, output, board_results, **options):
         pairs = list(board_results)
         rejected = {}

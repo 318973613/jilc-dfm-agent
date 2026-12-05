@@ -1,4 +1,4 @@
-"""Local copper-size rechecks and full-board silk-size rechecks.
+"""Local copper-size and target-only text-size rechecks.
 
 The engine remains the authority. Global object IDs are restored after checking a
 small Board view; unaffected findings are retained from the last accepted board.
@@ -10,7 +10,7 @@ from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dfm_agent.rules.engine import _is_distance_rule, check, load_rules
+from dfm_agent.rules.engine import _BoxIndex, _is_distance_rule, check, load_rules
 
 from .silk_move import apply_translation
 
@@ -114,6 +114,7 @@ class IncrementalCheck:
             "track": {"track_width", "edge_clearance", "clearance", "pad_track", "isolated_track"},
             "via": {"via_ring", "via_edge", "isolated_track"},
             "pad": {"pth_ring", "pad_track", "silk_pad", "isolated_track"},
+            "text": {"silk_width", "silk_height", "silk_pad", "silk_outside_board", "silk_on_board_edge"},
         }
         self._rules_dir = TemporaryDirectory(prefix="dfm-local-rules-")
         self.rule_paths = {}
@@ -130,13 +131,15 @@ class IncrementalCheck:
         self.boxes = {
             (kind, i): _box(obj, kind) for kind, name in self.collections for i, obj in enumerate(getattr(board, name))
         }
+        self.keys = list(self.boxes)
+        self.spatial = _BoxIndex(list(self.boxes.values()))
+        self.changed = set()
         self.isolated_ids = {r["id"] for r in selected if r["kind"] == "isolated_track"}
 
     def recheck(self, before, candidate, current, target):
         kind, number = target.split(":")
         if kind == "text":
-            # Text envelopes can reach board edges/holes; always inspect the whole board.
-            return check(candidate, *self.args)["violations"]
+            return self.recheck_text(candidate, current, target)
         index = int(number)
         name = dict(self.collections)[kind]
         old_box = _box(getattr(before, name)[index], kind)
@@ -149,7 +152,7 @@ class IncrementalCheck:
         # Include old and new copper envelopes, the largest distance threshold,
         # and line width. Bounds are updated only when an action is accepted.
         margin = self.margin + max(self.width, max((t.width for t in candidate.tracks), default=0)) + 1e-6
-        nearby = {key for key, bounds in self.boxes.items() if _near(box, bounds, margin)}
+        nearby = self.nearby(box, margin)
         nearby.add((kind, index))
         affected_tracks = {
             i
@@ -161,7 +164,7 @@ class IncrementalCheck:
         # Its other endpoint may connect outside the target's neighborhood.
         for ti in affected_tracks:
             track_box = new_box if (kind, index) == ("track", ti) else self.boxes["track", ti]
-            context.update(key for key, bounds in self.boxes.items() if _near(track_box, bounds, margin))
+            context.update(self.nearby(track_box, margin))
         local = copy(candidate)
         mapping = {}
         for obj_kind, collection in self.collections:
@@ -188,7 +191,31 @@ class IncrementalCheck:
                 findings.append(v)
         return [v for v in current if not affected(v)] + findings
 
+    def nearby(self, box, margin):
+        if box is None:
+            return set()
+        candidates = {self.keys[i] for i in self.spatial.query(box, margin)} | self.changed
+        return {key for key in candidates if _near(box, self.boxes[key], margin)}
+
+    def recheck_text(self, candidate, current, target):
+        """Text changes affect only its dimensions, anchor/pad gap and outline bbox.
+
+        Keep all pads (including custom polygons) and the complete outline, and
+        run the authoritative engine with the same selected text rules. Preserve
+        every other finding, including its measurements and evidence.
+        """
+        index = int(target.split(":")[1])
+        local = copy(candidate)
+        local.texts = [candidate.texts[index]]
+        local.tracks, local.vias, local.copper_polygons, local.pours = [], [], [], []
+        findings = []
+        for finding in check(local, self.rule_paths["text"], *self.args[1:])["violations"]:
+            parts = [target if part == "text:0" else part for part in finding["object"].split("/")]
+            findings.append(dict(finding, object="/".join(parts)))
+        return [v for v in current if target not in v["object"].split("/")] + findings
+
     def accept(self, board, target):
         kind, number = target.split(":")
         index = int(number)
+        self.changed.add((kind, index))
         self.boxes[kind, index] = _box(getattr(board, dict(self.collections)[kind])[index], kind)

@@ -16,7 +16,7 @@ from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
 from .silk_move import silk_move_is_valid
-from .via_clearance import via_resize_reason
+from .via_clearance import clearance_transaction, via_resize_reason
 from .via_hole import ACTION, evaluate_hole, hole_reason
 
 
@@ -48,6 +48,7 @@ def _copy_board(board):
     return deepcopy(board, memo)
 
 
+@clearance_transaction
 def apply_plan(
     board,
     fix_plan,
