@@ -1,9 +1,9 @@
 # 真实工程离线修复报告
 
-本次 8 个工程违规总数：修前 1398 → 修后 521。  
-成功写回并经副本复检确认消除目标违规的动作共 877 项。  
+本次 8 个工程违规总数：修前 1398 → 修后 481。  
+成功写回并经副本复检确认消除目标违规的动作共 903 项。  
 原文件 SHA-256 不变：8/8，原文件全部不变。  
-主要剩余人工类别：`min_clearance`（294 项）、`pad_track_clearance`（82 项）、`min_pth_annular_ring`（34 项）。
+主要剩余人工类别：`min_clearance`（279 项）、`pad_track_clearance`（71 项）、`min_pth_annular_ring`（34 项）。
 
 运行日期：2026-12-05。样本目录：`/workspace/work/fieldtest`。
 
@@ -18,16 +18,16 @@
 
 | 板子 | 格式 | 修复前 | 修复后 | 成功写回项 | 人工项 Top 原因 | 原文件 SHA-256 是否不变 | 耗时 |
 | --- | --- | ---: | --- | --- | --- | --- | ---: |
-| `01-OpenEMG_v0.01_DualBoard.epro2` | `.epro2` | 402（143 / 259） | 52（27 / 25）；副本已复检 | 350 项：`min_silk_height` 116, `min_via_annular_ring` 234 | 共 52 项；pad_track_clearance：焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络 ×27；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×12；silk_pad_overlap：丝印与焊盘重叠，需人工移动标识并确认可读性 ×8 | 是 | 66.81s |
-| `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2` | `.epro2` | 164（14 / 150） | 57（14 / 43）；副本已复检 | 107 项：`min_via_hole` 107 | 共 57 项；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×17；drill_to_board_edge：孔到板边距离不足，需人工移动孔并复核连接与机械安装 ×12；copper_to_board_edge：铜到板边距离不足，需人工调整铜或板框并复核电气连接 ×9 | 是 | 156.90s |
-| `03-AFE-30P.epro` | `.epro` | 145（4 / 141） | 5（4 / 1）；副本已复检 | 140 项：`min_via_annular_ring` 140 | 共 5 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×4；silk_outside_board：需人工（旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；translate_silk 需在编辑器人工修改） ×1 | 是 | 72.25s |
-| `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `.epro2` | 340（11 / 329） | 61（0 / 61）；副本已复检 | 279 项：`min_silk_height` 11, `min_silk_width` 3, `min_via_annular_ring` 265 | 共 61 项；pad_track_clearance：焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络 ×46；keepout_violation：禁布区内存在图元，需人工确认禁布用途并移动或重新布线 ×9；via_hole_spacing：钻孔间距修复需要移动过孔并重新布线 ×5 | 是 | 67.91s |
-| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `.epro2` | 7（5 / 2） | 7（5 / 2）；副本已复检 | 0 | 共 7 项；pad_track_clearance：焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络 ×7 | 是 | 4.39s |
-| `06-F04-八通道软板-原理图+PCB.epro2` | `.epro2` | 253（28 / 225） | 253（28 / 225）；副本已复检 | 0 | 共 253 项；min_clearance：走线间距修复需要重新布线，不做自动修改 ×252；silk_on_board_edge：丝印靠近板边，需人工确认标识位置和可读性 ×1 | 是 | 18.81s |
-| `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `.epro2` | 4（3 / 1） | 3（3 / 0）；副本已复检 | 1 项：`min_silk_width` 1 | 共 3 项；pad_track_clearance：焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络 ×2；min_silk_height：整板复检新增违规，需人工复核：silk_outside_board (text:0) ×1 | 是 | 1.17s |
-| `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro` | `.epro` | 83（10 / 73） | 83（10 / 73）；无安全可写动作，未生成副本 | 0 | 共 83 项；min_clearance：走线间距修复需要重新布线，不做自动修改 ×42；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×18；silk_on_board_edge：丝印靠近板边，需人工确认标识位置和可读性 ×9 | 是 | 59.25s |
+| `01-OpenEMG_v0.01_DualBoard.epro2` | `.epro2` | 402（143 / 259） | 42（24 / 18）；副本已复检 | 359 项：`min_silk_height` 116, `min_via_annular_ring` 234, `pad_track_clearance` 9 | 共 43 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×12；silk_pad_overlap：丝印与焊盘重叠，需人工移动标识并确认可读性 ×8；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×4 | 是 | 116.96s |
+| `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2` | `.epro2` | 164（14 / 150） | 57（14 / 43）；副本已复检 | 107 项：`min_via_hole` 107 | 共 57 项；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×17；drill_to_board_edge：孔到板边距离不足，需人工移动孔并复核连接与机械安装 ×12；copper_to_board_edge：铜到板边距离不足，需人工调整铜或板框并复核电气连接 ×9 | 是 | 270.71s |
+| `03-AFE-30P.epro` | `.epro` | 145（4 / 141） | 5（4 / 1）；副本已复检 | 140 项：`min_via_annular_ring` 140 | 共 5 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×4；silk_outside_board：需人工（旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；translate_silk 需在编辑器人工修改） ×1 | 是 | 91.59s |
+| `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `.epro2` | 340（11 / 329） | 61（0 / 61）；副本已复检 | 279 项：`min_silk_height` 11, `min_silk_width` 3, `min_via_annular_ring` 265 | 共 61 项；keepout_violation：禁布区内存在图元，需人工确认禁布用途并移动或重新布线 ×9；via_hole_spacing：钻孔间距修复需要移动过孔并重新布线 ×5；pad_track_clearance：track:546：同网铺铜连接无法独立证明，需人工复核 ×4 | 是 | 104.04s |
+| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `.epro2` | 7（5 / 2） | 5（5 / 0）；副本已复检 | 2 项：`pad_track_clearance` 2 | 共 5 项；pad_track_clearance：track:117：收窄后线宽 0.0579550333 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:111：收窄后线宽 0.0579558818 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:279：收窄后线宽 0.050883824 mm 低于推荐 min_track_width 0.09 mm ×1 | 是 | 9.04s |
+| `06-F04-八通道软板-原理图+PCB.epro2` | `.epro2` | 253（28 / 225） | 225（28 / 197）；副本已复检 | 15 项：`min_clearance` 15 | 共 238 项；min_clearance：收窄线宽必须为有限正数且小于当前线宽 ×13；min_clearance：track:3：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm；track:126：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm ×1；min_clearance：track:38：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm；track:100：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm ×1 | 是 | 190.21s |
+| `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `.epro2` | 4（3 / 1） | 3（3 / 0）；副本已复检 | 1 项：`min_silk_width` 1 | 共 3 项；pad_track_clearance：track:16：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；pad_track_clearance：track:22：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；min_silk_height：整板复检新增违规，需人工复核：silk_outside_board (text:0) ×1 | 是 | 1.46s |
+| `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro` | `.epro` | 83（10 / 73） | 83（10 / 73）；无安全可写动作，未生成副本 | 0 | 共 83 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×18；silk_on_board_edge：丝印靠近板边，需人工确认标识位置和可读性 ×9；silk_pad_overlap：丝印与焊盘重叠，需人工移动标识并确认可读性 ×6 | 是 | 148.48s |
 
-本批工程并行数：4；整批墙钟耗时：156.91s（逐工程耗时包含并行竞争）。
+本批工程并行数：4；整批墙钟耗时：290.85s（逐工程耗时包含并行竞争）。
 
 ## 分规则档位计数
 
@@ -36,7 +36,7 @@
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `min_pth_annular_ring` | 8 | 4 | 8 | 4 | 0 |
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `min_silk_height` | 116 | 0 | 0 | 0 | 116 |
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `min_via_annular_ring` | 0 | 234 | 0 | 0 | 234 |
-| `01-OpenEMG_v0.01_DualBoard.epro2` | `pad_track_clearance` | 11 | 16 | 11 | 16 | 0 |
+| `01-OpenEMG_v0.01_DualBoard.epro2` | `pad_track_clearance` | 11 | 16 | 8 | 9 | 9 |
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `silk_outside_board` | 0 | 1 | 0 | 1 | 0 |
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `silk_pad_overlap` | 8 | 0 | 8 | 0 | 0 |
 | `01-OpenEMG_v0.01_DualBoard.epro2` | `via_board_edge` | 0 | 4 | 0 | 4 | 0 |
@@ -53,8 +53,8 @@
 | `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `min_via_annular_ring` | 0 | 266 | 0 | 1 | 265 |
 | `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `pad_track_clearance` | 0 | 46 | 0 | 46 | 0 |
 | `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `via_hole_spacing` | 0 | 5 | 0 | 5 | 0 |
-| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `pad_track_clearance` | 5 | 2 | 5 | 2 | 0 |
-| `06-F04-八通道软板-原理图+PCB.epro2` | `min_clearance` | 28 | 224 | 28 | 224 | 0 |
+| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `pad_track_clearance` | 5 | 2 | 5 | 0 | 2 |
+| `06-F04-八通道软板-原理图+PCB.epro2` | `min_clearance` | 28 | 224 | 28 | 196 | 15 |
 | `06-F04-八通道软板-原理图+PCB.epro2` | `silk_on_board_edge` | 0 | 1 | 0 | 1 | 0 |
 | `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `min_silk_height` | 1 | 0 | 1 | 0 | 0 |
 | `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `min_silk_width` | 0 | 1 | 0 | 0 | 1 |
@@ -69,11 +69,11 @@
 
 | 原因 | 数量 |
 | --- | ---: |
-| min_clearance：走线间距修复需要重新布线，不做自动修改 | 294 |
-| pad_track_clearance：焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络 | 82 |
 | min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 | 34 |
 | via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 | 21 |
 | silk_pad_overlap：丝印与焊盘重叠，需人工移动标识并确认可读性 | 14 |
+| min_clearance：收窄线宽必须为有限正数且小于当前线宽 | 13 |
+| drill_to_board_edge：孔到板边距离不足，需人工移动孔并复核连接与机械安装 | 12 |
 
 ## 原工程完整性与运行错误
 
