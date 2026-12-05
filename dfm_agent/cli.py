@@ -360,6 +360,7 @@ def _main():
     p_agent = sub.add_parser("agent", help="用自然语言请求检查并生成智能解读报告")
     p_agent.add_argument("project")
     p_agent.add_argument("request")
+    p_agent.add_argument("--backend", choices=["api", "codex-cli"], default="api", help="Agent 后端，默认 api")
     p_agent.add_argument("--api", choices=["chat", "responses"], default="chat")
     p_bom = sub.add_parser("bom", help="提取物料清单并检查本地元件快照")
     p_bom.add_argument("source")
@@ -492,6 +493,13 @@ def _main():
         from dfm_agent.agent.runner import run
 
         board = Board.from_json(args.project) if str(args.project).lower().endswith(".json") else parse(args.project)
+        if args.backend == "codex-cli":
+            from dfm_agent.agent.codex_backend import run as run_codex
+
+            profile, _, _ = resolve_profile(board, args.profile)
+            path, _ = run_codex(board, args.request, args.project, profile=profile, edge=args.edge)
+            print(f"报告已写入 {path}")
+            return
         from dfm_agent.agent.client import OpenAIClient
 
         try:

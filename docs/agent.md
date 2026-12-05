@@ -52,6 +52,38 @@ check、explain_rule 和 fix_dry_run 共用所选 profile/edge 阈值。报告�
 
 quickstart 输入为 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`，六项违规都是插件孔焊环实测0.199390低于建议0.25，仍高于极限0.18；不是六项硬极限超标。bad_board 输入为仓库夹具，报告与各自同目录的 check.json 使用相同2layer+cnc基线。
 
+## Codex CLI 后端
+
+`agent --backend {api,codex-cli}` 默认 `api`，沿用现有 API 行为。
+选择 `codex-cli` 时，需将本机已安装、已登录的 `codex` 放入 PATH；认证和模型使用
+Codex 自身配置，本后端不读取密钥，也不使用 `--api` / `--vendor` 选择模型。
+
+```bash
+python -m dfm_agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理项' --backend codex-cli --profile 2layer --edge cnc
+```
+
+后端以 subprocess 执行 `codex exec --skip-git-repo-check --sandbox workspace-write`，
+用 `-c` 临时覆盖 `mcp_servers.dfm.command` 为当前 Python、`args` 为
+`-m dfm_agent.mcp_server --root <输入父目录绝对路径> --output-dir <报告目录>/codex-copies`，
+并启用该服务器；不修改用户配置，不使用危险的审批或沙箱绕过参数。
+启动参数依据本机 `codex exec --help` 核对；MCP 参数与边界参见 [MCP 文档](mcp.md)，
+工具执行顺序参见 [真实副本修复示例](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)。
+
+中文提示要求先 `dfm_check`，再对可修复项调用 `dfm_fix_apply_copy` 写全新副本，
+最后按工具返回的绝对路径 `dfm_check` 复检。JSON Board 只支持检查，不能写修复副本；
+`.eprj2/.epro2/.eprj3` 副本必须同后缀、不得覆盖，且输出不能位于输入工程目录内
+（文件输入按所在目录计算）。请把工程放在独立输入目录，确保报告目录在其外部。
+工具拒绝的动作应列为人工处理；钻孔位置和板框不得自动修改，离线复检不等于桌面 DRC。
+
+最终回复须包含 JSON 代码块，字段为 `violations_before` / `violations_after`（非负整数）、
+`applied` / `manual`（数组）、`summary_zh`（中文摘要）。后端只解析最后一个 JSON 代码块，
+验证字段后写入 `reports/<工程名>_agent_report.md`，成功标记 `status=live`。
+这些是模型返回的工具结果摘要，后端本身不独立验证工具调用记录。
+未安装、启动失败、非零退出、超时（默认 300 秒）或 JSON 缺失/无效时，stderr 和报告
+如实记录错误类别，报告标记 `status=fallback`，改用确定性离线检查；前后数均为原工程违规数、
+`applied=[]`，不声称已修复。失败前可能已生成副本，需检查输出目录。
+子进程原始诊断不回显，避免泄漏认证信息。测试使用 PATH 注入的假 Codex，无需真实网络或密钥。
+
 ## 回归测试
 
 `python -m pytest tests/test_agent.py -q` 覆盖四家预设与变量隔离、显式覆盖、缺密钥、无效配置、HTTP 错误脱敏、Responses Fake 回传、工具共用 profile/edge。四家均通过标准库本地 HTTP 服务器执行两轮工具调用（三次请求）：首轮 stats/check，次轮 fix_dry_run，最后生成正文；断言请求路径、鉴权头、函数 Schema、消息关联 ID、规则结果及调用记录。测试只连接 127.0.0.1，不请求真实模型服务。
