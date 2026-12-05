@@ -12,7 +12,7 @@ bash scripts/judge_demo.sh
 
 脚本在仓库外生成演示工程、修复副本和报告，打开输出路径中的 `report.html` 即可查看。[Windows 与详细步骤](docs/quickstart.md)
 
-- **真实板端到端**：8 个公开开源工程离线违规 1398→521，877 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
+- **真实板端到端**：8 个公开开源工程离线违规 1398→481，903 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
 - **演示板 4→2**：原创合成工程完成检查、修复副本及复检，剩余项人工复核；[演示证据](docs/judging.md#3-分钟体验路径)。
 - **两级阈值**：推荐值与加工极限分开；实板 10 块 PCB 共 1393 条，低于极限 217 条、仅低于推荐或无独立极限依据 1176 条；[分级记录](docs/field-test.md#两级阈值实板复跑2026-12-05)。
 - **受控基准**：12 条规则、900 个样本，FP=0、FN=0；这是受控样本的条件准确度，不代表生产板准确率或制造良率；[基准存档](docs/accuracy.md)。
@@ -257,7 +257,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 
 ## 丝印自动修复与安全边界
 
-自动候选现包含 `min_track_width`、`min_via_annular_ring`、`min_pth_annular_ring`，以及新增的 `min_silk_width`、`min_silk_height`、`silk_outside_board`。丝印尺寸增至当前工艺阈值，出板文字或丝印 LINE 按最短安全平移移入板框并保留板边距；凹板框、挖孔/多轮廓、尺寸缺失或无法证明安全时转人工。
+自动候选现包含 `min_track_width`、`min_via_annular_ring`、`min_pth_annular_ring`、`min_via_hole`（孔径放大），以及新增的 `min_silk_width`、`min_silk_height`、`silk_outside_board`；另支持针对 `min_clearance` / `pad_track_clearance` 的走线局部收窄（`neck_track`）。丝印尺寸增至当前工艺阈值，出板文字或丝印 LINE 按最短安全平移移入板框并保留板边距；凹板框、挖孔/多轮廓、尺寸缺失或无法证明安全时转人工。
 
 规划与应用阶段均检查候选；新增任何违规都会拒绝并保留原几何，不能只比较违规总数。应用以累计接受的几何为基线，结束后独立整板审计；写回副本重解析后要求目标消失、对象数一致且无新增违规，否则取消输出。三种支持写回的格式均有丝印尺寸与平移回归；文字包络缺少真实字体、对齐和旋转信息，通过 gate 只表示通过当前规则，生产前仍需编辑器复核。完整名单、格式与限制见[修复说明](docs/fix.md)。
 
@@ -300,7 +300,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 旧版 `.epro` 有限离线副本写回 | 离线已验证，桌面DRC待验证 | [旧版写回机制与实板结果](docs/fix.md#任务-b旧版-epro-离线写回2026-12-05)、[本轮汇总](docs/field-fix.md)；仅 VIA 外径、STRING / 可见 ATTR 丝印尺寸；无安全可写动作时不生成副本 |
 | `.eprj3` 整目录副本写回（`40d162c`） | 部分验证 | [写回测试](tests/test_writer_eprj3.py)：`test_eprj3_writeback_copies_folder_and_changes_only_target_scalars`、`test_fix_cli_dispatches_folder_project_writeback`；原件和其他文件不变，历史测试覆盖线宽/过孔外径；现另有[丝印尺寸/坐标回归](tests/test_fix_silk.py)，重解析复检；官方格式校验为客户端存在时的条件分支，桌面重开未完成 |
 | 增量安全闸门与结束时全板审计 | 已验证 | [增量测试](tests/test_fix_incremental.py)；外部样例缺失时对应测试会跳过 |
-| 8 个公开开源工程端到端检查、写回副本与复检 | 离线已验证，桌面DRC待验证 | [逐工程报告](docs/field-fix.md)、[安全闸门](docs/fix.md)：1398→521，877 项成功写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；无安全动作且未生成副本时沿用原检查计数，不算副本复检 |
+| 8 个公开开源工程端到端检查、写回副本与复检 | 离线已验证，桌面DRC待验证 | [逐工程报告](docs/field-fix.md)、[安全闸门](docs/fix.md)：1398→481，903 项成功写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；无安全动作且未生成副本时沿用原检查计数，不算副本复检 |
 | BOM 提取与本地快照检查 | 已验证 | [BOM 测试](tests/test_bom.py)、[演示快照](data/jlc_parts_snapshot.csv)；非实时库存或报价 |
 | 中文 Agent、离线模板和模型工具循环 | 已验证 | [Agent 测试](tests/test_agent.py)；本地 HTTP mock / Fake，不代表真实厂商兼容 |
 | SVG、HTML 与修复前后对比（`ef4eca7`） | 已验证 | [预览测试](tests/test_render.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)；独立复检、前后值、并排板图，非手机实机验证 |
@@ -313,7 +313,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | Python CI 远端矩阵与本地质量检查 | 部分验证 | [CI 配置](.github/workflows/ci.yml)、[本地脚本](scripts/ci_local.sh)、[ruff 配置](pyproject.toml)；本地通过不等于远端矩阵验收 |
 | 至少两家模型实测兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[Agent 说明](docs/agent.md)；Codex / gpt-6.1-sol 两份记录属同一模型厂商，不算多厂商兼容；四家官方端点预设与 mock 均不计实测厂商 |
 | 十类变异基准 P/R/F1 与修复复检通过率（`c315d12`） | 已验证 | [存档结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)；标注范围内各 100%，插件孔修复 33.3%，不代表全板准确率 |
-| 真实工程准确率/召回率、自动修复≥90%与原生 DRC 零新增 | 部分验证；离线已验证，桌面DRC待验证 | [本轮实板证据](docs/field-fix.md)、[修复边界](docs/fix.md)：1398→521、877 项写回复检确认；不代表达到自动修复≥90%或原生 DRC 零新增，尚无真实缺陷盲审，完整指标未验收 |
+| 真实工程准确率/召回率、自动修复≥90%与原生 DRC 零新增 | 部分验证；离线已验证，桌面DRC待验证 | [本轮实板证据](docs/field-fix.md)、[修复边界](docs/fix.md)：1398→481、903 项写回复检确认；不代表达到自动修复≥90%或原生 DRC 零新增，尚无真实缺陷盲审，完整指标未验收 |
 | BOM 分类≥95%、报告修复可追溯率100% | 部分验证 | [BOM 测试](tests/test_bom.py)、[报告测试](tests/test_report_html.py)；功能已有，完整标注和字段审计未开展 |
 | Agent 成功率≥90%、故障自动恢复率≥90% | 部分验证 | [协议及错误分支测试](tests/test_agent.py)、[目标](docs/design.md)；固定任务集和故障成功率未统计 |
 | ≤500 元件检查+导出≤5分钟 | 部分验证 | [纯检查计时](docs/benchmark.md)、[目标](docs/design.md)；含导出的完整链路未验收 |
