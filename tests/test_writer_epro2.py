@@ -95,6 +95,7 @@ def test_v3_apply_changes_only_target_tokens_and_preserves_zip(tmp_path, compres
     assert {a["action"] for a in payload["verification"]["actions"] if a["status"] == "applied"} == {
         "widen_track",
         "increase_via_diameter",
+        "increase_via_hole",
     }
     assert source.read_bytes() == original
     before_raw, after_raw = raw_entries(source), raw_entries(output)
@@ -120,6 +121,7 @@ def test_v3_apply_changes_only_target_tokens_and_preserves_zip(tmp_path, compres
         old_via = json.loads(old[5].split(b"||")[1].rstrip(b"|\r\n"))
         new_via = json.loads(new[5].split(b"||")[1].rstrip(b"|\r\n"))
         assert new_via.pop("viaDiameter") > old_via.pop("viaDiameter")
+        assert new_via.pop("holeDiameter") > old_via.pop("holeDiameter")
         assert old_via == new_via
     boards = parse_all(output)
     remaining = {(v["rule_id"], v["object"]) for v in check(boards[0])["violations"]}

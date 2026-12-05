@@ -47,16 +47,22 @@ def _targets(text, member):
 
 def _patch_action(lines, targets, action):
     kind = action["action"]
-    if kind not in ("increase_via_diameter", "increase_silk_width", "increase_silk_height"):
+    if kind not in ("increase_via_hole", "increase_via_diameter", "increase_silk_width", "increase_silk_height"):
         raise ValueError(f"旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；{kind} 需在编辑器人工修改")
     category, raw_index = action["target"].split(":", 1)
     index = int(raw_index)
-    expected = "via" if kind == "increase_via_diameter" else "text"
+    expected = "via" if kind in ("increase_via_diameter", "increase_via_hole") else "text"
     if category != expected or index < 0:
         raise ValueError(f"{action['target']} 目标类别或序号无效")
     if index >= len(targets[category]):
         raise ValueError(f"{action['target']} 不存在于 PCB 段的可写图元中")
     line, width, height = targets[category][index]
+    if kind == "increase_via_hole":
+        lines[line] = _patch_line(lines[line], [
+            ((7,), action["after"]["hole"] / SCALE_MM),
+            ((8,), action["after"]["diameter"] / SCALE_MM),
+        ])
+        return
     field = height if kind == "increase_silk_height" else width
     # _patch_line uses fix.quantization.native_number and checks numeric tokens.
     patched = _patch_line(lines[line], [((field,), action["after"] / SCALE_MM)])

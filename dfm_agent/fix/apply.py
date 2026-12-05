@@ -17,6 +17,7 @@ from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
 from .silk_move import silk_move_is_valid
 from .via_clearance import via_resize_reason
+from .via_hole import ACTION, evaluate_hole, hole_reason
 
 
 def _copy_board(board):
@@ -72,7 +73,6 @@ def apply_plan(
     verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
     _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     silk_margin = next((r["threshold_mm"] for r in selected if r["id"] == "silk_on_board_edge"), 0.1)
-    network = connectivity(board)
     current = initial
     results = []
     attempted = 0
@@ -88,6 +88,7 @@ def apply_plan(
             and v.get("tier") == "below_limit"
             and v["rule_id"]
             == {
+                ACTION: "min_via_hole",
                 "widen_track": "min_track_width",
                 "increase_via_diameter": "min_via_annular_ring",
                 "increase_pad_size": "min_pth_annular_ring",
@@ -107,6 +108,21 @@ def apply_plan(
         attempted += 1
         target = action["target"]
         try:
+            if kind == ACTION:
+                candidate, after, reason = evaluate_hole(
+                    working, action, selected, (rules_path, layers, copper, profile, edge, process), current
+                )
+                if reason:
+                    result.update(status="manual_review", reason="min_via_hole：" + reason)
+                else:
+                    verifier.accept(candidate, target)
+                    current, working = after, candidate
+                    result.update(status="applied", after={
+                        "hole": candidate.vias[int(target.split(":")[1])].hole,
+                        "diameter": candidate.vias[int(target.split(":")[1])].diameter,
+                    })
+                results.append(result)
+                continue
             if kind == "increase_via_diameter":
                 action = dict(action, after=planned_mm(board, action["after"]))
                 result["after"] = action["after"]
@@ -158,7 +174,7 @@ def apply_plan(
                 and not via_reason
                 and pad_gate
                 and silk_gate
-                and (kind == "translate_silk" or connectivity(candidate) == network)
+                and (kind == "translate_silk" or connectivity(candidate) == connectivity(working))
             ):
                 verifier.accept(candidate, target)
                 current = after
@@ -194,14 +210,21 @@ def apply_plan(
         ),
         None,
     )
-    if added or final_via_reason:
+    final_hole_reason = next((reason for result in results
+                             if result["status"] == "applied" and result["action"] == ACTION
+                             if (reason := hole_reason(board, working, int(result["target"].split(":")[1]), selected))),
+                            None)
+    if added or final_via_reason or final_hole_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)
         final = initial
         for result in results:
             if result["status"] == "applied":
-                result.update(status="manual_review", reason=final_via_reason or gate_reason(added))
+                result.update(
+                    status="manual_review", reason=final_hole_reason or final_via_reason or gate_reason(added)
+                )
     action_rules = {
+        ACTION: "min_via_hole",
         "widen_track": "min_track_width",
         "increase_via_diameter": "min_via_annular_ring",
         "increase_pad_size": "min_pth_annular_ring",
@@ -214,11 +237,18 @@ def apply_plan(
             reason = result.get("reason", "需人工复核")
             if not reason.startswith(rule + "："):
                 result["reason"] = rule + "：" + reason
+    # Deliberate, validated drill changes preserve electrical identity. All
+    # coordinates, nets, layers and unrelated holes must still match exactly.
+    expected = _copy_board(board)
+    for result in results:
+        if result["status"] == "applied" and result["action"] == ACTION:
+            index = int(result["target"].split(":")[1])
+            expected.vias[index].hole = working.vias[index].hole
     return working, {
         "actions": results,
         "violations_before": len(initial),
         "violations_after": len(final),
-        "network_unchanged": connectivity(board) == connectivity(working),
+        "network_unchanged": connectivity(expected) == connectivity(working),
         "remaining_violations": final,
     }
 

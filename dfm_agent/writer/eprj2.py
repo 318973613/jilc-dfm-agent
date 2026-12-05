@@ -19,6 +19,7 @@ _SCALE_MM = 0.0254
 _RULE_FOR_ACTION = {
     "widen_track": "min_track_width",
     "increase_via_diameter": "min_via_annular_ring",
+    "increase_via_hole": "min_via_hole",
     "increase_pad_size": "min_pth_annular_ring",
     "increase_silk_width": "min_silk_width",
     "increase_silk_height": "min_silk_height",
@@ -113,6 +114,12 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
             if primitive != "LINE":
                 raise ValueError(f"{target} 是 ARC 曲线；当前写回仅支持 LINE 线宽")
             pending.setdefault(line_index, []).append(((9,), float(action["after"]) / _SCALE_MM))
+        elif kind == "increase_via_hole" and category == "via" and 0 <= index < len(vias):
+            line_index, _ = vias[index]
+            pending.setdefault(line_index, []).extend([
+                ((7,), float(action["after"]["hole"]) / _SCALE_MM),
+                ((8,), float(action["after"]["diameter"]) / _SCALE_MM),
+            ])
         elif kind == "increase_via_diameter" and category == "via" and 0 <= index < len(vias):
             line_index, _ = vias[index]
             pending.setdefault(line_index, []).append(((8,), float(action["after"]) / _SCALE_MM))

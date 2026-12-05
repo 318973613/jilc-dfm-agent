@@ -447,3 +447,60 @@ python -m dfm_agent try -o /tmp/dfm-task-b-final-try
 字高扩大出板被拒绝及全量人工时的实际计数。专项合计 **39 passed**。
 最终全仓 Ruff 通过，`try` 保持 **4→2**，显示“原工程未改动”。
 本任务未执行 git commit；仅新增两文件、追加分发四行及本节，范围外文件未修改或还原。
+
+## 过孔孔径安全修复（2026-12-05，应用接入待范围授权）
+
+新增 `fix/via_hole.py` 与 `tests/test_fix_via_hole.py`，动作名为
+`increase_via_hole`，`after` 同时包含 `hole`、`diameter`（mm）。孔径取当前
+profile/process 的推荐阈值，外径至少保持原值，并按新孔径满足实际焊环阈值和
+最小外径；复用 `quantization.py` 的原生 mil 数值往返。候选独立检查焊环、
+与所有过孔及通孔焊盘的孔间距、异网铜、过孔和钻孔到板边距离，再做整板复检。
+孔间距和板边不得新增违规或升级档位；铜间距复用现有保守几何证明及 1 µm
+量化余量。缺少规则、板框或异网铺铜缓存时给出具体人工原因。
+四种工程格式支持同时写回孔径和外径，重解析后重复上述安全证明，并复用
+逐项剔除与从原文件重新暂存流程。
+
+原范围没有包含 `fix/apply.py`，该文件将动作列表写死，且原有连通性签名要求
+孔径不变，因此工作区尚未接入应用。未使用运行时替换绕过这一限制。
+最少必要接入补丁保存在 `/tmp/dfm-via-hole-apply.patch`，只涉及 `apply.py`，
+无需修改 `incremental.py`。补丁通过独立整板检查处理孔径动作，在累计几何上
+重新计算闸门，最终对所有已接受增孔做独立审计，并只允许已验证动作的孔径
+变化通过电气身份校验。工作区之外的 `/tmp/dfm-via-hole-review` 是该补丁的
+隔离验证副本；其指定专项测试 **42 passed**。
+工作区指定专项测试目前 **38 passed、4 failed**，四项均因应用器尚未注册动作；
+因此本节不宣称工作区 CLI 自动修复已完整可用。
+
+### 指定 02 实板验证
+
+样本 `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2` 含两个 PCB，共 **126** 条
+`min_via_hole`。使用默认自动档位（2layer、standard、1oz、cnc），未降低阈值。
+工作区 CLI dry-run JSON 为 `/tmp/dfm-via-hole-dry.json`；因应用接入待授权，
+下表的写回结果来自直接调用同一累计候选验证函数和正式写回器，不是工作区
+CLI 应用结果。完整调用脚本 `/tmp/dfm-via-hole-field.py`，逐项原因与摘要分别为
+`/tmp/dfm-via-hole-field-actions.json`、`/tmp/dfm-via-hole-field-summary.json`。
+
+| PCB | 孔径候选 | 安全且写回复检通过 | 人工 / 剩余孔径违规 |
+|---|---:|---:|---:|
+| Strap FPC A | 42 | 29 | 13 |
+| Strap FPC B | 84 | 78 | 6 |
+| 合计 | **126** | **107** | **19** |
+
+人工主要因异网焊盘间距不满足；例如 A 板 `pad:50` 扩径后净距
+-0.379277 mm，低于 0.127 mm。副本 `/tmp/dfm-via-hole-02-fixed.epro2`
+重解析独立复检：A 板剩余全部违规 42 条、B 板 15 条；仅处理本动作，其他规则
+保留。实板未加入仓库，原文件只读，前后 SHA-256 均为：
+
+`263231f13544537e6e905ff05356fb50ab27f1f460b7ac878cc129a284f1949b`
+
+解析器报告未支持的 ELE_PLACEHOLDER、DIMENSION、FPC_FILL；本次结果仅代表
+现有离线几何模型。工作区 `python -m ruff check .`、`git diff --check` 通过；
+`python -m dfm_agent try -o /tmp/dfm-via-hole-try` 保持 **4→2**，原工程未改动。
+未执行 git commit；未修改或还原 `scripts/field_fix_report.py`、`docs/field-fix.md`
+或其他范围外工作区文件。
+
+隔离副本完整 CLI 路径也已验证：在 `/tmp/dfm-via-hole-review` 执行同样的
+`fix 原样本 --apply -o /tmp/dfm-via-hole-review-fixed.epro2 --force`，
+输出 `/tmp/dfm-via-hole-review-apply.json`。A 板孔径动作 29 安全 / 13 人工，
+全部违规 71→42；B 板孔径动作 78 安全 / 6 人工，全部违规 93→15，
+写回器没有额外剔除动作。该结果验证待授权补丁的完整路径，不改变工作区
+尚未接入应用的状态。指定专项测试再次 **42 passed**，所涉文件 Ruff 通过。

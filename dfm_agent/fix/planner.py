@@ -9,11 +9,13 @@ from .quantization import planned_mm
 from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
 from .via_clearance import via_resize_reason
+from .via_hole import ACTION, evaluate_hole, hole_dimensions
 
 # None means unlimited; explicit budgets count rejected trials too.
 MAX_AUTO_ACTIONS = None
 SILK_ACTIONS = {"min_silk_width": "increase_silk_width", "min_silk_height": "increase_silk_height"}
 AUTO_RULES = {
+    "min_via_hole",
     "min_track_width",
     "min_via_annular_ring",
     "min_pth_annular_ring",
@@ -259,6 +261,24 @@ def plan(
                 )
             else:
                 item.update(action="manual_review", reason="加宽试算会增加间距违规")
+        elif v["rule_id"] == "min_via_hole":
+            idx = int(v["object"].split(":")[1])
+            dimensions = None
+            try:
+                dimensions = hole_dimensions(board, idx, selected)
+                trial = dict(action=ACTION, target=v["object"], after=dimensions)
+                _, _, reason = evaluate_hole(
+                    board, trial, selected, (rules_path, layers, copper, profile, edge, process), report["violations"]
+                )
+            except (IndexError, ValueError, KeyError, TypeError) as exc:
+                reason = f"无法证明增孔安全：{exc}"
+            item.update(
+                action="manual_review" if reason else ACTION,
+                suggested_action=ACTION,
+                before={"hole": board.vias[idx].hole, "diameter": board.vias[idx].diameter},
+                after=dimensions,
+                reason=reason or "孔径及焊环达到当前档位阈值；孔间距、异网铜和板边闸门及整板复检通过",
+            )
         elif v["rule_id"] == "min_via_annular_ring":
             idx = int(v["object"].split(":")[1])
             obj = board.vias[idx]

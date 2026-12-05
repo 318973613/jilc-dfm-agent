@@ -189,6 +189,16 @@ def write_applied_actions(
             applied_count += 1
             try:
                 category, index = action["target"].split(":", 1)
+                if action["action"] == "increase_via_hole":
+                    if category != "via" or int(index) < 0:
+                        raise ValueError("增孔目标类别或序号不匹配")
+                    line_index = docs[key][category][int(index)]
+                    patched = lines[line_index]
+                    for key_name, field_name in (("hole", "holeDiameter"), ("diameter", "viaDiameter")):
+                        patched = _patch_property(patched, field_name, float(action["after"][key_name]) / _SCALE_MM)
+                    lines[line_index] = patched
+                    mapped[key].append(action)
+                    continue
                 field = {
                     "widen_track": ("track", "width"),
                     "increase_via_diameter": ("via", "viaDiameter"),

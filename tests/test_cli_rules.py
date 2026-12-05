@@ -40,6 +40,7 @@ def test_rules_json(profile, width, hole, ring, edge, distance):
             "min_track_width",
             "min_via_annular_ring",
             "min_pth_annular_ring",
+            "min_via_hole",
             "min_silk_width",
             "min_silk_height",
             "silk_outside_board",

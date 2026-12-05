@@ -4,6 +4,8 @@ from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
 from dfm_agent.fix.via_clearance import verify_written_vias
+from dfm_agent.fix.via_hole import ACTION, hole_reason
+from dfm_agent.rules.engine import load_rules, resolve_profile
 
 
 class _RejectedItems(ValueError):
@@ -66,6 +68,12 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         for action in involved:
             reject(action, gate_reason([finding]))
     for action in actions:
+        if action["action"] == ACTION:
+            resolved = resolve_profile(after, profile, layers)[0]
+            _, selected = load_rules(rules, layers, copper, resolved, edge, process)
+            reason = hole_reason(before, after, int(action["target"].split(":")[1]), selected)
+            if reason:
+                reject(action, "写回复检：" + reason)
         try:
             verify_written_vias(after, before, [action], rules, layers, copper, profile, edge, process)
         except ValueError as exc:
