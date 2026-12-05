@@ -40,7 +40,14 @@ def _pcb_label(board, boards):
 
 def _check_board(board, args):
     result = check(
-        board, args.rules, args.layers, args.copper, profile=args.profile, edge=args.edge, process=args.process
+        board,
+        args.rules,
+        args.layers,
+        args.copper,
+        profile=args.profile,
+        edge=args.edge,
+        process=args.process,
+        heuristics=args.heuristics,
     )
     return result
 
@@ -188,6 +195,16 @@ def _text_summary(command, result):
     hidden_count = len(findings) - len(visible_findings) if command == "fix" else len(findings) - limit
     if hidden_count > 0:
         lines.append(f"另有 {hidden_count} 条；完整明细请使用 --format json。")
+    if command == "check" and "heuristics" in result:
+        screening = result["heuristics"]
+        lines.append(f"启发式警告：{len(screening)} 条（不计入违规数）")
+        for item in screening[:limit]:
+            lines += [
+                f"- {item['object']}：{item['rule_id']}（warning）",
+                f"  角度 {item['measured_degrees']:.4f}°；阈值 {item['threshold_degrees']:.4f}°",
+            ]
+        if len(screening) > limit:
+            lines.append(f"另有 {len(screening) - limit} 条启发式警告；完整明细请使用 --format json。")
     return "\n".join(lines)
 
 
@@ -229,6 +246,7 @@ def _main():
     p_check.add_argument("--rules")
     p_check.add_argument("--layers", type=int, default=2)
     p_check.add_argument("--copper", default="1oz")
+    p_check.add_argument("--heuristics", action="store_true", help="启用锐角等启发式警告，不计入违规数")
     p_check.add_argument(
         "--process", choices=["standard", "fpc"], default="standard", help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值"
     )

@@ -2,6 +2,129 @@
 
 测试日期：2026-12-04。样本位于 `/workspace/work/fieldtest/`，8 个公开工程包（2 个 `.epro`、6 个 `.epro2`）及从后者取出的 6 个 `.epru`。本轮只读测试，没有写回工程或提交 git commit。
 
+## 新规则实测（2026-12-05）
+
+直接通过 `python -c` 导入并调用
+`dfm_agent.rules.acute_angle.check_acute_angles(board)` 与
+`dfm_agent.rules.drill.violations(board, rules)`，没有用 CLI 总检查的同名告警代替这两个入口。
+输入为本文列出的 8 个工程包、6 个独立日志及 2 个官方模板入口；
+`parse_all()` 后逐 PCB 检查，不合并多板几何。16 个入口、20 次 PCB 检查均成功，无解析拒绝或规则崩溃。
+8 个工程包 SHA-256 与本文来源表一致，运行前后全部输入散列不变。
+
+锐角规则为同网、同层、端点相接的两条走线射线夹角严格小于 90°；
+这是启发式筛查，不是已经核实的制造限值，也不覆盖单条走线内部折点。
+`drill.py` 本轮只有 `drill_to_board_edge`：检查圆孔孔壁到板框的有符号距离，
+按自动层数档、standard / 1oz / CNC 加载默认规则，借用铜到板边阈值 **0.3 mm**，容差 0.000001 mm。
+此数值不是独立核实的钻孔工艺限值；未执行 engine 中的孔间距、孔径或焊环规则。
+
+下表编号对应本文来源表，PCB 序号从 1 开始。孔数为钻孔规则实际收集的圆孔模型候选数，包含过孔和有孔焊盘。
+
+| 工程 | PCB 序号 / 名称 | 自动档 | 孔数 | acute_trace_angle | drill_to_board_edge |
+|---|---|---|---:|---:|---:|
+| 01 DualBoard | 1 / PCB（`c4b56d39d127c626`） | 6layer | 212 | 36 | 0 |
+| 01 DualBoard | 2 / PCB（`16e28971deac77734f94f90e75daf9e1`） | 4layer | 238 | 75 | 0 |
+| 02 Strap_FPC_A5B1 | 1 / Strap FPC A - PCB | 2layer | 186 | 0 | 12 |
+| 02 Strap_FPC_A5B1 | 2 / Strap FPC B - PCB | 2layer | 84 | 2 | 0 |
+| 03 AFE-30P | 1 / PCB1_1 | 4layer | 144 | 60 | 0 |
+| 04 C08B | 1 / c08b-afe-d20-k9 | 4layer | 270 | 8 | 0 |
+| 05 ADS1292 | 1 / ads1292-2ch | 4layer | 67 | 2 | 0 |
+| 06 F04 | 1 / fpc-f04 | 2layer | 0 | 17 | 0 |
+| 07 P44e | 1 / p44e | 2layer | 16 | 0 | 0 |
+| 08 STM32 | 1 / PCB1 | 2layer | 643 | 11 | 0 |
+| **8 个原始工程合计** | **10 块 PCB** | — | **1860** | **211** | **12** |
+
+6 个独立日志也实际调用了相同函数；逐板几何及完整命中列表与对应 ZIP 工程完全一致，以下是重复入口验证，不计为新增独立设计。
+
+| 独立日志 | 对应工程 | 各 PCB 锐角数（按序） | 各 PCB 钻孔到板边数（按序） |
+|---|---|---|---|
+| `1.epru` | 01 | 36 / 75 | 0 / 0 |
+| `2.epru` | 02 | 0 / 2 | 12 / 0 |
+| `4.epru` | 04 | 8 | 0 |
+| `5.epru` | 05 | 2 | 0 |
+| `6.epru` | 06 | 17 | 0 |
+| `7.epru` | 07 | 0 | 0 |
+
+官方仓库 `templates/project-index.eprj3` 与 `templates/pcb.epcb2` 两入口各 1 块 PCB，
+两规则均为 0；它们是同一空白模板，没有走线或孔。06 也没有孔，故这些钻孔零命中不构成有孔工程通过的证据。
+以上为当前代码重新实跑结果，优先于下文历史轮次中“暂不支持 V3”等旧结论。
+
+### 3 条命中抽查：坐标、几何与误报
+
+仅抽查以下 **3 条命中**，长度均为 mm；对象编号来自本轮各 PCB 的解析列表，不跨板使用。
+
+1. **03 PCB1_1，`track:346/track:602`，锐角误报。**
+   两线均为层 2、网络 `+2.5V`，共点 V=`(31.850330,5.194554)`。
+   另一端分别为 A=`(31.723330,5.321554)`、B=`(32.485330,5.829554)`，
+   宽度分别 0.1524、0.381。射线 A−V=`(−0.127,0.127)`、B−V=`(0.635,0.635)`，
+   手算点积为 0，几何夹角是 **90°，不应触发小于 90°**。
+   双精度坐标运算点积却为 `1.4710455076283324e-15`，算得
+   `89.99999999999947°`；规则先严格比较再保留 6 位输出，故出现报告角度 `90.0°` 仍命中。
+   此处确认是缺少角度比较容差导致的误报；依照本任务范围未改规则代码。
+
+2. **01 PCB(1)，`track:4/track:16`，真实的中心线锐角，制造问题尚未证实。**
+   两线均为层 1、`USB_DM`、宽 0.1524，共点 V=`(7.747000,−18.660999)`，
+   另一端分别为 A=`(7.08300082,−18.660999)`、B=`(7.6691998,−18.5831988)`。
+   两射线分别朝左及左上，向量为 `(−0.66399918,0)`、`(−0.0778002,0.0778002)`，
+   手算夹角 **45°**，与输出一致，既非不同层交叉也非浮点直角误报。
+   同网 `track:3` 从 V 向右延伸至 `(9.13786844,−18.660999)`，因此这里是带分支的连接。
+   判定为启发式几何命中成立；短分支长度约 0.110026 mm、与线宽相近，
+   仅凭中心线不能确认铜轮廓形成可制造性缺陷，不能将其称为已证实的酸陷或断路。
+
+3. **02 PCB(1)，`via:50`，相对本次 0.3 mm 阈值是真实近边命中。**
+   `AGND` 过孔中心 C=`(55.67292650,−37.05483318)`，孔径 0.3048、铜盘外径 0.5588。
+   最近板边为水平线段 `(54.84038562,−36.60737154)→(86.09038662,−36.60737154)`；
+   C 的垂足 x 位于该段内部、中心位于板内，故中心到边距离为
+   `|−37.05483318+36.60737154|=0.44746164`，孔壁净距为
+   `0.44746164−0.3048/2=0.29506164`，报告为 **0.295062 < 0.3**，差 0.00493836。
+   这里扣的是孔半径而非铜盘半径，计算没有混用钻孔与铜尺寸。
+   判定为解析几何上的近边风险成立；该板为 FPC，孔壁专用工艺限值未核实，
+   因此不能据此认定工厂必然拒板，也不能将约 5 μm 的差额包装成已证实制造缺陷。
+
+3 条中确认 **1 条数值误报**，另 2 条几何命中成立但实际制造缺陷未证实；
+不是对全部 223 条命中的人工认证，也不能以 1/3 外推总体误报率。
+另按输出字段统计，8 个工程共有 24 条锐角结果保留 6 位后为 `90.0°`，06 的 17 条结果均为 `0.0°`；
+这些其余命中没有逐条几何抽查，不将其全部判为误报或真问题。
+
+### 解析限制与复现
+
+本轮保留的未支持图元警告如下，独立日志与对应工程相同：
+01 PCB(1) `ELE_PLACEHOLDER:633, LAYER_FILL:3, V3_UNSUPPORTED_ARC:11, D3_ATTRIBUTE:1`，
+01 PCB(2) `ELE_PLACEHOLDER:274, D3_ATTRIBUTE:1`；
+02 PCB(1) `ELE_PLACEHOLDER:307, V3_UNSUPPORTED_ARC:42, DIMENSION:2, FPC_FILL:1`，
+02 PCB(2) `ELE_PLACEHOLDER:260, DIMENSION:2, FPC_FILL:1`；
+03 `DIMENSION:3`；04 `ELE_PLACEHOLDER:31`；08 `FONT:30`；两个模板各 `D3_ATTRIBUTE:1`。
+05/06/07 无未支持项警告。结果只覆盖解析器当前纳入的几何，未进行原生编辑器 DRC 对照。
+
+以下命令可独立复现逐板计数（输入只读，禁止生成 Python 字节码缓存）：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python -c '
+from pathlib import Path
+from dfm_agent.parser import parse_all
+from dfm_agent.rules.acute_angle import check_acute_angles
+from dfm_agent.rules.drill import violations as drill_violations
+from dfm_agent.rules.engine import load_rules, resolve_profile
+root = Path("/workspace/work/fieldtest")
+paths = sorted(root.glob("*.epro")) + sorted(root.glob("*.epro2")) + sorted(root.glob("*.epru"))
+templates = root / "eprj3/easyeda-eprj3-skill/templates"
+paths += [templates / "project-index.eprj3", templates / "pcb.epcb2"]
+for path in paths:
+    for i, board in enumerate(parse_all(path), 1):
+        profile, _, _ = resolve_profile(board, "auto")
+        _, selected = load_rules(profile=profile, copper="1oz", edge="cnc", process="standard")
+        rules = {r["kind"]: r for r in selected}
+        acute = check_acute_angles(board)
+        drill = drill_violations(board, rules)
+        print(path.name, i, board.pcb_name, profile, len(acute), len(drill))
+'
+```
+
+本轮完整命中、输入散列、逐板几何及解析警告保存在 `/tmp/dfm-new-rules-20261205/results.json`
+及同目录临时 JSON；调用脚本为 `/tmp/dfm-new-rules-20261205.py`，
+抽查与一致性复核脚本为 `/tmp/dfm-new-rules-review-20261205.py`、`/tmp/dfm-new-rules-metadata-20261205.py`。
+临时文件不保证长期保留，本文保留了计数、抽查数据和独立复现命令。
+本次仅修改本文档，未改代码、未写回或提交第三方工程、未执行 git commit。
+
 ## 官方 eprj3 样例
 
 测试日期：2026-12-05。本节独立于下文 2026-12-04 的其他格式实测。

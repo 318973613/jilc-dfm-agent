@@ -278,7 +278,9 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
     return layers, selected
 
 
-def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
+def check(
+    board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", heuristics=False
+):
     profile, profile_source, detected_count = resolve_profile(board, profile, layers)
     layers, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     violations = []
@@ -577,17 +579,6 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
         if "via_edge" in rules:
             d = min((_point_segment(v.xy, a, b) for a, b in edges), default=float("inf")) - v.diameter / 2
             add(rules["via_edge"], f"via:{i}", d, v.xy)
-    if "acute_angle" in rules:
-        for i, t in enumerate(board.tracks):
-            if len(t.points) == 3:
-                a, b, c = t.points
-                u = (a[0] - b[0], a[1] - b[1])
-                w = (c[0] - b[0], c[1] - b[1])
-                angle = math.degrees(
-                    math.acos(max(-1, min(1, (u[0] * w[0] + u[1] * w[1]) / (math.hypot(*u) * math.hypot(*w)))))
-                )
-                if angle > 90:
-                    add(rules["acute_angle"], f"track:{i}", 180 - angle, b)
     if "isolated_track" in rules:
 
         def connected(point, t, ti):
@@ -664,6 +655,12 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
         "process": process,
         "violations": violations,
     }
+    if heuristics:
+        from .acute_angle import check_acute_angles
+
+        # Keep optional screening separate from manufacturing violation counts.
+        params = {**rules.get("acute_angle", {}), "severity": "warning"}
+        result["heuristics"] = check_acute_angles(board, params)
     if profile_source != "user" and detected_count > 6:
         result["layer_notice"] = f"检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
     return result

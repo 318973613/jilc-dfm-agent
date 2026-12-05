@@ -36,8 +36,9 @@ def test_via_edge_positive_and_negative():
     assert "via_board_edge" not in ids(Board(vias=[Via(0.2, 0.4, "", (2, 5))], board_outline=outline))
 
 
-def test_acute_angle_positive_and_negative():
-    assert "acute_trace_angle" in ids(Board(tracks=[Track(0.2, 1, "N", [(0, 0), (1, 0), (1.5, 0.5)])]))
+def test_acute_angle_not_in_default_violations():
+    # 旧版把 135° 内角（45° 折线）误报为锐角；锐角检查已改为 --heuristics 可选启发式。
+    assert "acute_trace_angle" not in ids(Board(tracks=[Track(0.2, 1, "N", [(0, 0), (1, 0), (1.5, 0.5)])]))
     assert "acute_trace_angle" not in ids(Board(tracks=[Track(0.2, 1, "N", [(0, 0), (1, 0), (1, 1)])]))
 
 
