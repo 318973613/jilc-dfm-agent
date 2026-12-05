@@ -56,3 +56,63 @@ create_report(board, "tests/fixtures/bad_board.json", "report.html")
 验证：`python -m pytest tests/test_report_html.py tests/test_cli_smoke.py -q`。样例报告位于 [quickstart](../samples/quickstart/report.html) 与 [bad_board](../samples/bad_board/report.html)。
 
 人工处理项会在 `fix --dry-run` JSON 的新增 `manual_suggestions` 字段及文本、HTML 人工处理小节中给出最小平移向量、目标坐标（mm / 原生 mil）和走线越界点距离；无法可靠计算时说明原因，所有移动建议仅供人工操作，移动后须复核网络及其他间距。
+
+## 修复结果视图（fix --apply JSON）
+
+`--fixed` 除了工程副本，也接受 `fix --apply --format json` 保存的结果文件。
+此时报告顶部展示 JSON 中的修前 → 修后违规数、写回项数和原文件 SHA-256 信息，
+并在板图前增加“修复结果”。不会重新运行修复试算，不会把新的试算覆盖已记录的处置结果。
+原始工程应与生成 JSON 时一致，检查的 `--profile`、`--edge`、`--process`、规则配置也应一致；
+未显式指定 profile 时使用结果 JSON 的 profile。结果 JSON 是报告输入证据，不验证副本当前是否仍存在或被修改。
+
+```bash
+python -m dfm_agent fix /path/to/original.eprj2 --apply -o /path/to/fixed.eprj2 --format json > /tmp/fix_apply.json
+python -m dfm_agent report /path/to/original.eprj2 --fixed /tmp/fix_apply.json -o /tmp/fix_result.html
+```
+
+每条原始违规按规则与 `below_limit` / `below_recommended` 分组，显示以下状态及具体原因：
+
+- **已写回并复检确认**：对应 verification action 为 `applied`，存在 `writeback.output`，
+  且 `remaining_violations` 明细中已无本条规则/对象。
+- **回滚**：verification action 为 `rolled_back`，显示该 action 的复检回退原因。
+- **转人工**：人工 action、写回阶段拒绝，或缺少逐项确认依据。写回拒绝原因优先显示，
+  不会将 `applied` 内存试算状态直接当作写回成功。缺少 action 的原始违规仍完整列出。
+
+状态、规则、档位三个下拉框可组合筛选，每块 PCB 独立生效；关闭 JavaScript 时显示全部，
+打印也包含全部记录。沿用报告的暗色配色与响应式表格，无 CDN、外部字体或联网请求。
+“写回项数”统计已确认 action 数，“确认消除原违规”统计对应原违规数，两者含义不同。
+所有确认均明确标注 **“离线结果，桌面 DRC 待验证”**。
+多 PCB 输入使用 CLI 的 `pcbs[].name/check` 结构按唯一板名匹配（重名时带 PCB 序号），
+无法唯一匹配会报错，避免将某一板的成功状态套给其他板。
+
+现有 fix JSON 不含修前文件哈希，单靠修后的原文件不能证明修复过程中未改变。
+因此默认显示“无法确认”；Python API 可以传入运行 fix **之前**记录的 `source_sha256`，
+报告再与当前原文件计算的 SHA-256 比较，显示“是”或“否”。也支持输入
+`writeback.source_sha256_before` 基准字段。目录工程不作文件 SHA-256 比较，显示无法确认。
+
+```python
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+from dfm_agent.parser import parse
+from dfm_agent.report_html import create_report
+
+source = Path("original.eprj2")
+before_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+completed = subprocess.run(
+    [sys.executable, "-m", "dfm_agent", "fix", str(source),
+     "--apply", "-o", "fixed.eprj2", "--format", "json"],
+    check=True, capture_output=True, text=True,
+)
+Path("fix_apply.json").write_text(completed.stdout, encoding="utf-8")
+create_report(parse(source), source, "fix_result.html",
+              fix_result="fix_apply.json", source_sha256=before_sha)
+# fix_result 也接受已解析的 dict；create_multi_report 支持相同的新增参数。
+```
+
+相关测试：`python -m pytest tests/test_report_html*.py -q`。
+`tests/test_report_html_fix.py` 夹具调用仓库 `quickstart.generate_demo` 合成原创 EPRJ2，
+实际执行 `python -m dfm_agent fix --apply` 并将 stdout 保存为 JSON 后传入报告。
+额外基于该结果模拟回滚、写回转人工和证据缺失，确保不会误报成功。

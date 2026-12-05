@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -304,6 +306,136 @@ def _load_fixed(boards, fixed):
     return matched
 
 
+def _read_fix_result(value):
+    if isinstance(value, (str, Path)):
+        value = json.loads(Path(value).read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or "verification" not in value:
+        raise ValueError("修复结果必须包含 verification")
+    if "writeback" not in value:
+        raise ValueError("修复结果缺少 writeback；请使用 fix --apply JSON")
+    return value
+
+
+def _fix_result_input(fixed, fix_result):
+    # Keep the public CLI usable without changing its argument parser.
+    if fix_result is None and isinstance(fixed, (str, Path)) and Path(fixed).suffix.lower() == ".json":
+        data = json.loads(Path(fixed).read_text(encoding="utf-8"))
+        if "verification" in data or "pcbs" in data:
+            return None, data
+    return fixed, fix_result
+
+
+def _fix_results_html(result, report, source, source_sha256):
+    verification = result["verification"]
+    writeback = result["writeback"] or {}
+    actions = verification.get("actions", [])
+    remaining = verification.get("remaining_violations")
+    manual = writeback.get("manual_actions", [])
+    suggestions = result.get("manual_suggestions", result.get("plan", {}).get("manual_suggestions", []))
+    labels = {"written": "已写回并复检确认", "rolled_back": "回滚", "manual_review": "转人工"}
+
+    def matches(item, finding):
+        return (
+            item.get("rule_id", finding["rule_id"]) == finding["rule_id"]
+            and item.get("source_object", item.get("target", item.get("object"))) == finding["object"]
+        )
+
+    def disposition(action, finding):
+        rejected = [m for m in manual if m.get("target") == action.get("target")
+                    and m.get("action", action.get("action")) == action.get("action")]
+        reasons = [m.get("reason", "写回阶段转人工") for m in rejected]
+        if rejected:
+            state = "manual_review"
+        elif action.get("status") == "rolled_back":
+            state = "rolled_back"
+        elif (action.get("status") == "applied" and writeback.get("output") and remaining is not None
+              and not any(matches(v, finding) for v in remaining)):
+            state = "written"
+            reasons.append("副本已写回，离线复检未再发现本条违规")
+        else:
+            state = "manual_review"
+            if action.get("status") == "applied":
+                reasons.append(
+                    "未生成写回副本" if not writeback.get("output") else
+                    "缺少逐项复检明细，无法确认" if remaining is None else
+                    "写回后本条违规仍存在，需人工核对"
+                )
+        if action.get("reason"):
+            reasons.append(action["reason"])
+        if not reasons:
+            reasons.append("副本已写回，离线复检未再发现本条违规" if state == "written" else
+                           "候选变更已回退" if state == "rolled_back" else
+                           "缺少写回或逐项复检确认；需人工核对")
+        return state, "；".join(reasons)
+
+    groups = {}
+    written = 0
+    for number, finding in enumerate(report["violations"], 1):
+        related = [a for a in actions if matches(a, finding)]
+        outcomes = [disposition(a, finding) for a in related]
+        if not outcomes:
+            reasons = [s.get("reason", "") for s in suggestions if matches(s, finding)]
+            outcomes = [("manual_review", "；".join(filter(None, reasons)) or "结果 JSON 未提供本条处置记录，需人工核对")]
+        else:
+            advice = [s.get("reason", "") for s in suggestions if matches(s, finding)]
+            if any(advice):
+                outcomes[0] = (outcomes[0][0], outcomes[0][1] + "；人工建议：" + "；".join(filter(None, advice)))
+        state = ("manual_review" if any(s == "manual_review" for s, _ in outcomes) else
+                 "rolled_back" if any(s == "rolled_back" for s, _ in outcomes) else "written")
+        written += state == "written"
+        rule, tier = finding["rule_id"], finding.get("tier", "below_recommended")
+        groups.setdefault((rule, tier), []).append(
+            f'<tr data-fix-status="{state}"><td>#{number}</td><td>{_e(finding["object"])}</td>'
+            f'<td><span class="badge {state}">{labels[state]}</span></td>'
+            f'<td>{_e("；".join(reason for _, reason in outcomes))}</td></tr>'
+        )
+    cards = []
+    for (rule, tier), rows in sorted(groups.items()):
+        label = "低于加工极限" if tier == "below_limit" else "低于推荐"
+        cards.append(
+            f'<article class="rule-card" data-fix-rule="{_e(rule)}" data-fix-tier="{_e(tier)}">'
+            f'<div class="rule-heading"><h3>{_e(RULE_NAMES.get(rule, rule))}</h3>'
+            f'<span class="badge {_e(tier)}">{label} · {_e(tier)}</span>'
+            f'<span class="rule-total">{len(rows)} 项</span></div><div class="table-wrap"><table>'
+            '<thead><tr><th>原违规编号</th><th>对象</th><th>处置状态</th><th>具体原因</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div></article>'
+        )
+    baseline = source_sha256 or writeback.get("source_sha256_before")
+    current = hashlib.sha256(Path(source).read_bytes()).hexdigest() if Path(source).is_file() else None
+    unchanged = "无法确认（缺少修前 SHA-256 或原文件）"
+    if baseline and current:
+        unchanged = "是" if baseline == current else "否（原文件与修前基准不同）"
+    written_actions = sum(
+        disposition(a, {"rule_id": a.get("rule_id"), "object": a.get("source_object", a.get("target"))})[0]
+        == "written" for a in actions
+    )
+    before, after = verification.get("violations_before", "未知"), verification.get("violations_after", "未知")
+    summary = (
+        '<div class="fix-summary"><p class="recheck-result"><strong>离线结果，桌面 DRC 待验证</strong></p>'
+        f'<p>修前 → 修后：<strong>{_e(before)} → {_e(after)}</strong> 条 · '
+        f'写回项数：<strong>{written_actions}</strong> · 确认消除原违规：{written} 条</p>'
+        f'<p>原文件 SHA-256 是否不变：<strong>{_e(unchanged)}</strong></p>'
+        f'<small>修前：{_e(baseline or "未提供")}<br>当前：{_e(current or "不可读取")}</small></div>'
+    )
+    options = ''.join(f'<option value="{state}">{label}</option>' for state, label in labels.items())
+    rules = ''.join(f'<option value="{_e(rule)}">{_e(RULE_NAMES.get(rule, rule))}</option>'
+                    for rule in sorted({r for r, _ in groups}))
+    controls = (
+        '<div class="filter-bar"><label>状态 <select data-fix-status-filter><option value="">全部状态</option>'
+        + options + '</select></label><label>规则 <select data-fix-rule-filter><option value="">全部规则</option>'
+        + rules + '</select></label><label>档位 <select data-fix-tier-filter><option value="">全部档位</option>'
+        '<option value="below_limit">below_limit</option><option value="below_recommended">below_recommended</option>'
+        '</select></label><span class="filter-count" role="status" aria-live="polite">'
+        f'共 {len(report["violations"])} 项</span></div>'
+        '<noscript><p class="note">未启用 JavaScript，展示全部修复结果。</p></noscript>'
+    )
+    note = f'<p class="note">{_e(writeback["note"])}</p>' if writeback.get("note") else ""
+    return summary, (
+        '<section class="fix-results" id="fix-results"><h2>修复结果</h2>' + note + controls
+        + (''.join(cards) or '<p class="ok">原板未发现违规。</p>') + '</section>'
+    )
+
+
 def _written_changes(before, after):
     changes = []
     for kind, collection, fields in (
@@ -402,15 +534,27 @@ def create_report(
     process="standard",
     max_auto_fix=None,
     fixed=None,
+    fix_result=None,
+    source_sha256=None,
 ):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
+    fixed, fix_result = _fix_result_input(fixed, fix_result)
+    if fix_result is not None:
+        fix_result = _read_fix_result(fix_result)
+        profile = profile or fix_result.get("profile")
     report = check(board, profile=profile, edge=edge, process=process, heuristics=True)
     fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
     comparison = _comparison_html(board, fixed_board, report, profile, edge, process) if fixed_board is not None else ""
-    fix_plan = plan(board, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report)
-    trial_board, verification = apply_plan(
-        board, fix_plan, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report
-    )
+    result_summary, results_html = "", ""
+    if fix_result is None:
+        fix_plan = plan(board, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report)
+        trial_board, verification = apply_plan(
+            board, fix_plan, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report
+        )
+        plan_html = '<section><h2>修复计划</h2>' + _fix_html(fix_plan, verification) + '</section>'
+    else:
+        result_summary, results_html = _fix_results_html(fix_result, report, source, source_sha256)
+        plan_html = ""
     bom = _bom_result(source)
     count = len(report["violations"])
     error_count = sum(v.get("severity") == "error" for v in report["violations"])
@@ -443,11 +587,16 @@ def create_report(
     heuristics_html = _heuristics_html(report)
     project = getattr(board, "pcb_name", None) or source_path.stem or "PCB"
     title = f"DFM 检查报告 · {project}"
-    after_report = check(fixed_board or trial_board, profile=profile, edge=edge, process=process)
-    after_count = len(after_report["violations"])
+    after_count = (
+        fix_result["verification"]["violations_after"] if fix_result is not None else
+        len(check(fixed_board or trial_board, profile=profile, edge=edge, process=process)["violations"])
+    )
+    before_count = fix_result["verification"]["violations_before"] if fix_result is not None else count
     # This is a remediation metric, not an invented manufacturing yield.
-    pass_rate = max(0, round((count - after_count) / count * 100)) if count else 100
+    pass_rate = max(0, round((before_count - after_count) / before_count * 100)) if before_count else 100
     mode = "写回副本复检" if fixed_board is not None else "内存试算 · 未写回工程"
+    if fix_result is not None:
+        mode = "fix --apply 离线复检结果"
     tiers = Counter(v.get("tier", "below_recommended") for v in report["violations"])
     tier_metrics = (
         '<div class="tier-metrics" aria-label="原板阈值等级统计">'
@@ -459,14 +608,14 @@ def create_report(
     )
     hero = tier_metrics + (
         '<div class="hero-metrics"><div class="metric"><span>修复前违规</span>'
-        f'<strong>{count:02d}</strong><small>{error_count} 项错误需要优先处理</small></div>'
+        f'<strong>{before_count:02d}</strong><small>{error_count} 项错误需要优先处理</small></div>'
         '<span class="metric-arrow" aria-hidden="true">→</span><div class="metric">'
         f'<span>修复后违规</span><strong>{after_count:02d}</strong><small>{mode}</small></div>'
         f'<div class="ring" style="--progress:{pass_rate}%" role="img" aria-label="整改通过率 {pass_rate}%">'
         f'<div><strong>{pass_rate}%</strong><span>整改通过率</span></div></div></div>'
         '<p class="rate-note">整改通过率 = 违规净减少数 ÷ 修复前违规数；无违规时记为 100%。不代表制造良率。</p>'
     )
-    if not comparison:
+    if not comparison and fix_result is None:
         comparison = (
             '<section id="fix-comparison"><h2>修复前后对比</h2><p class="muted">内存副本试算，工程文件未写回。</p>'
             f'<div class="trial-comparison"><span>原板 <b>{count}</b> 项</span><span aria-hidden="true">→</span>'
@@ -484,11 +633,14 @@ def create_report(
 .tier-metrics{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:24px}}.tier-metric{{border:1px solid currentColor;border-radius:8px;padding:14px 18px;background:var(--soft)}}.tier-metric strong{{font-size:32px;font-variant-numeric:tabular-nums}}.tier-metric small{{display:block;color:inherit}}.below_limit{{color:var(--bad)}}.below_recommended{{color:var(--warn)}}.tier-filters{{display:flex;flex-wrap:wrap;gap:8px}}.tier-filters button{{min-height:44px;padding:8px 14px;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;cursor:pointer}}.tier-filters button[aria-pressed="true"]{{background:var(--ink);color:var(--surface)}}.filter-bar{{flex-wrap:wrap}}.badge.below_limit{{color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--surface))}}.badge.below_recommended{{color:var(--warn);background:color-mix(in srgb,var(--warn) 9%,var(--surface))}}.findings td{{overflow-wrap:anywhere}}.finding-evidence{{min-width:220px}}.findings tr:target{{outline:2px solid var(--blue);outline-offset:-2px}}
 @media(max-width:700px){{.tier-metrics{{gap:10px}}.tier-metric{{padding:12px}}.tier-metric strong{{display:block}}.findings table,.findings tbody,.findings tr,.findings td{{display:block;min-width:0;width:100%}}.findings thead{{display:none}}.findings tr{{padding:10px 0;border-bottom:1px solid var(--line)}}.findings td{{display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;padding:6px 12px;border:0}}.findings td::before{{content:attr(data-label);color:var(--muted)}}.finding-evidence>div,.finding-evidence>small,.findings td>small{{grid-column:2}}.findings .badge{{justify-self:start}}.rule-heading{{flex-wrap:wrap}}.filter-bar select{{max-width:100%;margin-left:0}}.pcb-report{{padding:12px}}}}
 @media print{{:root{{color-scheme:light;--ink:#000;--muted:#444;--line:#ccc;--accent:#176b57;--soft:#f6f8fa;--surface:#fff;--canvas:#fff;--blue:#234f9e;--warn:#805000;--bad:#a12222}}body{{background:#fff;font-size:10pt}}main{{max-width:none;padding:0}}header,section{{box-shadow:none;padding:16px;border-radius:0}}.filter-bar,noscript{{display:none}}.rule-card,figure,tr{{break-inside:avoid}}.rule-card[hidden]{{display:block!important}}.findings tr[hidden]{{display:table-row!important}}.table-wrap,.drawing{{overflow:visible}}table{{min-width:0}}th,td{{padding:6px;overflow-wrap:anywhere}}.drawing svg{{min-width:0;max-height:300px}}details:not([open])>*:not(summary){{display:block}}a{{color:inherit}}.ring{{print-color-adjust:exact}}.comparison-drawings{{grid-template-columns:1fr 1fr}}}}
-</style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{hero}{overview}</header>
+.fix-summary{{overflow-wrap:anywhere}}.badge.written{{color:var(--accent)}}.badge.rolled_back{{color:var(--bad)}}.badge.manual_review{{color:var(--warn)}}.fix-results td:last-child{{overflow-wrap:anywhere;min-width:250px}}
+@media print{{.fix-results tr[hidden]{{display:table-row!important}}}}
+</style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{result_summary}{hero}{overview}</header>
+{results_html}
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section class="findings"><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
 {heuristics_html}
-<section><h2>修复计划</h2>{_fix_html(fix_plan, verification)}</section>
+{plan_html}
 {comparison}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}{_sources_html(report)}
 <footer>由 dfm-agent 本地生成。检查结论受输入几何与规则覆盖范围限制，不等同于原生 DRC 或制造验收。</footer></main><script type="text/javascript">
@@ -522,6 +674,28 @@ document.querySelectorAll('.findings').forEach(function(section) {{
     }});
   }});
 }});
+document.querySelectorAll('.fix-results').forEach(function(section) {{
+  var status = section.querySelector('[data-fix-status-filter]');
+  var rule = section.querySelector('[data-fix-rule-filter]');
+  var tier = section.querySelector('[data-fix-tier-filter]');
+  function update() {{
+    var count = 0;
+    section.querySelectorAll('[data-fix-rule]').forEach(function(card) {{
+      var visible = 0;
+      card.querySelectorAll('[data-fix-status]').forEach(function(row) {{
+        row.hidden = Boolean((status.value && row.dataset.fixStatus !== status.value) ||
+          (rule.value && card.dataset.fixRule !== rule.value) ||
+          (tier.value && card.dataset.fixTier !== tier.value));
+        if (!row.hidden) visible++;
+      }});
+      card.hidden = visible === 0;
+      card.querySelector('.rule-total').textContent = visible + ' 项';
+      count += visible;
+    }});
+    section.querySelector('.filter-count').textContent = '显示 ' + count + ' 项';
+  }}
+  [status, rule, tier].forEach(function(select) {{ select.addEventListener('change', update); }});
+}});
 </script></body></html>"""
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -530,13 +704,29 @@ document.querySelectorAll('.findings').forEach(function(section) {{
 
 
 def create_multi_report(
-    boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None, fixed=None
+    boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None, fixed=None,
+    fix_result=None, source_sha256=None,
 ):
     """Write one HTML report with a distinct, complete section for every PCB."""
     if not boards:
         raise ValueError("工程没有可报告的 PCB")
+    fixed, fix_result = _fix_result_input(fixed, fix_result)
     if len(boards) == 1:
-        return create_report(boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed)
+        return create_report(
+            boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed, fix_result, source_sha256
+        )
+    results = [None] * len(boards)
+    if fix_result is not None:
+        if isinstance(fix_result, (str, Path)):
+            fix_result = json.loads(Path(fix_result).read_text(encoding="utf-8"))
+        for index, board in enumerate(boards):
+            name = getattr(board, "pcb_name", None) or "PCB"
+            if sum((getattr(b, "pcb_name", None) or "PCB") == name for b in boards) > 1:
+                name = f"{name} ({getattr(board, 'pcb_index', index + 1)})"
+            choices = [p["check"] for p in fix_result.get("pcbs", []) if p.get("name") == name]
+            if len(choices) != 1:
+                raise ValueError("修复结果 PCB 无法唯一匹配原板")
+            results[index] = choices[0]
     fixed_boards = _load_fixed(boards, fixed) if fixed is not None else [None] * len(boards)
     with TemporaryDirectory(prefix="dfm-agent-multi-report-") as temp:
         paths = []
@@ -552,6 +742,8 @@ def create_multi_report(
                     process,
                     max_auto_fix,
                     fixed_boards[index],
+                    results[index],
+                    source_sha256,
                 )
             )
         documents = [path.read_text(encoding="utf-8") for path in paths]
