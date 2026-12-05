@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -294,7 +295,10 @@ def test_report_is_self_contained_without_external_assets(tmp_path):
 
     Assets().feed(html)
     assert "@import" not in html
-    assert "url(" not in html
+    # SVG gradients, filters and clips reference local fragments, never the network.
+    references = re.findall(r"url\((.*?)\)", html, re.IGNORECASE)
+    assert references
+    assert all(re.fullmatch(r"#[A-Za-z_][\w.-]*", ref.strip()) for ref in references)
     assert "<style>" in html and '<svg ' in html
 
 

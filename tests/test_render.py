@@ -153,3 +153,120 @@ def test_png_rsvg(monkeypatch, tmp_path):
     assert convert_png(svg, png) == png
     assert calls[0][0] == ["/usr/bin/rsvg-convert", "-o", str(png), str(svg)]
     assert calls[0][1]["check"] is True
+
+
+def test_default_pcb_theme_solder_mask_and_materials():
+    board = Board(
+        board_outline=[[(0, 0), (10, 0), (10, 8), (0, 8), (0, 0)]],
+        tracks=[Track(0.2, 1, "TOP", [(1, 1), (3, 1)]), Track(0.2, 2, "BOTTOM", [(1, 2), (3, 2)])],
+        pads=[Pad("P", 1, (4, 4), "RECT", 1, 2)],
+        vias=[Via(0.3, 0.7, "V", (5, 5))],
+        texts=[Text(3, (2, 6), "R1", height=1)],
+    )
+    root = ET.fromstring(render_svg(board))
+    assert root.find(".//*[@id='solder-mask']/s:stop", NS).get("stop-color") == "#20563f"
+    mask = root.find(".//*[@id='board-substrate']/s:path", NS)
+    assert mask.get("fill") == "url(#solder-mask)"
+    assert mask.get("filter") == "url(#mask-depth)"
+    assert root.find(".//*[@id='track-0']").get("stroke") == "#e8bc63"
+    assert root.find(".//*[@id='track-1']").get("stroke") == "#cb804b"
+    assert root.find(".//*[@id='pad-0']/s:rect", NS).get("fill") == "url(#pad-gold)"
+    assert root.find(".//*[@id='via-0']/s:circle[@class='drill']", NS).get("fill") == "#080f12"
+    assert root.get("data-theme") == "pcb"
+    assert 'svg[data-theme="pcb"] .changed-object' in root.find("s:style", NS).text
+    assert root.find(".//*[@id='pcb-workspace']") is not None
+    assert "mm" in "".join(root.find(".//*[@id='pcb-workspace']").itertext())
+    assert 'data-modified="true"' in root.find("s:style", NS).text
+    assert "#53efff" in root.find("s:style", NS).text
+
+
+def test_plain_theme_preserves_legacy_appearance_and_write_api(tmp_path):
+    board = Board.from_json(FIXTURE)
+    root = ET.parse(render(board, tmp_path / "plain.svg", check(board), theme="plain")).getroot()
+    assert root.find("s:rect", NS).get("fill") == "#ffffff"
+    assert root.find(".//*[@id='track-0']").get("stroke") == "#c73535"
+    assert root.find(".//*[@id='via-0']/s:circle[@class='drill']", NS).get("fill") == "#ffffff"
+    assert root.find(".//*[@id='legend']").get("transform") == "translate(870 32)"
+    assert root.find(".//*[@id='board-substrate']") is None
+    assert root.find("s:style", NS) is None
+
+
+@pytest.mark.parametrize("theme", ["pcb", "plain"])
+def test_numbers_have_at_most_four_decimal_places(theme):
+    import re
+
+    noise = 0.09760000000000002
+    board = Board(tracks=[Track(noise, 1, "N", [(noise, 2 / 3), (1 / 3, 4 / 3)])])
+    report = {
+        "violations": [{"object": "track:0", "measured_mm": noise, "threshold_mm": 1 / 3}],
+        "heuristics": [{"object": "track:0", "angle_degrees": 33.333333333333336}],
+    }
+    svg = render_svg(board, report, theme=theme)
+    assert "0.0976" in svg and "33.3333°" in svg
+    assert "0.09760000000000002" not in svg
+    assert not re.search(r"\d+\.\d{5,}", svg)
+    assert "0.0976 / 0.3333 mm" in svg
+
+
+def test_pcb_preserves_all_legacy_ids_classes_and_data_attributes():
+    from dfm_agent.models import CopperPolygon
+
+    board = Board.from_json(FIXTURE)
+    board.copper_polygons.append(CopperPolygon("GND", 2, [[(1, 1), (3, 1), (2, 2)]]))
+    board.pours.append({"layer": 1, "points": [(0, 0), (1, 0), (0, 1)]})
+    board.pads.append(Pad("UNKNOWN", 1, (2, 3)))
+    report = check(board)
+    plain = ET.fromstring(render_svg(board, report, theme="plain"))
+    pcb = ET.fromstring(render_svg(board, report))
+    for old in plain.iter():
+        if not old.get("id"):
+            continue
+        new = pcb.find(f".//*[@id='{old.get('id')}']")
+        assert new is not None
+        for name, value in old.attrib.items():
+            if name == "class" or name.startswith("data-"):
+                assert new.get(name) == value
+    assert len([n.get("id") for n in pcb.iter() if n.get("id")]) == len(
+        {n.get("id") for n in pcb.iter() if n.get("id")}
+    )
+
+
+def test_pcb_stitches_outline_edges_but_never_fills_open_outline():
+    tracks = [
+        Track(0.1, 11, "", [(0, 0), (10, 0)]),
+        Track(0.1, 11, "", [(10, 8), (10, 0)]),
+        Track(0.1, 11, "", [(10, 8), (0, 8), (0, 0)]),
+    ]
+    root = ET.fromstring(render_svg(Board(tracks=tracks)))
+    assert root.find(".//*[@id='board-substrate']/s:path", NS).get("d").endswith(" Z")
+    root = ET.fromstring(render_svg(Board(tracks=tracks[:2])))
+    assert root.find(".//*[@id='board-substrate']") is None
+
+
+def test_pcb_closed_arc_outline_and_cutout():
+    board = Board(
+        board_outline=[[(0, 0), (0, 4), (4, 4), (4, 0)], [(1, 1), (2, 1), (2, 2), (1, 1)]],
+        arcs=[{"start": (4, 0), "end": (0, 0), "angle": -180, "layer": 11}],
+    )
+    root = ET.fromstring(render_svg(board))
+    path = root.find(".//*[@id='board-substrate']/s:path", NS)
+    assert path.get("d").count(" Z") == 2
+    assert "A " in path.get("d")
+    assert path.get("fill-rule") == "evenodd"
+
+
+def test_pcb_violation_rings_have_number_badges():
+    report = {"violations": [{"location": (1, 1), "rule_id": "min_track_width", "severity": "error"}]}
+    root = ET.fromstring(render_svg(Board(), report))
+    marker = root.find(".//*[@id='violation-1']")
+    assert marker.get("class") == "violation"
+    assert marker.get("data-rule") == "min_track_width"
+    assert marker.find("s:circle", NS).get("stroke") == "#ff5b62"
+    assert marker.find(".//s:animate", NS) is not None
+    assert float(marker.find("s:g/s:rect", NS).get("rx")) > 0
+    assert marker.find("s:g/s:text", NS).text == "1"
+
+
+def test_unknown_theme_rejected():
+    with pytest.raises(ValueError, match="theme"):
+        render_svg(Board(), theme="unknown")
