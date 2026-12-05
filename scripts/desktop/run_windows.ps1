@@ -20,8 +20,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
 if (-not $pythonCommand) {
-    Write-Host '错误：没有找到 Python。'
-    Write-Host '下一步：安装 Python 3.10 或更高版本，安装时勾选“Add Python to PATH”，然后重新打开此窗口。'
+    Write-Host 'Error: Python was not found.'
+    Write-Host 'Install Python 3.10+, select Add Python to PATH, then reopen this window.'
     exit 2
 }
 
@@ -33,12 +33,13 @@ if (-not $CliPath) {
     } else {
         $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) |
             Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+        $localizedName = -join ([char[]]@(0x5609, 0x7ACB, 0x521B, 0x0045, 0x0044, 0x0041, 0x4E13, 0x4E1A, 0x7248))
         $relativePaths = @(
-            '嘉立创EDA专业版\lceda-pro.exe',
+            "$localizedName\lceda-pro.exe",
             'JLCEDA Pro\lceda-pro.exe',
             'JLCEDA-Pro\lceda-pro.exe',
             'LcedaPro\lceda-pro.exe',
-            'Programs\嘉立创EDA专业版\lceda-pro.exe',
+            "Programs\$localizedName\lceda-pro.exe",
             'Programs\JLCEDA Pro\lceda-pro.exe',
             'Programs\lceda-pro\lceda-pro.exe'
         )
@@ -56,7 +57,7 @@ if (-not $CliPath) {
 }
 
 if (-not $CliPath) {
-    Write-Host '没有在 PATH 或常见安装目录找到 lceda-pro CLI；仍将生成失败原因报告。'
+    Write-Host 'No lceda-pro CLI found on PATH or in common install locations; the workflow will record its status.'
 }
 
 $arguments = @('-m', 'dfm_agent.desktop', 'run', '--project', $ProjectPath, '--mode', $Mode)
@@ -64,8 +65,10 @@ if ($CliPath) { $arguments += @('--cli', $CliPath) }
 if ($OutputDirectory) { $arguments += @('--output', $OutputDirectory) }
 if ($DryRun) { $arguments += '--dry-run' }
 
-Write-Host "准备执行嘉立创EDA专业版验证，模式：$Mode（offline：离线写回+桌面复验；cli：客户端写回）。"
-Write-Host '会在输出目录创建工程副本；offline 生成 fixed.eprj2，cli 在修改前另存备份。'
+Write-Host "Starting desktop verification. Mode: $Mode (offline writeback or client writeback)."
+Write-Host 'EPRJ3: pass the project folder or its .eprj3 index; the whole folder is copied and backed up.'
+Write-Host 'EPRJ3 always uses offline writeback to fixed.eprj3; native DRC remains pending desktop verification.'
+Write-Host 'EPRJ2 offline writes fixed.eprj2; cli backs up the copy before editing.'
 Push-Location $repoRoot
 try {
     & $pythonCommand.Source @arguments

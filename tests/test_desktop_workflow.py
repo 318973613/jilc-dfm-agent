@@ -3,7 +3,10 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from dfm_agent.desktop import count_drc_violations, run_workflow
+from tests.test_parser_eprj3 import make_eprj3_dfm_fixture
 
 
 def _project(path, line_width=2):
@@ -224,6 +227,7 @@ def test_windows_launcher_mode_and_encoding():
     launcher = Path(__file__).parents[1] / "scripts/desktop/run_windows.ps1"
     assert launcher.read_bytes().startswith(b"\xef\xbb\xbf")
     text = launcher.read_text(encoding="utf-8-sig")
+    assert text.isascii()
     assert "[ValidateSet('offline', 'cli')]" in text
     assert "[string]$Mode = 'offline'" in text
     assert "'--mode', $Mode" in text
@@ -259,3 +263,86 @@ def test_desktop_command_forwards_mode(monkeypatch):
         assert desktop.main() == 0
         assert calls[-1][1]["mode"] == mode
         assert calls[-1][0][0] == "中文 路径.eprj2"
+
+
+@pytest.mark.parametrize("mode", ["offline", "cli"])
+@pytest.mark.parametrize("use_index", [False, True])
+def test_eprj3_copies_backs_up_and_writes_offline_without_claiming_native_drc(
+    tmp_path, monkeypatch, mode, use_index
+):
+    import dfm_agent.desktop as desktop
+
+    source = make_eprj3_dfm_fixture(tmp_path / "中文 工程")
+    (source / "empty-directory").mkdir()
+
+    def snapshot(root):
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    original = snapshot(source)
+    commands = []
+    real_command = desktop._dfm_command
+
+    def command(arguments, result_path):
+        commands.append(arguments)
+        return real_command(arguments, result_path)
+
+    def no_desktop(*args):
+        raise AssertionError("EPRJ3 native desktop verification must remain pending")
+
+    monkeypatch.setattr(desktop, "_dfm_command", command)
+    monkeypatch.setattr(desktop, "find_cli", no_desktop)
+    report = run_workflow(
+        source / "fixture.eprj3" if use_index else source,
+        output_dir=tmp_path / "验证 输出",
+        mode=mode,
+        input_fn=no_desktop,
+        progress_fn=lambda _: None,
+    )
+    assert report["status"] == "partial"
+    assert report["writeback_mode"] == "offline"
+    paths = report["project"]
+    assert paths["format"] == "eprj3"
+    working, backup, fixed = (Path(paths[key + "_path"]) for key in ("working_copy", "backup", "fixed"))
+    assert snapshot(source) == snapshot(working) == snapshot(backup) == original
+    assert (working / "empty-directory").is_dir()
+    assert (backup / "empty-directory").is_dir()
+    assert (fixed / "empty-directory").is_dir()
+    assert fixed.name == "fixed.eprj3"
+    changed = snapshot(fixed)
+    assert changed.keys() == original.keys()
+    assert [name for name in original if changed[name] != original[name]] == ["pcb/fixture.epcb2"]
+    assert paths["source_sha256"] == paths["working_copy_sha256"] == paths["backup_sha256"]
+    assert paths["fixed_sha256"] != paths["source_sha256"]
+    assert [args[0] for args in commands] == ["check", "fix"]
+    assert all(Path(args[1]) == working for args in commands)
+    assert report["steps"]["offline_fix"]["status"] == "success"
+    for step in ("drc_before", "drc_after", "export_gerber"):
+        assert report["steps"][step]["status"] == "pending_desktop_verification"
+    assert report["drc_before_violation_count"] is report["drc_after_violation_count"] is None
+    assert report["gerber_files"] == []
+    assert report["client"] == {}
+    saved = json.loads(Path(report["report_path"]).read_text(encoding="utf-8"))
+    assert saved == report
+
+
+def test_eprj3_missing_fixed_directory_preserves_backup(tmp_path, monkeypatch):
+    import dfm_agent.desktop as desktop
+
+    source = make_eprj3_dfm_fixture(tmp_path / "source")
+    monkeypatch.setattr(desktop, "_dfm_command", lambda *args: {})
+    report = run_workflow(source, output_dir=tmp_path / "out", progress_fn=lambda _: None)
+    assert report["status"] == "failed"
+    assert "没有生成 fixed.eprj3" in report["steps"]["offline_fix"]["reason"]
+    assert Path(report["project"]["backup_path"]).is_dir()
+    assert report["drc_after_violation_count"] is None
+
+
+def test_eprj3_dry_run_and_reject_nested_output(tmp_path):
+    source = make_eprj3_dfm_fixture(tmp_path / "source")
+    report = run_workflow(source, output_dir=tmp_path / "out", dry_run=True, progress_fn=lambda _: None)
+    assert report["status"] == "dry_run"
+    assert report["project"]["format"] == "eprj3"
+    assert "working_copy_path" not in report["project"]
+    with pytest.raises(ValueError, match="输出目录不能"):
+        run_workflow(source, output_dir=source / "out", progress_fn=lambda _: None)
+    assert not (source / "out").exists()

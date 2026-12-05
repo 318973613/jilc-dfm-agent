@@ -1,13 +1,13 @@
 # Windows 桌面验证指南（路径 B）
 
-默认采用“离线写回+桌面复验”：复制工程、离线检查并生成 `fixed.eprj2`，再用客户端原生 DRC 对比并导出 Gerber。
+默认采用离线写回：`.eprj2` 生成 `fixed.eprj2` 后进入桌面复验；`.eprj3` 文件夹工程生成完整的 `fixed.eprj3` 目录，状态保持**待桌面验证**。
 
 ## 新手最短步骤
 
 1. 安装 Python 3.10+（勾选加入 PATH）和嘉立创EDA专业版 4.1.118+，解压本项目。
 2. 打开命令提示符，进入项目目录，运行 `python -m pip install -e .`。
-3. 运行 `scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2"`（默认 `-Mode offline`，中文和空格路径保留双引号）。
-4. 按提示在客户端 Gerber 保存对话框中选择本次输出目录的 `gerber` 文件夹；离线模式无需 Ctrl+S 写回。
+3. 运行 `scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2"`（默认 `-Mode offline`，中文和空格路径保留双引号）。EPRJ3 可传工程目录或目录内的 `.eprj3` 索引文件，详见下节。
+4. EPRJ2 按提示完成 Gerber 保存；EPRJ3 离线完成后需要在桌面客户端手动复验，不会自动运行原生 DRC 或导出 Gerber。
 5. 打开打印的 `desktop_verify_report.json`，查看状态、前后原生 DRC 数量与文件哈希；需要反馈时发送该报告。
 
 ## 1. 安装准备
@@ -40,6 +40,23 @@
 路径里有中文或空格时也要用双引号括起来。若搜索不到该文件，请启动客户端确认安装完成；仍找不到时重新安装或更新嘉立创EDA专业版。
 
 ## 2. 运行验证
+
+### EPRJ3 文件夹工程
+
+可传包含 `.eprj3` 索引的工程目录，或直接传索引文件；两者都以整个所在工程目录为复制范围：
+
+```bat
+scripts\desktop\run_windows.bat "D:\PCB工程\文件夹工程" -OutputDirectory "D:\验证结果"
+scripts\desktop\run_windows.bat "D:\PCB工程\文件夹工程\主板.eprj3" -OutputDirectory "D:\验证结果"
+```
+
+输出目录必须位于输入工程目录之外。程序复制整个文件夹到 `working-copy`，另在 `backup` 保留完整的修改前备份，在工作副本上运行离线检查和写回，生成 `working-copy\fixed.eprj3` **目录**。目录中的索引、原理图、库和其他文件一起保留；写回复用 `dfm_agent/writer/eprj3.py`，仅处理支持的 LINE 线宽和 VIA 外径。原工程、工作副本和备份保持原内容。包含符号链接的工程会被拒绝。
+
+EPRJ3 即使指定 `-Mode cli` 也使用离线写回，不连接桌面 CLI。报告的 `project.format` 为 `eprj3`，`writeback_mode` 为 `offline`，并记录原工程、完整副本、备份、修复目录的路径和 SHA-256。目录哈希由相对路径、空目录和文件内容生成。正常完成离线写回后的总状态为 `partial`；`drc_before`、`drc_after`、`export_gerber` 状态均为 `pending_desktop_verification`，原生 DRC 数量为 `null`，不表示通过或零违规。
+
+请在客户端分别打开工作副本和修复目录内的 `.eprj3` 索引，核对 PCB 并运行原生 DRC；确认后从修复工程导出 Gerber。离线检查和写回复检不能作为桌面原生 DRC 成功的证据。此自动流程完成后仍保持待桌面验证，不会自动补写桌面验证结论。
+
+### EPRJ2 文件工程
 
 在命令提示符运行下面的命令，把最后一项替换成你的 `.eprj2` 工程路径：
 
@@ -78,7 +95,7 @@ scripts\desktop\run_windows.bat "D:\PCB工程\我的工程.eprj2" -Mode cli
 | 提示或现象 | 常见原因 | 处理方法 |
 |---|---|---|
 | 没有找到 Python | Python 未安装，或没有加入 PATH | 安装 Python 3.10+，勾选“Add Python to PATH”，重新打开命令提示符。 |
-| 找不到工程文件 | 路径拼错、文件被移动，或路径带空格但没有引号 | 在文件资源管理器复制工程路径；命令中的完整路径用双引号括起，并确认文件是 `.eprj2`。 |
+| 找不到工程文件 | 路径拼错、文件被移动，或路径带空格但没有引号 | 复制完整路径并用双引号括起；输入应为 `.eprj2` 文件，或含 `.eprj3` 索引的目录及其索引文件。 |
 | 没有找到 `lceda-pro` CLI | CLI 不在 PATH 或自动搜索的目录 | 按上文找到 `lceda-pro.exe`，用 `-CliPath "完整路径"` 指定。 |
 | 无法读取客户端版本 / 版本低于要求 | 找到的不是 CLI、CLI 启动失败，或客户端版本过旧 | 在命令提示符运行 `"完整路径\lceda-pro.exe" --help`；确认显示版本号，必要时更新客户端。 |
 | 工程未就绪 / 没有可打开的 PCB | 客户端尚未加载工程、工程没有 PCB，或打开超时 | 查看客户端是否弹窗或报错；手动打开工作副本并激活 PCB 后重试。 |

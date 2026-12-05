@@ -99,7 +99,18 @@ def _now():
 
 
 def _sha256(path):
+    path = Path(path)
     digest = hashlib.sha256()
+    if path.is_dir():
+        # Include relative names and empty directories; independent of the copy's root.
+        for entry in sorted(path.rglob("*")):
+            if entry.is_symlink():
+                raise ValueError("EPRJ3 工程包含符号链接，拒绝处理")
+            name = entry.relative_to(path).as_posix().encode("utf-8")
+            digest.update((b"D" if entry.is_dir() else b"F") + name + b"\0")
+            if entry.is_file():
+                digest.update(bytes.fromhex(_sha256(entry)))
+        return digest.hexdigest()
     with open(path, "rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
@@ -276,16 +287,29 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
     sessions = []
     step = "copy_project"
     try:
+        folder = project.is_dir()
         working_dir = run_dir / "working-copy"
         working_dir.mkdir()
         working = working_dir / (project.stem + ".dfm-agent-copy" + project.suffix)
-        fixed = working_dir / "fixed.eprj2"
+        fixed = working_dir / ("fixed.eprj3" if folder else "fixed.eprj2")
         progress("步骤 1/5：复制工程到工作目录……")
-        shutil.copy2(project, working)
+        if folder:
+            shutil.copytree(project, working)
+        else:
+            shutil.copy2(project, working)
         report["project"]["working_copy_path"] = str(working)
         report["project"]["working_copy_sha256_before"] = _sha256(working)
         _set_step(report, step, "success", path=str(working))
         save()
+
+        if folder:
+            step = "backup_project"
+            backup = run_dir / "backup" / working.name
+            backup.parent.mkdir()
+            shutil.copytree(working, backup)
+            report["project"].update(backup_path=str(backup), backup_sha256=_sha256(backup))
+            _set_step(report, step, "success", path=str(backup))
+            save()
 
         step = "offline_check_before"
         progress("步骤 2/5：运行 dfm-agent check 修复前检查……")
@@ -293,16 +317,23 @@ def _offline_workflow(project, cli_path, run_dir, report, save, fail, progress):
         _set_step(report, step, "success", result=checked)
         save()
         step = "offline_fix"
-        progress("步骤 3/5：离线写回 fixed.eprj2……")
+        progress(f"步骤 3/5：离线写回 {fixed.name}……")
         written = _dfm_command(
             ["fix", working, "--apply", "-o", fixed, "--format", "json"], run_dir / "fix-result.json"
         )
-        if not fixed.is_file():
-            raise RuntimeError("fix 没有生成 fixed.eprj2；请检查写回结果")
+        if not (fixed.is_dir() and list(fixed.glob("*.eprj3")) if folder else fixed.is_file()):
+            raise RuntimeError(f"fix 没有生成 {fixed.name}；请检查写回结果")
         report["project"]["fixed_path"] = str(fixed)
         report["project"]["fixed_sha256_before_desktop"] = _sha256(fixed)
         _set_step(report, step, "success", result=written, path=str(fixed))
         save()
+
+        if folder:
+            reason = "EPRJ3 已完成离线写回；原生 DRC 和 Gerber 待桌面验证"
+            for key in ("drc_before", "drc_after", "export_gerber"):
+                _set_step(report, key, "pending_desktop_verification", reason=reason)
+            report.update(status="partial", finished_at=_now(), next_step=reason)
+            return report
 
         step = "client_version"
         cli = find_cli(cli_path)
@@ -403,7 +434,13 @@ def run_workflow(
     if mode not in ("offline", "cli"):
         raise ValueError("mode must be offline or cli")
     project = Path(project).expanduser().resolve()
+    input_path = project
+    if project.is_file() and project.suffix.lower() == ".eprj3":
+        project = project.parent
+    folder = project.is_dir()
     root = Path(output_dir).expanduser().resolve() if output_dir else project.parent / "dfm-agent-output"
+    if folder and (root == project or project in root.parents):
+        raise ValueError("输出目录不能位于 EPRJ3 输入工程目录内")
     run_dir = _new_run_dir(root)
     report_path = run_dir / "desktop_verify_report.json"
     report = {
@@ -413,7 +450,11 @@ def run_workflow(
         "updated_at": _now(),
         "finished_at": None,
         "status": "running",
-        "project": {"source_path": str(project)},
+        "project": {
+            "source_path": str(project),
+            "input_path": str(input_path),
+            "format": "eprj3" if folder else project.suffix.lower().lstrip("."),
+        },
         "client": {},
         "plan": [],
         "steps": {},
@@ -427,7 +468,8 @@ def run_workflow(
     def save():
         for key in ("source", "working_copy", "fixed"):
             path = report["project"].get(key + "_path")
-            if path and Path(path).is_file():
+            validated = report["steps"].get("validate_project", {}).get("status") == "success"
+            if validated and path and Path(path).exists():
                 report["project"][key + "_sha256"] = _sha256(path)
         _write_report(report)
 
@@ -445,13 +487,16 @@ def run_workflow(
 
     save()
     progress(f"报告位置：{report_path}")
-    if not project.is_file():
+    if not project.is_file() and not folder:
         return fail("validate_project", f"找不到工程文件：{project}", "检查工程路径后重新运行。")
+    if folder and (not list(project.glob("*.eprj3")) or any(p.is_symlink() for p in project.rglob("*"))):
+        return fail("validate_project", "EPRJ3 需要索引文件且不能包含符号链接", "检查工程目录后重新运行。")
     _set_step(report, "validate_project", "success", path=str(project), size_bytes=project.stat().st_size)
     report["project"]["source_sha256_before"] = _sha256(project)
     save()
 
-    if mode == "offline" and not dry_run:
+    if (mode == "offline" or folder) and not dry_run:
+        report["writeback_mode"] = "offline"
         return _offline_workflow(project, cli_path, run_dir, report, save, fail, progress)
 
     progress("步骤 1/8：读取工程并生成修复计划……")
