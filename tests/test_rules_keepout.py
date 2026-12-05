@@ -31,7 +31,7 @@ def test_crossing_trace_width_and_layer_hand_calculation():
     v = findings(b)
     assert len(v) == 2
     assert {x["object_id"] for x in v} == {"track:0", "track:1"}
-    assert all(x["severity"] == "error" and x["region_id"] == "r" and "prodocs.lceda.cn" in x["source"] for x in v)
+    assert all(x["severity"] == "warning" and x["region_id"] == "r" and "prodocs.lceda.cn" in x["source"] for x in v)
     b.parser_info["regions"][0]["layer"] = 12
     assert len(findings(b)) == 3
 

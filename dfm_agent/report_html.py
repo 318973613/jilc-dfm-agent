@@ -121,10 +121,14 @@ def _violations_html(report):
                 continue
             approximation = item.get("approximation")
             detail = f"<small>{_e(approximation)}</small>" if approximation else ""
+            tier = item.get("tier", "below_recommended")
+            label = "低于极限" if tier == "below_limit" else "低于推荐"
+            detail += f"<small>{label} ({_e(tier)})：{_e(item.get('consequence', ''))}</small>"
             rows.append(
                 f'<tr id="finding-{number}"><td><a href="#violation-{number}">#{number}</a></td>'
                 f"<td>{_e(RULE_NAMES.get(rule, rule))}{detail}</td><td>{_e(item.get('object', '—'))}</td>"
                 f"<td>{_e(_mm(item.get('measured_mm')))} / {_e(_mm(item.get('threshold_mm')))}</td>"
+                f"<td>{_e(_mm(item.get('limit')))}</td>"
                 f"<td>{_e(_position(item.get('location')))}</td></tr>"
             )
         label, icon = {"error": ("错误", "×"), "warning": ("警告", "!"), "info": ("提示", "i")}.get(
@@ -135,9 +139,12 @@ def _violations_html(report):
             f'<span class="badge {_e(severity)}"><span aria-hidden="true">{icon}</span> {_e(label)}</span>'
             f'<h3>{_e(RULE_NAMES.get(rule, rule))}</h3><span class="rule-total">{len(rows)} 项</span></div>'
             '<div class="table-wrap"><table><thead><tr><th>编号</th><th>规则</th><th>对象</th>'
-            '<th>测量值 / 阈值</th><th>位置</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table></div></article>'
+            '<th>测量值 / 推荐值</th><th>加工极限</th><th>位置</th></tr></thead><tbody>'
+            + "".join(rows) + '</tbody></table></div></article>'
         )
-    return controls + ("".join(groups) if groups else '<p class="ok">✓ 未发现违规。</p>')
+    counts = Counter(v.get("tier") for v in violations)
+    summary = f"<p>低于极限 {counts['below_limit']} 条 / 低于推荐 {counts['below_recommended']} 条</p>"
+    return summary + controls + ("".join(groups) if groups else '<p class="ok">✓ 未发现违规。</p>')
 
 
 def _sources_html(report):
@@ -152,11 +159,14 @@ def _sources_html(report):
             if source.startswith(("https://", "http://")) else _e(source or "模型几何规则")
         )
         threshold = _mm(rule.get("threshold_mm"))
+        limit_source = rule.get("limit_source_url")
+        if limit_source:
+            link += f'<br><a href="{_e(limit_source)}" rel="noreferrer">加工极限依据 ↗</a>'
         if "threshold_degrees" in rule:
             threshold = f"{rule['threshold_degrees']:g}°（启发式）"
         rows.append(
             f'<tr><td>{_e(RULE_NAMES.get(rule["id"], rule["id"]))}<small>{_e(rule["id"])}</small></td>'
-            f'<td>{_e(threshold)}</td><td>{link}</td></tr>'
+            f'<td>推荐 {_e(threshold)} / 极限 {_e(_mm(rule.get("limit_mm")))}</td><td>{link}</td></tr>'
         )
     return (
         '<section class="sources"><details><summary>规则来源与阈值'

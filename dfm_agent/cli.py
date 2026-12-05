@@ -49,8 +49,13 @@ def _rule_catalog(profile, edge):
             "id": rule["id"],
             "name": _RULE_NAMES[rule["id"]],
             "threshold": rule["threshold_mm"],
+            "threshold_mm": rule["threshold_mm"],
+            "limit": rule.get("limit_mm"),
+            "limit_mm": rule.get("limit_mm"),
+            "limit_source_url": rule.get("limit_source_url"),
             "unit": "°" if rule["kind"] == "acute_angle" else "mm",
             "severity": rule["severity"],
+            "severity_by_tier": {"below_limit": "error", "below_recommended": "warning"},
             "source_status": status,
             "source_url": source,
             "default_enabled": rule["kind"] != "acute_angle",
@@ -61,6 +66,8 @@ def _rule_catalog(profile, edge):
             row["reference_url"] = rule["reference_url"]
         if "min_diameter_mm" in rule:
             row["min_diameter_mm"] = rule["min_diameter_mm"]
+        if "limit_min_diameter_mm" in rule:
+            row["limit_min_diameter_mm"] = rule["limit_min_diameter_mm"]
         rows.append(row)
     return {"profile": profile, "edge": edge, "copper": "1oz", "rules": rows}
 
@@ -82,6 +89,14 @@ def _rules_text(catalog):
             f"{source} | {'是' if row['default_enabled'] else '否'} | {'是' if row['auto_fix'] else '否'} |"
         )
     lines.append("自动修复表示支持安全试算，实际动作须通过间距及连接校验；来源分类沿用现有规则核实记录。")
+    lines.append("阈值为推荐值；命中分为 below_limit（error）与 below_recommended（warning）。")
+    for row in catalog["rules"]:
+        lines.append(
+            f"{row['id']}：推荐 {row['threshold']:g} {row['unit']}；"
+            f"加工极限 {_mm_text(row['limit'])}；极限依据 {row['limit_source_url'] or '无'}"
+        )
+        if "limit_min_diameter_mm" in row:
+            lines.append(f"  过孔外径极限 {row['limit_min_diameter_mm']:g} mm；焊环极限须按实际孔径换算。")
     lines.extend(f"{row['id']}：{row['note']}" for row in catalog["rules"] if row["note"])
     return "\n".join(lines)
 
@@ -217,13 +232,17 @@ def _text_summary(command, result):
             f"DFM 检查摘要（{source} → {result['profile']}）",
             f"规则配置：{result['profile']} / {result['edge']}；单位：mm",
             f"发现违规：{len(findings)} 条（离线规则结果）",
+            f"低于极限 {sum(v.get('tier') == 'below_limit' for v in findings)} 条 / "
+            f"低于推荐 {sum(v.get('tier') == 'below_recommended' for v in findings)} 条",
         ]
         if result.get("layer_notice"):
             lines.append(result["layer_notice"])
         for item in findings[:limit]:
             lines += [
-                f"- {item['object']}：{item['rule_id']}",
-                f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}",
+                f"- {item['object']}：{item['rule_id']} [{item['tier']} / {item['severity']}]",
+                f"  测量 {_mm_text(item['measured_mm'])}；阈值 {_mm_text(item['threshold_mm'])}（推荐值）；"
+                f"极限 {_mm_text(item['limit'])}",
+                f"  {item['consequence']}",
             ]
     else:
         verification = result["verification"]

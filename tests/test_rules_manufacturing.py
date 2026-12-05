@@ -17,7 +17,7 @@ def test_bridge_hand_calculation(shape):
     b = Board(pads=[Pad("A", 1, (0, 0), shape, 1, 1), Pad("B", 1, (1.08, 0), shape, 1, 1)])
     (v,) = findings(b)
     assert v["measured_mm"] == pytest.approx(0.08)
-    assert v["severity"] == "warning" and v["object"] == "pad:0/pad:1"
+    assert v["severity"] == "error" and v["object"] == "pad:0/pad:1"
     assert v["source"] == "https://www.jlc.com/portal/1/serviceGuide"
     assert "阻焊桥可能无法保留" in v["message"]
     assert "approximation" in v

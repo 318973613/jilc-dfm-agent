@@ -278,6 +278,13 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
         r["threshold_mm"] = r.get("profile_thresholds_mm", {}).get(f"{layers}layer", r["threshold_mm"])
         r["threshold_mm"] = r.get("copper_thresholds_mm", {}).get(copper.lower(), r["threshold_mm"])
         r["threshold_mm"] = r.get("edge_thresholds_mm", {}).get(edge, r["threshold_mm"])
+        r["limit_mm"] = r.get("profile_limits_mm", {}).get(f"{layers}layer", r.get("limit_mm"))
+        copper_limit = r.get("copper_limits_mm", {}).get(copper.lower(), r["limit_mm"])
+        if isinstance(copper_limit, dict):
+            copper_limit = copper_limit.get(f"{layers}layer")
+        r["limit_mm"] = r.get("edge_limits_mm", {}).get(edge, copper_limit)
+        if copper.lower() not in r.get("limit_copper", [copper.lower()]):
+            r["limit_mm"] = None
         if "min_diameter_mm" in r:
             r["min_diameter_mm"] = r.get("profile_min_diameters_mm", {}).get(f"{layers}layer", r["min_diameter_mm"])
         if process == "fpc" and r["kind"] in ("track_width", "clearance"):
@@ -286,8 +293,39 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
                 raise ValueError(f"FPC 工艺不支持铜厚参数：{copper}")
             r["threshold_mm"] = fpc_limits[copper.lower()]
             r["source_url"] = "https://jlcpcb.com/pcb-fabrication/flexible-pcb"
+            r["limit_mm"] = None
+        if r["limit_mm"] is None:
+            r["limit_source_url"] = None
         selected.append(r)
     return layers, selected
+
+
+def _classify(item, rule, measured=None, tolerance=1e-6):
+    """Add capability evidence without changing recommendation-based membership."""
+    limit = rule.get("limit_mm")
+    measured = item.get("measured_mm") if measured is None else measured
+    below = limit is not None and measured is not None and measured < limit - tolerance
+    item.update(
+        tier="below_limit" if below else "below_recommended",
+        severity="error" if below else "warning",
+        limit=limit,
+        limit_mm=limit,
+        limit_source_url=rule.get("limit_source_url") if limit is not None else None,
+    )
+    if rule.get("limit_min_diameter_mm") is not None:
+        item["limit_min_diameter_mm"] = rule["limit_min_diameter_mm"]
+    if below:
+        consequence = "低于加工极限，嘉立创无法常规生产。"
+    elif limit is not None:
+        consequence = "低于推荐值，未低于加工极限。"
+    else:
+        consequence = "低于推荐值；无独立加工极限依据，需人工复核。"
+    note = rule.get("limit_note", "")
+    # The printing consequence applies below the capability value, not merely
+    # below the larger recommended stroke width.
+    if not below and rule.get("kind") in ("silk_width", "silk_height", "silk_pad"):
+        note = ""
+    item["consequence"] = consequence + note
 
 
 def check(
@@ -318,6 +356,7 @@ def check(
             if approximation:
                 item["approximation"] = approximation
             item.update(evidence)
+            _classify(item, rule, measured, comparison_tolerance_mm)
             violations.append(item)
 
     # Uniform grid limits pairwise geometry work to nearby objects.  Do not let
@@ -512,6 +551,8 @@ def check(
             rule = dict(rules["via_ring"])
             if "min_diameter_mm" in rule:
                 rule["threshold_mm"] = max(0.0, (rule["min_diameter_mm"] - v.hole) / 2)
+            if rule.get("limit_min_diameter_mm") is not None and rule.get("limit_mm") is not None:
+                rule["limit_mm"] = max(rule["limit_mm"], (rule["limit_min_diameter_mm"] - v.hole) / 2)
             add(rule, f"via:{i}", (v.diameter - v.hole) / 2, v.xy)
     spacing_limits = [rules[k]["threshold_mm"] for k in ("via_hole_spacing", "pth_hole_spacing") if k in rules]
     if spacing_limits and holes:
@@ -674,6 +715,10 @@ def check(
 
     violations.extend(drill_violations(board, rules))
     violations.extend(manufacturing_violations(board, rules))
+    definitions = {r["id"]: r for r in selected}
+    for item in violations:
+        if "tier" not in item:
+            _classify(item, definitions.get(item["rule_id"], {}))
     result = {
         "units": "mm",
         "layers": layers,
@@ -691,6 +736,8 @@ def check(
         # Keep optional screening separate from manufacturing violation counts.
         params = {**rules.get("acute_angle", {}), "severity": "warning"}
         result["heuristics"] = check_acute_angles(board, params)
+        for item in result["heuristics"]:
+            _classify(item, {})
     if profile_source != "user" and detected_count > 6:
         result["layer_notice"] = f"检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
     return result

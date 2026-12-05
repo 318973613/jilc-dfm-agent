@@ -103,7 +103,7 @@ def test_cli_schema_threshold_source_and_relative_uri(tmp_path, monkeypatch, pro
     assert len(run["results"]) == len(checked["violations"])
     result = run["results"][0]
     assert result["ruleId"] == "min_track_width"
-    assert result["level"] == "warning"
+    assert result["level"] == ("error" if process == "standard" else "warning")  # FPC 未配置加工极限
     assert "违反规则" in result["message"]["text"]
     location = result["locations"][0]
     uri = location["physicalLocation"]["artifactLocation"]["uri"]

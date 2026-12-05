@@ -574,3 +574,29 @@ F04 显式 `--process fpc`（仍为 auto→2layer、1oz）实跑：min_clearance
 首次完整 `bash scripts/ci_local.sh` 结果为 **729 passed、23 skipped、2 failed**（196.54s）；两个失败均在 `test_bash_demo_is_offline_and_preserves_checkout` 的 git status 比较，因本轮同时清理 try 生成的 out 而触发，非几何断言。停止清理后演示测试4项已全部通过；不将首次完整运行记为一次全绿。
 
 随后执行 `bash scripts/ci_local.sh --lf`：**2 passed、10 deselected in 30.19s**，退出0；两个失败项已通过重跑。全套其余729项已在首次运行通过，23项按本地CI脚本缺少外部样本而跳过。本轮未再次执行一整套无参数CI，故保留上述首次失败与重跑记录，不宣称完整运行一次全绿。最终 ruff 与 `git diff --check` 均通过。
+
+## 两级阈值实板复跑（2026-12-05）
+
+输入为 `/workspace/work/fieldtest/manifest.json` 的8个工程、共10块PCB，逐板调用 `parse_all` 与 `check(profile="auto", process="standard", copper="1oz", edge="cnc")`。保持原标准档统计口径，不按文件名自动切换FPC；结果只对解析模型中可用几何负责。
+
+推荐值未变，总计仍为 **1393** 条。`below_limit` 为低于能力页加工极限（error），`below_recommended` 为仅低于推荐值或无独立极限依据（warning）。
+
+| 工程 | PCB（按工程内顺序） | profile | below_limit | below_recommended | 总数 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 01-OpenEMG_v0.01_DualBoard.epro2 | PCB（1） | 6layer | 137 | 20 | 157 |
+| 01-OpenEMG_v0.01_DualBoard.epro2 | PCB（2） | 4layer | 5 | 235 | 240 |
+| 02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2 | Strap FPC A - PCB（1） | 2layer | 14 | 57 | 71 |
+| 02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2 | Strap FPC B - PCB（2） | 2layer | 0 | 93 | 93 |
+| 03-AFE-30P.epro | PCB1_1（1） | 4layer | 4 | 141 | 145 |
+| 04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2 | c08b-afe-d20-k9（1） | 4layer | 11 | 329 | 340 |
+| 05-ADS1292-2ch-R9-原理图+PCB+3D.epro2 | ads1292-2ch（1） | 4layer | 5 | 2 | 7 |
+| 06-F04-八通道软板-原理图+PCB.epro2 | fpc-f04（1） | 2layer | 28 | 225 | 253 |
+| 07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2 | p44e（1） | 2layer | 3 | 1 | 4 |
+| 08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro | PCB1（1） | 2layer | 10 | 73 | 83 |
+| 合计 | 10块 | auto | 217 | 1176 | 1393 |
+
+4/6层过孔0.40mm外径相对0.45mm推荐值的640条告警仍计入总数，依据能力页0.25mm最小外径及外径须比孔径大0.10mm的要求，归为低于推荐值，未当作板厂无法常规生产。板框外、禁止区域等没有独立极限依据的命中统一为warning；原几何证据继续保留。
+
+本轮验证：`try --output /tmp/dfm-tiers-try` 为 **4→2**；`accuracy_bench.py --n 5 --output /tmp/dfm-tiers-accuracy.md` 为 **TP=120、FP=0、FN=0**，产物均写到仓库外。`python -m ruff check .` 通过。新增10个测试函数（参数化后14项），覆盖两档、极限边界、无极限/FPC、层数与铜厚、SARIF、CLI、HTML及未舍入间距分级。
+
+最终完整 `bash scripts/ci_local.sh`：**745 passed、23 skipped、1 failed**（195.90s）。唯一失败为范围外 `tests/test_sarif.py:106`：旧断言要求0.05mm线宽为warning，本次能力极限0.10mm下按要求输出error。遵守范围限制未修改该文件；新分级SARIF测试已通过。首次完整CI另有两个text旧格式兼容失败，已在允许范围内保留“阈值 …（推荐值）”措辞修复，最终完整运行这两项均通过。没有git commit，未修改或还原本任务范围外文件。

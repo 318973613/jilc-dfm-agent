@@ -99,3 +99,31 @@ def test_rules_invalid_options(option, value):
     result = invoke("rules", option, value)
     assert result.returncode == 2
     assert "invalid choice" in result.stderr
+
+
+def test_catalog_exposes_recommended_and_capability_limits():
+    result = invoke('rules', '--profile', '4layer', '--format', 'json')
+    rows = {r['id']: r for r in json.loads(result.stdout)['rules']}
+    via = rows['min_via_annular_ring']
+    assert via['min_diameter_mm'] == .45 and via['limit_min_diameter_mm'] == .25
+    assert via['limit_mm'] == .05
+    assert via['limit_source_url'] == 'https://www.jlc.com/portal/vtechnology.html'
+    assert rows['drill_to_board_edge']['limit'] is None
+
+
+def test_check_cli_json_text_and_sarif_tiers(tmp_path):
+    from dfm_agent.models import Board, Track
+
+    project = tmp_path / 'tiers.json'
+    Board(tracks=[Track(.09, 1, 'N', [(0, 0), (2, 0)]),
+                  Track(.11, 1, 'N', [(0, 5), (2, 5)])]).to_json(project)
+    checked = invoke('check', str(project))
+    assert checked.returncode == 0, checked.stderr
+    findings = json.loads(checked.stdout)['violations']
+    assert [v['tier'] for v in findings] == ['below_limit', 'below_recommended']
+    text = invoke('check', str(project), '--format', 'text')
+    assert '低于极限 1 条 / 低于推荐 1 条' in text.stdout
+    sarif = invoke('check', str(project), '--format', 'sarif')
+    results = json.loads(sarif.stdout)['runs'][0]['results']
+    assert [r['level'] for r in results] == ['error', 'warning']
+    assert [r['properties']['tier'] for r in results] == ['below_limit', 'below_recommended']

@@ -2,7 +2,7 @@
 
 import math
 
-from .engine import _box_distance, _inside, _outline_rings, _ring_segments, _segment_distance
+from .engine import _box_distance, _classify, _inside, _outline_rings, _ring_segments, _segment_distance
 
 
 def _pad_core(pad):
@@ -120,6 +120,7 @@ def violations(board, rules):
                 **extra,
             )
         )
+        _classify(result[-1], rule, distance)
 
     rule = rules.get("solder_mask_bridge")
     if rule:

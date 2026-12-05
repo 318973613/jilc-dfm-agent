@@ -18,7 +18,7 @@ def test_silk_text_near_pad_reports_warning_with_structured_evidence():
 
     assert len(findings) == 1
     finding = findings[0]
-    assert finding["severity"] == "warning"
+    assert finding["severity"] == "error"
     assert finding["object"] == "text:0/pad:0"
     assert finding["measured_mm"] == pytest.approx(0.1)
     assert finding["threshold_mm"] == pytest.approx(0.15)
