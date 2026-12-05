@@ -55,6 +55,9 @@ class Pad:
     # Actual copper outline in board mm, not pad-local coordinates or a hull.
     polygon: list[tuple[float, float]] = field(default_factory=list)
     rotation_degrees: float = 0
+    # Conservative non-negative bound from the available solder-mask expansion
+    # fields; None means the source format did not provide the value.
+    mask_expansion_mm: float | None = None
 
 
 @dataclass
@@ -64,6 +67,9 @@ class Text:
     text: str
     width: float | None = None
     height: float | None = None
+    # Approximate axis-aligned text bounds in board mm; None if geometry data
+    # needed for the approximation is unavailable.
+    bbox_mm: list[float] | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -118,11 +124,15 @@ class Board:
                     x.get("component"),
                     [tuple(p) for p in x.get("polygon", [])],
                     x.get("rotation_degrees", 0),
+                    x.get("mask_expansion_mm"),
                 )
                 for x in data.get("pads", [])
             ],
             texts=[
-                Text(x["layer"], tuple(x["xy"]), x["text"], x.get("width"), x.get("height"))
+                Text(
+                    x["layer"], tuple(x["xy"]), x["text"], x.get("width"), x.get("height"),
+                    x.get("bbox_mm"),
+                )
                 for x in data.get("texts", [])
             ],
             board_outline=[[tuple(p) for p in poly] for poly in data.get("board_outline", [])],

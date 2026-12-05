@@ -91,7 +91,10 @@ def _pad_row(head, value):
         value.get("padAngle", 0),
         [hole_type, hole_width, hole_height],
         geometry,
-        {"__v3_plated__": value.get("plated")},
+        {
+            "__v3_plated__": value.get("plated"),
+            "__v3_solder_expansion__": [value.get("topSolderExpansion"), value.get("bottomSolderExpansion")],
+        },
     ]
 
 
@@ -324,6 +327,16 @@ def decode_text(text, source="<epru>", pcb=None):
                 title = str(value["title"])
             row = _array_record(obj_head, value)
             if row is not None:
+                if obj_head["type"] in ("STRING", "ATTR"):
+                    origin = value.get("origin", value.get("align"))
+                    angle = value.get("angle", value.get("rotation", 0))
+                    mirror = value.get("mirror", False)
+                    marker_index = 10 if obj_head["type"] == "STRING" else 14
+                    while len(row) <= marker_index:
+                        row.append(None)
+                    row[marker_index] = {
+                        "__text_geometry__": {"origin": origin, "angle": angle, "mirror": mirror}
+                    }
                 normalized.append(row)
         if not uid:
             raise ProjectError(f"{source} 的 PCB 文档没有 UUID；请重新导出工程")

@@ -202,11 +202,96 @@ def _pad(r, component=None, net=None):
         polygon,
     )
     pad.rotation_degrees = angle % 180
+    mask_expansions = []
+    if len(r) > 17:
+        mask_expansions.extend(
+            value for value in r[17:19] if isinstance(value, (int, float)) and not isinstance(value, bool)
+        )
     # V3 PAD objects explicitly carry ``plated``. The private marker is added
     # only by the V3 adapter; older arrays do not encode a reliable value.
     if len(r) > 11 and isinstance(r[11], dict) and "__v3_plated__" in r[11]:
         pad.plated = r[11]["__v3_plated__"]
+    if len(r) > 11 and isinstance(r[11], dict) and "__v3_solder_expansion__" in r[11]:
+        mask_expansions.extend(
+            value
+            for value in r[11]["__v3_solder_expansion__"]
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        )
+    if mask_expansions:
+        # Preserve a conservative scalar bound for consumers that do not yet
+        # distinguish the board sides. Negative values shrink an opening and
+        # therefore do not enlarge this bound.
+        pad.mask_expansion_mm = max(0.0, *(number(value) * SCALE_MM for value in mask_expansions))
     return pad
+
+
+def _text_origin(value):
+    """Normalize the observed legacy origin enum and named V3 alignments."""
+    if value is None:
+        return "LEFT_BOTTOM"
+    if type(value) in (int, float):
+        # The legacy array value 3 corresponds to the named V3 LEFT_BOTTOM
+        # origin in the observed exports. Other enum values remain unknown.
+        return "LEFT_BOTTOM" if value == 3 else None
+    if isinstance(value, str):
+        value = value.upper().replace("-", "_")
+        if value in {
+            "LEFT_BOTTOM", "LEFT_MIDDLE", "LEFT_TOP",
+            "CENTER_BOTTOM", "CENTER_MIDDLE", "CENTER_TOP",
+            "RIGHT_BOTTOM", "RIGHT_MIDDLE", "RIGHT_TOP",
+        }:
+            return value
+    return None
+
+
+def _text_bbox_mm(x, y, text, height, stroke, origin="LEFT_BOTTOM", angle=0, mirror=False):
+    """Estimate text bounds using 0.7×height per character, then transform."""
+    origin = _text_origin(origin)
+    if origin is None or height <= 0:
+        return None
+    lines = str(text).splitlines() or [""]
+    nominal_width = max((len(line) for line in lines), default=0) * height * 0.7
+    nominal_height = len(lines) * height
+    horizontal, vertical = origin.split("_")
+    left = -nominal_width / 2 if horizontal == "CENTER" else -nominal_width if horizontal == "RIGHT" else 0
+    bottom = -nominal_height / 2 if vertical == "MIDDLE" else -nominal_height if vertical == "TOP" else 0
+    pad = max(0.0, stroke) / 2
+    corners = [
+        (left - pad, bottom - pad),
+        (left + nominal_width + pad, bottom - pad),
+        (left + nominal_width + pad, bottom + nominal_height + pad),
+        (left - pad, bottom + nominal_height + pad),
+    ]
+    radians = math.radians(number(angle))
+    cosine, sine = math.cos(radians), math.sin(radians)
+    points = []
+    for px, py in corners:
+        if mirror:
+            px = -px
+        points.append((x + px * cosine - py * sine, y + px * sine + py * cosine))
+    return [
+        min(point[0] for point in points),
+        min(point[1] for point in points),
+        max(point[0] for point in points),
+        max(point[1] for point in points),
+    ]
+
+
+def _text_transform(r, kind):
+    """Read optional geometry metadata without changing legacy text fields."""
+    marker_index = 10 if kind == "STRING" else 14
+    if len(r) > marker_index and isinstance(r[marker_index], dict):
+        metadata = r[marker_index].get("__text_geometry__", {})
+        angle = metadata.get("angle")
+        mirror = metadata.get("mirror", False)
+        mirrored = mirror is True or type(mirror) is int and mirror == 1
+        return metadata.get("origin"), 0 if angle is None else angle, mirrored
+    origin_index, angle_index, mirror_index = (12, 13, 14) if kind == "STRING" else (16, 17, 18)
+    origin = r[origin_index] if len(r) > origin_index else None
+    angle = r[angle_index] if len(r) > angle_index else 0
+    mirror = r[mirror_index] if len(r) > mirror_index else False
+    mirrored = mirror is True or type(mirror) is int and mirror == 1
+    return origin, 0 if angle is None else angle, mirrored
 
 
 # Metadata is deliberately separate from unsupported geometry.
@@ -419,24 +504,33 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                         )
                     )
                 elif k == "STRING" and int(r[3]) in (3, 4):
+                    origin, angle, mirror = _text_transform(r, k)
+                    x, y = number(r[4]) * SCALE_MM, number(r[5]) * SCALE_MM
+                    stroke, height = number(r[9]) * SCALE_MM, number(r[8]) * SCALE_MM
+                    value = str(r[6])
                     board.texts.append(
                         Text(
                             int(r[3]),
-                            (number(r[4]) * SCALE_MM, number(r[5]) * SCALE_MM),
-                            str(r[6]),
-                            number(r[9]) * SCALE_MM,
-                            number(r[8]) * SCALE_MM,
+                            (x, y),
+                            value,
+                            stroke,
+                            height,
+                            _text_bbox_mm(x, y, value, height, stroke, origin, angle, mirror),
                         )
                     )
                 elif k == "ATTR" and int(r[4]) in (3, 4) and (r[9] or r[10]):
                     text = (str(r[7]) + ": " if r[9] else "") + (str(r[8]) if r[10] else "")
+                    origin, angle, mirror = _text_transform(r, k)
+                    x, y = number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM
+                    stroke, height = number(r[13]) * SCALE_MM, number(r[12]) * SCALE_MM
                     board.texts.append(
                         Text(
                             int(r[4]),
-                            (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
+                            (x, y),
                             text,
-                            number(r[13]) * SCALE_MM,
-                            number(r[12]) * SCALE_MM,
+                            stroke,
+                            height,
+                            _text_bbox_mm(x, y, text, height, stroke, origin, angle, mirror),
                         )
                     )
                 elif k == "POUR":
