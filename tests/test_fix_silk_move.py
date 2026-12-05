@@ -65,6 +65,46 @@ def test_plan_uses_first_safe_candidate_and_applies_without_mutating_input():
     assert board == original and board.texts[0].xy == (5, 5)
 
 
+def test_candidate_search_does_not_deepcopy_unrelated_geometry(monkeypatch):
+    import copy
+
+    board = fixture_board()
+    board.texts[0].bbox_mm = [4.925, 4.925, 5.675, 6.075]
+    board.tracks = [Track(.2, 1, 'N', [(8, 8), (9, 8)]) for _ in range(1000)]
+    original = deepcopy(vars(board))
+    copied = []
+    clone = copy.deepcopy
+
+    def measured(obj, *args):
+        copied.append(obj)
+        return clone(obj, *args)
+
+    monkeypatch.setattr(copy, 'deepcopy', measured)
+    action = dict(action=MOVE_ACTION, target='text:0', after=[MIL_MM, 0])
+    candidate, _, reason = evaluate_text_move(board, action, load_rules()[1], OPTIONS, [])
+    assert reason and 'pad:0' in reason
+    assert any(obj is board.texts[0] for obj in copied)
+    assert not any(obj is board or obj is board.tracks or obj is board.tracks[0] for obj in copied)
+    assert vars(board) == original
+    assert candidate.texts[0].xy != board.texts[0].xy
+    assert candidate.texts[0].bbox_mm != board.texts[0].bbox_mm
+
+
+@pytest.mark.parametrize('blocked', [False, True])
+def test_candidate_search_matches_full_board_copy_oracle(monkeypatch, blocked):
+    import copy
+
+    board = fixture_board()
+    board.texts[0].bbox_mm = [4.925, 4.925, 5.675, 6.075]
+    if blocked:
+        board.pads[0].width = board.pads[0].height = 10
+    fast = move_plan(board)
+    # Restore the expensive full-board candidate context without changing any
+    # gate, candidate ordering or whole-board verification.
+    monkeypatch.setattr(copy, 'copy', deepcopy)
+    assert move_plan(board) == fast
+
+
 @pytest.mark.parametrize("obstacle", ["pad", "text", "edge", "outside"])
 def test_full_envelope_gates(obstacle):
     board = fixture_board()

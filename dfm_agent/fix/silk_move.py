@@ -237,7 +237,7 @@ def text_move_reason(board, target, margin, pad_margin):
 
 def evaluate_text_move(board, action, selected, options, baseline):
     """Validate external/stale plans too, before changing any working geometry."""
-    from copy import deepcopy
+    from copy import copy, deepcopy
 
     from dfm_agent.rules.engine import check
 
@@ -253,7 +253,12 @@ def evaluate_text_move(board, action, selected, options, baseline):
     obj = board.texts[int(target.split(":")[1])]
     if "origin" in action and tuple(action["origin"]) != tuple(obj.xy):
         return board, baseline, "原位置已变化，平移计划失效，需重新规划"
-    candidate = deepcopy(board)
+    # Translation changes only this text's anchor and bbox. Keep the rest of
+    # the board as read-only context for the gates and full engine check;
+    # copying all copper/parsed source data for every grid point is prohibitive.
+    candidate = copy(board)
+    candidate.texts = list(board.texts)
+    candidate.texts[int(target.split(":")[1])] = deepcopy(obj)
     apply_translation(candidate, target, (dx, dy))
     thresholds = {r["id"]: r["threshold_mm"] for r in selected}
     reason = text_move_reason(candidate, target, thresholds.get("silk_on_board_edge", .1),
