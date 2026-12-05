@@ -144,6 +144,10 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本可走 `dfm_fix_apply_
 3. **1:30–2:30** 打开 `out/judging-demo/report.html`，查看原创合成文件夹工程、违规定位、实际副本修复前后对比、独立复检和人工复核项。EPRJ3 预期 4→2，证据见 [体验测试](../tests/test_quickstart_eprj3.py)；默认 EPRJ2 同样为 4→2，见 [test_try_command](../tests/test_quickstart_cmd.py)。
 4. **2:30–3:00** 对照本页状态、[模型存档](../samples/mcp_e2e/codex_gpt-6.1-sol.md)与[视频分镜](demo.md)，确认待桌面、待 key 和待发布项。
 
+**人工确认位移**：`python -m dfm_agent try` 默认 **4→2**；剩余两项为走线离板边仅 **0.075 mm**、过孔出板框，需挪动带网络的铜，工具给出建议位移但默认不改。用户确认后运行 `python -m dfm_agent try --accept-moves`，演示结果为 **4→0**；再次运行须使用全新输出目录。
+
+位移须通过同网重合端点跟随、拓扑不变、板框与板边阈值、原生 mil 量化、整板及副本重解析复检等闸门；仅写修复副本，原文件 **SHA-256 不变**。依据见[人工确认建议位移](fix.md#人工确认建议位移---accept-moves)，结果限离线合成演示，不代表桌面原生 DRC 或制造验收。
+
 后续桌面路线按 [Windows 指南](user-guide-windows.md)在工程副本上执行，保存真实重开、原生 DRC、Gerber 落盘与查看器证据。
 
 2026-12-05（UTC）本机实际运行等价模块命令（退出码 0）：
