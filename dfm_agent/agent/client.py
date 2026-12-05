@@ -43,7 +43,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "check",
-            "description": "执行确定性 DFM 规则检查",
+            "description": "执行确定性 DFM 规则检查，包含钻孔/过孔孔壁至板边间距（钻孔至板边）筛查",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },
@@ -64,7 +64,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "fix_dry_run",
-            "description": "生成并验证修复试算计划",
+            "description": "生成并验证修复试算计划；钻孔至板边违规仅标记人工处理，不自动移动孔位或修改板框",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         },
     },

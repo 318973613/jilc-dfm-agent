@@ -429,7 +429,12 @@ def make_report_frame(
     return target
 
 
-def browser_screenshots(html: Path, stem: str, *, comparison: bool = False) -> tuple[Path, Path]:
+def browser_screenshots(
+    html: Path,
+    stem: str,
+    *,
+    comparison: tuple[int, int] | None = None,
+) -> tuple[Path, Path]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
@@ -444,17 +449,18 @@ def browser_screenshots(html: Path, stem: str, *, comparison: bool = False) -> t
         page = browser.new_page(viewport={"width": 1920, "height": 900}, device_scale_factor=1)
         page.goto(html.resolve().as_uri(), wait_until="networkidle")
         page.evaluate("document.fonts.ready")
-        if comparison:
+        if comparison is not None:
             section = page.locator("#fix-comparison")
             section.wait_for(state="visible")
             total = section.locator('[data-rule="total"]')
-            if total.get_attribute("data-before") != "6" or total.get_attribute("data-after") != "4":
-                raise RuntimeError("Expected the real report comparison to show 6 → 4 violations")
+            before, after = comparison
+            if total.get_attribute("data-before") != str(before) or total.get_attribute("data-after") != str(after):
+                raise RuntimeError(f"Expected the real report comparison to show {before} → {after} violations")
             section.evaluate("element => element.scrollIntoView({block: 'start'})")
         page.screenshot(path=str(desktop))
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("document.fonts.ready")
-        if comparison:
+        if comparison is not None:
             section.evaluate("element => element.scrollIntoView({block: 'start'})")
         page.screenshot(path=str(mobile), full_page=False)
         browser.close()
@@ -627,21 +633,24 @@ def main() -> int:
     try_folder = OUT / "work" / "one_command"
     try_folder.mkdir(parents=True, exist_ok=True)
     stdout = run_cli(
-        [*cli, "try", "-o", "out/"],
-        "dfm-agent try -o out/",
+        [*cli, "try", "--format", "eprj3", "-o", "out/"],
+        "dfm-agent try --format eprj3 -o out/",
         try_folder / "try.txt",
         try_folder,
-        try_folder / "out" / "demo.eprj2",
+        try_folder / "out" / "demo.eprj3",
     )
     summary = json.loads((try_folder / "out" / "summary.json").read_text(encoding="utf-8"))
-    if (summary["violations_before"], summary["violations_after"], summary["original_unchanged"]) != (6, 4, True):
-        raise RuntimeError("The one-command demo must independently verify 6 → 4 and preserve the original")
+    if summary["format"] != "eprj3" or not summary["original_unchanged"]:
+        raise RuntimeError("The one-command demo must use EPRJ3 and preserve the original")
+    violation_change = (summary["violations_before"], summary["violations_after"])
+    if violation_change[1] >= violation_change[0]:
+        raise RuntimeError("The one-command demo must reduce the real violation count")
     entries.extend(
         terminal_frames(
             "评委视角 · 一条命令体验",
-            "dfm-agent try -o out/",
+            "dfm-agent try --format eprj3 -o out/",
             stdout,
-            "一条命令完成离线体验：违规 6 → 4；原工程未改动，剩余项需人工复核。",
+            f"一条命令完成 EPRJ3 离线体验：违规 {violation_change[0]} → {violation_change[1]}；原工程未改动。",
             10,
             font_cjk,
             font_mono,
@@ -649,12 +658,14 @@ def main() -> int:
         )
     )
     frame_no += 1
-    desktop, mobile = browser_screenshots(try_folder / "out" / "report.html", "try_comparison", comparison=True)
+    desktop, mobile = browser_screenshots(
+        try_folder / "out" / "report.html", "try_comparison", comparison=violation_change
+    )
     for screenshot, is_mobile in ((desktop, False), (mobile, True)):
         frame = make_report_frame(
             screenshot,
             "report.html · 修复前后对比 · " + ("手机宽度" if is_mobile else "桌面宽度"),
-            "原板与写回副本独立复检：6 → 4；" + (
+            f"原板与写回副本独立复检：{violation_change[0]} → {violation_change[1]}；" + (
                 "390 px 浏览器响应式预览。" if is_mobile else "真实报告截图，展示计数与已写回尺寸。"
             ),
             is_mobile,
