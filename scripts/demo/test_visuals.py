@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("PIL", reason="演示视频依赖 Pillow，CI 未安装时跳过")
+
 sys.path.insert(0, str(Path(__file__).parent))
 import visuals  # noqa: E402
 
