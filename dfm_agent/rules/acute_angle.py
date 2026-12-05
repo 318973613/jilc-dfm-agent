@@ -57,6 +57,18 @@ def _endpoint_connections(tracks):
     return connections
 
 
+def _overlapping_copper(first_vertex, first_ray, first_width, second_vertex, second_ray, second_width, angle):
+    """Exclude nearly parallel copper strips that overlap throughout their common length."""
+    if angle > 1:
+        return False
+    common_length = min(math.hypot(*first_ray), math.hypot(*second_ray))
+    # At the end of the shared axial span, separation normal to the angle
+    # bisector is 2 * length * sin(angle / 2). Include endpoint mismatch as
+    # a conservative bound; touching copper alone must not suppress a finding.
+    lateral_offset = math.dist(first_vertex, second_vertex) + 2 * common_length * math.sin(math.radians(angle / 2))
+    return lateral_offset < (first_width + second_width) / 2
+
+
 def check_acute_angles(board, params=None):
     """Report acute angles at endpoints connecting exactly two same-net/layer traces.
 
@@ -64,19 +76,21 @@ def check_acute_angles(board, params=None):
     rule configuration key ``threshold_mm``. Numeric params are also accepted
     as a threshold in degrees. ``min_length_width_ratio`` (default 2) excludes
     endpoint segments shorter than this multiple of their own trace width;
-    zero disables this filter. ``angle_tolerance_degrees`` (default 1e-6)
-    excludes angles within that distance below the threshold.
+    zero disables this filter. ``angle_tolerance_deg`` (default 0.01) excludes
+    angles within that distance below the threshold; ``angle_tolerance_degrees``
+    is a legacy alias. Rays at most 1 degree apart are excluded when their
+    copper strips overlap throughout the common endpoint-segment length.
     """
     options = _settings(params)
     threshold = float(options.get("threshold_degrees", options.get("threshold_deg", options.get("threshold_mm", 90))))
     if not math.isfinite(threshold) or not 0 < threshold <= 180:
         raise ValueError("acute-angle threshold must be greater than 0 and at most 180 degrees")
     min_ratio = float(options.get("min_length_width_ratio", 2))
-    angle_tolerance = float(options.get("angle_tolerance_degrees", 1e-6))
+    angle_tolerance = float(options.get("angle_tolerance_deg", options.get("angle_tolerance_degrees", 0.01)))
     if not math.isfinite(min_ratio) or min_ratio < 0:
         raise ValueError("min_length_width_ratio must be finite and non-negative")
     if not math.isfinite(angle_tolerance) or angle_tolerance < 0:
-        raise ValueError("angle_tolerance_degrees must be finite and non-negative")
+        raise ValueError("angle_tolerance_deg must be finite and non-negative")
 
     rule_id = options.get("id", "acute_trace_angle")
     severity = options.get("severity", "warning")
@@ -121,6 +135,10 @@ def check_acute_angles(board, params=None):
                     cosine = max(-1.0, min(1.0, dot / magnitude))
                     angle = math.degrees(math.acos(cosine))
                     if angle >= threshold - angle_tolerance:
+                        continue
+                    if _overlapping_copper(
+                        first_vertex, first_ray, first.width, second_vertex, second_ray, second.width, angle
+                    ):
                         continue
 
                     first_id, second_id = f"track:{first_index}", f"track:{second_index}"

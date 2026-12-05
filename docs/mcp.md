@@ -276,3 +276,13 @@ python -m pytest -q
 握手失败时检查双方是否支持 `2025-11-25`、是否误用 Content-Length、stdout 是否被启动脚本污染。
 `isError=true` 时读取文本原因；报告重跑应使用新文件名。该项目没有在此次测试中实际启动
 Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，实际接入仍需本机连通验证。
+
+## 真实端到端记录：Codex 使用 MCP 修复 EPRJ3 副本
+
+2026-12-05 使用 Codex CLI 0.174.0、gpt-6.1-sol 实际运行嵌套 codex exec；复用 Codex 正常配置，仅通过 -c 覆盖 mcp_servers.dfm.command=python 与 mcp_servers.dfm.args，启动 python -m dfm_agent.mcp_server --root /tmp --output-dir /tmp/mcpdemo-mcp-results。运行未读取、记录或输出密钥。完整模型回复与调用摘要见样例 [codex_gpt-6.1-sol_fix_copy.md](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)。
+
+演示工程由 python -m dfm_agent try --format eprj3 -o /tmp/mcpdemo 生成。该命令的输出目录内，实际可读写的工程为 demo.eprj3；为满足 MCP 对输入目录 .eprj3 后缀的校验，将外层生成目录改名为 mcpdemo.eprj3，并将 mcpdemo.eprj3/demo.eprj3 作为输入。profile=2layer、edge=cnc 下，Codex 先调用 dfm_check 得到 4 项违规，再调用 dfm_fix_apply_copy 写出 /tmp/mcpdemo-mcp-results/mcpdemo-fixed.eprj3，工具报告 4→2；实际应用 track:0 线宽 0.0508→0.127 mm、via:0 外径 0.3302→0.5 mm 两项，另有 2 项需人工处理。随后 dfm_check 对输出副本复检为 2 项。
+
+离线 CLI 对照一致：源工程 check 为 4 项，fix --apply 报告 4→2 且应用相同两项动作；其副本 check 为 2 项，MCP 输出副本经 CLI check 也为 2 项。剩余为走线超板框错误与钻孔到板边警告；后者限值是近似值，不是已核实的官方钻孔限值。MCP 返回 desktop_verified=false；本次未执行桌面原生 DRC。
+
+排错也记录在样例中：直接将没有 .eprj3 后缀的外层目录交给 MCP 时，工具如实返回 input directory must be an .eprj3 project；首次复检用短文件名时，工具按 root=/tmp 查找并报 FileNotFoundError。改用实际 .eprj3 工程目录及工具返回的输出路径后，三个预期阶段均获得成功结果。副本输出路径需计入配置的 output-dir；相对路径按 root 解析。
