@@ -6,7 +6,7 @@ from dfm_agent.rules.engine import check, load_rules, resolve_profile
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
-from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
+from .silk_move import needs_silk_move, propose_text_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
 from .track_neck import RULES as NECK_RULES
 from .track_neck import propose_neck
@@ -22,6 +22,7 @@ AUTO_RULES = {
     "min_via_annular_ring",
     "min_pth_annular_ring",
     "silk_outside_board",
+    "silk_pad_overlap",
 } | SILK_ACTIONS.keys() | NECK_RULES
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
@@ -213,6 +214,12 @@ def plan(
         if v["rule_id"] in NECK_RULES:
             item.update(propose_neck(board, v, selected,
                                      (rules_path, layers, copper, profile, edge, process), report["violations"]))
+        elif v["rule_id"] == "silk_pad_overlap":
+            try:
+                item.update(propose_text_move(board, v, selected,
+                            (rules_path, layers, copper, profile, edge, process), report["violations"]))
+            except (IndexError, ValueError, TypeError) as exc:
+                item.update(action="manual_review", reason=f"无法安全平移文字：{exc}")
         elif v["rule_id"] == "silk_outside_board":
             try:
                 delta = silk_translation(board, v["object"], silk_margin)

@@ -206,10 +206,11 @@ def write_applied_actions(
                     "increase_silk_width": ("text", "strokeWidth"),
                     "increase_silk_height": ("text", "fontSize"),
                     "translate_silk": (category, ""),
+                    "move_silk_text": (category, ""),
                 }[
                     action["action"]
                 ]
-                if action["action"] == "translate_silk":
+                if action["action"] in ("translate_silk", "move_silk_text"):
                     if category not in ("track", "text") or len(action["after"]) != 2:
                         raise ValueError("丝印平移目标或向量无效")
                     line_index = docs[key][category][int(index)]

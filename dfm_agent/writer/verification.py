@@ -3,6 +3,7 @@
 from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
+from dfm_agent.fix.silk_move import MOVE_ACTION, evaluate_text_move, text_move_reason
 from dfm_agent.fix.track_neck import ACTION as NECK_ACTION
 from dfm_agent.fix.track_neck import RULES as NECK_RULES
 from dfm_agent.fix.track_neck import neck_reason
@@ -60,7 +61,8 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
     failures = {}
 
     def reject(action, reason):
-        rule = (action.get("rule_id") if action["action"] == NECK_ACTION else None) or rule_for_action[action["action"]]
+        rule = ((action.get("rule_id") if action["action"] in (NECK_ACTION, MOVE_ACTION) else None)
+                or rule_for_action[action["action"]])
         failures[id(action)] = (action, f"{rule}：{reason}")
 
     added = new_violations(baseline["violations"], report["violations"])
@@ -72,6 +74,21 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         for action in involved:
             reject(action, gate_reason([finding]))
     for action in actions:
+        if action["action"] == MOVE_ACTION:
+            resolved = resolve_profile(after, profile, layers)[0]
+            _, selected = load_rules(rules, layers, copper, resolved, edge, process)
+            _, _, reason = evaluate_text_move(before, action, selected,
+                                             (rules, layers, copper, resolved, edge, process), baseline["violations"])
+            thresholds = {r["id"]: r["threshold_mm"] for r in selected}
+            reason = reason or text_move_reason(after, action["target"],
+                                               thresholds.get("silk_on_board_edge", .1),
+                                               thresholds.get("silk_pad_overlap", .15))
+            index = int(action["target"].split(":")[1])
+            expected_xy = tuple(a + b for a, b in zip(before.texts[index].xy, action["after"], strict=True))
+            if any(abs(a - b) > 1e-9 for a, b in zip(after.texts[index].xy, expected_xy, strict=True)):
+                reason = "写回复检文字坐标与计划不符"
+            if reason:
+                reject(action, "写回复检：" + reason)
         if action["action"] == NECK_ACTION:
             resolved = resolve_profile(after, profile, layers)[0]
             _, selected = load_rules(rules, layers, copper, resolved, edge, process)
@@ -93,7 +110,8 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
             reject(action, str(exc))
         expected = rule_for_action[action["action"]]
         remaining = next(
-            (v for v in report["violations"] if (v["rule_id"], v["object"]) == (expected, action["target"])),
+            (v for v in report["violations"]
+             if v["rule_id"] == expected and action["target"] in v["object"].split("/")),
             None,
         )
         if remaining is not None:

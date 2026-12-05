@@ -52,7 +52,7 @@ def _targets(text, member):
 def _patch_action(lines, targets, action):
     kind = action["action"]
     if kind not in ("neck_track", "increase_via_hole", "increase_via_diameter",
-                    "increase_silk_width", "increase_silk_height"):
+                    "increase_silk_width", "increase_silk_height", "move_silk_text"):
         raise ValueError(f"旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；{kind} 需在编辑器人工修改")
     category, raw_index = action["target"].split(":", 1)
     index = int(raw_index)
@@ -63,6 +63,14 @@ def _patch_action(lines, targets, action):
     if index >= len(targets[category]):
         raise ValueError(f"{action['target']} 不存在于 PCB 段的可写图元中")
     line, width, height = targets[category][index]
+    if kind == "move_silk_text":
+        row = json.loads(lines[line].lstrip("\ufeff"))
+        fields = (4, 5) if row[0] == "STRING" else (5, 6)
+        lines[line] = _patch_line(lines[line], [
+            ((field,), row[field] + delta / SCALE_MM)
+            for field, delta in zip(fields, action["after"], strict=True)
+        ])
+        return
     if kind == "neck_track":
         if width is None:
             raise ValueError("收窄仅支持 LINE 线宽")

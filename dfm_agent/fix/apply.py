@@ -15,7 +15,7 @@ from dfm_agent.rules.engine import check, load_rules, resolve_profile
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
-from .silk_move import silk_move_is_valid
+from .silk_move import MOVE_ACTION, evaluate_text_move, silk_move_is_valid, text_move_reason
 from .track_neck import ACTION as NECK_ACTION
 from .track_neck import RISK, evaluate_neck, neck_reason
 from .via_clearance import clearance_transaction, via_resize_reason
@@ -91,6 +91,7 @@ def apply_plan(
             and v.get("tier") == "below_limit"
             and v["rule_id"]
             == {
+                MOVE_ACTION: "silk_pad_overlap",
                 NECK_ACTION: action.get("rule_id"),
                 ACTION: "min_via_hole",
                 "widen_track": "min_track_width",
@@ -112,6 +113,18 @@ def apply_plan(
         attempted += 1
         target = action["target"]
         try:
+            if kind == MOVE_ACTION:
+                candidate, after, reason = evaluate_text_move(
+                    working, action, selected, (rules_path, layers, copper, profile, edge, process), current
+                )
+                if reason:
+                    result.update(status="manual_review", reason=reason)
+                else:
+                    verifier.accept(candidate, target)
+                    current, working = after, candidate
+                    result["status"] = "applied"
+                results.append(result)
+                continue
             if kind == NECK_ACTION:
                 candidate, after, reason = evaluate_neck(
                     working, action, selected, (rules_path, layers, copper, profile, edge, process), current
@@ -206,8 +219,9 @@ def apply_plan(
                 if kind in SILK_ACTIONS.values() or kind in ("translate_silk", "increase_via_diameter"):
                     result["status"] = "manual_review"
         except (IndexError, ValueError, KeyError, TypeError) as exc:
-            result["status"] = "manual_review" if kind == NECK_ACTION else "rolled_back"
-            result["reason"] = f"收窄动作无效：{exc}" if kind == NECK_ACTION else "动作目标无效"
+            result["status"] = "manual_review" if kind in (NECK_ACTION, MOVE_ACTION) else "rolled_back"
+            result["reason"] = (f"丝印文字平移动作无效：{exc}" if kind == MOVE_ACTION else
+                                f"收窄动作无效：{exc}" if kind == NECK_ACTION else "动作目标无效")
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
     added = new_violations(initial, final)
@@ -237,7 +251,13 @@ def apply_plan(
                               if (reason := neck_reason(
                                   board, working, int(result["target"].split(":")[1]), selected))),
                              None)
-    if added or final_via_reason or final_hole_reason or final_neck_reason:
+    final_silk_reason = next((reason for result in results
+                              if result["status"] == "applied" and result["action"] == MOVE_ACTION
+                              if (reason := text_move_reason(
+                                  working, result["target"], silk_margin,
+                                  next((r["threshold_mm"] for r in selected if r["id"] == "silk_pad_overlap"), .15)))),
+                             None)
+    if added or final_via_reason or final_hole_reason or final_neck_reason or final_silk_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)
         final = initial
@@ -245,9 +265,11 @@ def apply_plan(
             if result["status"] == "applied":
                 result.update(
                     status="manual_review",
-                    reason=final_neck_reason or final_hole_reason or final_via_reason or gate_reason(added)
+                    reason=(final_silk_reason or final_neck_reason or final_hole_reason
+                            or final_via_reason or gate_reason(added))
                 )
     action_rules = {
+        MOVE_ACTION: "silk_pad_overlap",
         ACTION: "min_via_hole",
         "widen_track": "min_track_width",
         "increase_via_diameter": "min_via_annular_ring",

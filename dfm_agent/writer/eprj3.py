@@ -179,12 +179,13 @@ def write_applied_actions(
                     "increase_silk_width": ("text", "strokeWidth"),
                     "increase_silk_height": ("text", "fontSize"),
                     "translate_silk": (category, ""),
+                    "move_silk_text": (category, ""),
                 }[kind]
                 indexes = entry["targets"][category]
                 if category != field_category or index < 0 or index >= len(indexes):
                     raise ValueError("图元类别或序号不匹配")
                 line_index = indexes[index]
-                if kind == "translate_silk":
+                if kind in ("translate_silk", "move_silk_text"):
                     if category not in ("track", "text") or len(action["after"]) != 2:
                         raise ValueError("丝印平移目标或向量无效")
                     dx, dy = (float(v) / _SCALE_MM for v in action["after"])

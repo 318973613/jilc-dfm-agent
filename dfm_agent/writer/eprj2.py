@@ -25,6 +25,7 @@ _RULE_FOR_ACTION = {
     "increase_silk_width": "min_silk_width",
     "increase_silk_height": "min_silk_height",
     "translate_silk": "silk_outside_board",
+    "move_silk_text": "silk_pad_overlap",
 }
 _PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
 
@@ -130,7 +131,7 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
                 8 if primitive == "STRING" else 12
             )
             pending.setdefault(line_index, []).append(((field,), float(action["after"]) / _SCALE_MM))
-        elif kind == "translate_silk" and category in ("track", "text"):
+        elif kind in ("translate_silk", "move_silk_text") and category in ("track", "text"):
             delta = action["after"]
             if not isinstance(delta, (list, tuple)) or len(delta) != 2:
                 raise ValueError("丝印平移向量无效")

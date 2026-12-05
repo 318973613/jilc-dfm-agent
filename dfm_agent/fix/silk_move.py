@@ -102,3 +102,147 @@ def apply_translation(board, target, delta):
         obj.points = [(x + dx, y + dy) for x, y in obj.points]
     else:
         raise ValueError("目标不是可平移的丝印对象")
+
+
+# Keep the existing outside-board strategy independent of pad-overlap moves.
+MOVE_ACTION = "move_silk_text"
+MIL_MM = 0.0254
+MAX_MOVE_MM = 2.0
+
+
+def move_candidates():
+    """Eight rays on a 1 mil grid, globally ordered by Euclidean distance."""
+    directions = ((1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1))
+    candidates = [(round(x * n * MIL_MM, 10), round(y * n * MIL_MM, 10))
+                  for n in range(1, int(MAX_MOVE_MM / MIL_MM) + 1) for x, y in directions
+                  if math.hypot(x * n * MIL_MM, y * n * MIL_MM) <= MAX_MOVE_MM]
+    return sorted(candidates, key=lambda d: round(math.hypot(*d), 10))
+
+
+def text_target(target):
+    target = target.split("/", 1)[0]
+    kind, index = target.split(":")
+    if kind != "text" or int(index) < 0:
+        raise ValueError("仅支持独立 STRING 或可见 ATTR 文字/位号，不移动封装丝印线条")
+    return target
+
+
+def text_move_reason(board, target, margin, pad_margin):
+    """Fail closed when the parsed model cannot prove the requested geometry.
+
+    The current native parser discards font transforms and mask apertures.
+    A caller with verified geometry may supply text.envelope_mm (board-space
+    bounds) and pad.mask_expansion_mm (a conservative aperture expansion).
+    Never infer an aperture from copper size or silently assume zero expansion.
+    """
+    from dfm_agent.rules.engine import _box_distance
+    from dfm_agent.rules.manufacturing import _pad_core
+
+    target = text_target(target)
+    index = int(target.split(":")[1])
+    text = board.texts[index]
+    if text.layer not in (3, 4):
+        return "目标不是丝印文字"
+    if getattr(board, "pcb_index", None) is not None and not hasattr(text, "envelope_mm"):
+        return "原生文字字体/旋转/对齐包围盒缺失，无法证明可读性及安全；阻焊开窗也未保留，需人工移动"
+    box = getattr(text, "envelope_mm", None) or text_box(text)
+    if box is None or len(box) != 4 or not all(math.isfinite(v) for v in box):
+        return "文字包围盒缺失或无效"
+    x0, y0, x1, y1 = box
+    if x0 >= x1 or y0 >= y1:
+        return "文字包围盒尺寸无效"
+    # Reuse the convex-outline proof with the actual supplied envelope.
+    # _constraints consumes text_box, so directly check all envelope corners.
+    constraints = _constraints(board, target, margin)
+    estimated = text_box(text)
+    if estimated is None:
+        return "文字尺寸缺失"
+    for nx, ny, bound in constraints:
+        old_min = min(nx * x + ny * y for x, y in
+                      [(estimated[0], estimated[1]), (estimated[2], estimated[1]),
+                       (estimated[2], estimated[3]), (estimated[0], estimated[3])])
+        new_min = min(nx * x + ny * y for x, y in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        if bound + old_min - new_min > 1e-7:
+            return "候选出板或丝印板边距不足"
+    for i, pad in enumerate(board.pads):
+        if pad.layer not in (text.layer - 2, 12):
+            continue
+        expansion = getattr(pad, "mask_expansion_mm", None)
+        if expansion is None or not math.isfinite(expansion) or expansion < 0:
+            return f"pad:{i} 阻焊开窗/外扩量缺失，不能仅用铜焊盘证明安全"
+        core = _pad_core(pad)
+        if core is None:
+            return f"pad:{i} 焊盘轮廓未知"
+        points, radius = core
+        pad_box = (min(x for x, y in points) - radius - expansion,
+                   min(y for x, y in points) - radius - expansion,
+                   max(x for x, y in points) + radius + expansion,
+                   max(y for x, y in points) + radius + expansion)
+        if _box_distance(box, pad_box) < pad_margin + 0.001:
+            return f"候选压焊盘/阻焊开窗 pad:{i} 或间距不足"
+    for i, other in enumerate(board.texts):
+        if i == index or other.layer != text.layer:
+            continue
+        if getattr(board, "pcb_index", None) is not None and not hasattr(other, "envelope_mm"):
+            return f"其它原生丝印 text:{i} 字体/旋转/对齐包围盒缺失"
+        other_box = getattr(other, "envelope_mm", None) or text_box(other)
+        if (other_box is None or len(other_box) != 4 or not all(math.isfinite(v) for v in other_box)
+                or other_box[0] >= other_box[2] or other_box[1] >= other_box[3]):
+            return f"其它丝印 text:{i} 包围盒缺失"
+        if _box_distance(box, other_box) <= 0.001:
+            return f"候选与其它丝印文字 text:{i} 重叠"
+    return None
+
+
+def evaluate_text_move(board, action, selected, options, baseline):
+    """Validate external/stale plans too, before changing any working geometry."""
+    from copy import deepcopy
+
+    from dfm_agent.rules.engine import check
+
+    from .planner import gate_reason, new_violations
+
+    target = text_target(action["target"])
+    dx, dy = action["after"]
+    if (not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (dx, dy))
+            or not 0 < math.hypot(dx, dy) <= MAX_MOVE_MM + 1e-9
+            or not (abs(dx) < 1e-9 or abs(dy) < 1e-9 or abs(abs(dx) - abs(dy)) < 1e-9)
+            or any(abs(v / MIL_MM - round(v / MIL_MM)) > 1e-7 for v in (dx, dy))):
+        return board, baseline, "平移须为 8 方向、1 mil 量化且长度不超过 2 mm"
+    obj = board.texts[int(target.split(":")[1])]
+    if "origin" in action and tuple(action["origin"]) != tuple(obj.xy):
+        return board, baseline, "原位置已变化，平移计划失效，需重新规划"
+    candidate = deepcopy(board)
+    apply_translation(candidate, target, (dx, dy))
+    moved = candidate.texts[int(target.split(":")[1])]
+    if hasattr(moved, "envelope_mm"):
+        a, b, c, d = moved.envelope_mm
+        moved.envelope_mm = (a + dx, b + dy, c + dx, d + dy)
+    thresholds = {r["id"]: r["threshold_mm"] for r in selected}
+    reason = text_move_reason(candidate, target, thresholds.get("silk_on_board_edge", .1),
+                              thresholds.get("silk_pad_overlap", .15))
+    if reason:
+        return candidate, baseline, reason
+    rules, layers, copper, profile, edge, process = options
+    after = check(candidate, rules, layers, copper, profile, edge, process)["violations"]
+    added = new_violations(baseline, after)
+    remains = any(v["rule_id"] == "silk_pad_overlap" and target in v["object"].split("/") for v in after)
+    return candidate, after, gate_reason(added) if added else "目标丝印焊盘重叠未消除" if remains else None
+
+
+def propose_text_move(board, finding, selected, options, baseline):
+    target = text_target(finding["object"])
+    # Missing geometry cannot become known by trying more displacements.
+    initial_reason = text_move_reason(board, target, 0, 0)
+    if initial_reason and any(s in initial_reason for s in ("缺失", "未知", "无效")):
+        return dict(action="manual_review", reason=initial_reason)
+    reasons = set()
+    for delta in move_candidates():
+        action = dict(action=MOVE_ACTION, target=target, after=list(delta),
+                      origin=list(board.texts[int(target.split(":")[1])].xy))
+        _, _, reason = evaluate_text_move(board, action, selected, options, baseline)
+        if not reason:
+            return dict(action, source_object=finding["object"],
+                        reason="8 方向 mil 网格最近安全位移；焊盘/阻焊、板边、其它文字及整板复检通过")
+        reasons.add(reason)
+    return dict(action="manual_review", reason="2 mm 内无安全候选：" + "；".join(sorted(reasons)))
