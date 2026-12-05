@@ -301,12 +301,11 @@ def check(
         from dfm_agent.rules.keepout import violations as keepout_violations
 
         violations.extend(keepout_violations(board, rules["keepout_violation"]))
-    # Coordinates are stored in mil and converted to mm; allow one micrometre
-    # for that conversion so a nominal threshold is not reported below itself.
+    # General numeric tolerance is 1e-6 mm (one nanometre).
     tolerance_mm = 1e-6
 
-    def add(rule, obj, measured, location, approximation=None, **evidence):
-        if measured < rule["threshold_mm"] - tolerance_mm:
+    def add(rule, obj, measured, location, approximation=None, comparison_tolerance_mm=tolerance_mm, **evidence):
+        if measured < rule["threshold_mm"] - comparison_tolerance_mm:
             item = {
                 "rule_id": rule["id"],
                 "severity": rule["severity"],
@@ -462,7 +461,14 @@ def check(
                     )
                     - (a.width + b.width) / 2
                 )
-                add(rules["clearance"], f"track:{i}/track:{j}", d, a.points[0] if a.points else None)
+                # Native coordinates may be rounded to 0.0001 mil. Two endpoint
+                # errors plus width quantization can exceed 1e-6 mm, even for
+                # an exact nominal gap. Ten nanometres bounds that round-trip
+                # noise without relaxing the manufacturing limit (in mm).
+                add(
+                    rules["clearance"], f"track:{i}/track:{j}", d, a.points[0] if a.points else None,
+                    comparison_tolerance_mm=1e-5,
+                )
         for ti, t in enumerate(board.tracks):
             if len(t.points) < 2 or not t.width:
                 continue

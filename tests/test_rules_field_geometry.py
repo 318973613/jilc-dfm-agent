@@ -38,3 +38,37 @@ def test_v3_arc_connects_short_line_and_preserves_straight_track_index():
     assert len(board.tracks[1].points) == 91
     assert board.tracks[1].points[0] == board.tracks[0].points[-1]
     assert not [v for v in check(board)['violations'] if v['rule_id'] == 'isolated_short_trace']
+
+
+@pytest.mark.parametrize("net,layer,expected", [("B", 1, True), ("A", 1, False), ("B", 15, False)])
+def test_clearance_same_net_and_other_copper_layers(net, layer, expected):
+    board = Board(tracks=[
+        Track(.2, 1, "A", [(0, 0), (2, 0)]),
+        Track(.2, layer, net, [(0, .3), (2, .3)]),
+    ])
+    assert bool([v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]) == expected
+
+
+def test_nominal_clearance_survives_native_coordinate_round_trip():
+    # Synthetic 45-degree pair: 8 mil widths, 5 mil nominal edge gap.
+    # Rounded native coordinates displace the centerline by 1.37 nm.
+    scale = .0254
+    offset = round(13 * 2 ** .5, 4) * scale
+    board = Board(tracks=[
+        Track(8 * scale, 2, "P", [(0, 0), (2, -2)]),
+        Track(8 * scale, 2, "N", [(0, -offset), (2, -2-offset)]),
+    ])
+    assert not [v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]
+    board.tracks[1].points = [(0, -offset + .0001), (2, -2-offset + .0001)]
+    assert [v for v in check(board)["violations"] if v["rule_id"] == "min_clearance"]
+
+
+@pytest.mark.parametrize("layers,profile", [(4, "4layer"), (6, "6layer")])
+def test_auto_multilayer_keeps_real_small_via_outer_diameter(layers, profile):
+    board = Board(vias=[Via(.3, .4, "N", (0, 0))])
+    board.parser_info = {"copper_layer_count": layers}
+    report = check(board)
+    assert report["profile"] == profile
+    finding, = [v for v in report["violations"] if v["rule_id"] == "min_via_annular_ring"]
+    assert finding["measured_mm"] == pytest.approx(.05)
+    assert finding["threshold_mm"] == pytest.approx(.075)
