@@ -1,6 +1,6 @@
 <h1 align="center">AI 辅助 DFM 检查与自动修复 Agent</h1>
 
-> **在线体验：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)
+> **在线体验（已上线）：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)
 
 <p align="center">面向嘉立创 EDA 专业版的离线 DFM 检查与安全修复副本工具，由 AI Agent 协助交互与解释。</p>
 
@@ -62,14 +62,19 @@
 
 面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取 Board JSON、`.eprj2` SQLite、旧版 `.epro` ZIP、V3 `.epro2`/`.epru` 及现代 `.eprj3` 文件夹工程中已支持的 PCB 数据，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
 
-当前可运行离线检查、内存修复试算，以及对 `.eprj2`、V3 `.epro2`、现代 `.eprj3` 使用 `fix --apply -o` 写入独立副本。写回只改通过安全闸门且能映射的 PCB 图元；`.eprj3` 复制整目录，仅修改 `pcb/*.epcb2` 的 LINE 线宽和 VIA 外径。它不等于桌面原位保存、原生 DRC 或 Gerber 制造验证。项目不是厂家生产审核工具；规则阈值、几何近似和未验证项见[规则说明](docs/rules.md)。
+当前可运行离线检查、内存修复试算，以及对 `.eprj2`、V3 `.epro2`、现代 `.eprj3` 使用 `fix --apply -o` 写入独立副本。写回只改通过安全闸门且能映射的 PCB 图元；`.eprj3` 复制整目录，仅修改 `pcb/*.epcb2` 中可映射的 LINE 线宽、VIA 外径及丝印尺寸/坐标，详见[修复说明](docs/fix.md)。它不等于桌面原位保存、原生 DRC 或 Gerber 制造验证。项目不是厂家生产审核工具；规则阈值、几何近似和未验证项见[规则说明](docs/rules.md)。
 
 ## 功能列表
 
-以下于 2026-12-05 按 `git log -12`（截至 `60c96b0`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
+以下于 2026-12-05 核对仓库文档，并保留截至 `60c96b0` 的此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
 
 | 功能 | 状态 | 仓库证据与边界 |
 | --- | --- | --- |
+| 在线体验页 | 已验证 | [已上线页面](https://318973613.github.io/jilc-dfm-agent/)、[页面生成脚本](scripts/build_site.py)；浏览报告与修复对比，运行自己的工程请使用本地 CLI |
+| 独立合成几何准确度基准 | 已验证 | [准确度记录](docs/accuracy.md)、[脚本](scripts/accuracy_bench.py)；900 个受控样本，FP=0、FN=0；这是受控样本的条件准确度，不代表生产板准确率或制造良率 |
+| 丝印尺寸与出板自动修复候选 | 已验证 | [修复说明](docs/fix.md)、[丝印回归](tests/test_fix_silk.py)；新增 `min_silk_width`、`min_silk_height`、`silk_outside_board`，通过 gate 后才可写入副本，桌面仍待复核 |
+| 真实板系统性误报排查 | 已验证 | [定向核查记录](docs/field-test.md#系统性误报排查)；消除两条 mil 坐标量化边界误报，不据此推算总体误报率 |
+| MIT 开源授权 | 已验证 | [LICENSE](LICENSE)；第三方参考资料遵循各自许可证 |
 | 多格式离线解析、多 PCB、FPC 档位 | 已验证 | [解析测试](tests/test_parser.py)、[多板 CLI 测试](tests/test_cli_multi.py)、[FPC 测试](tests/test_rules_fpc.py)；仅覆盖支持的图元 |
 | 现代 `.eprj3` 索引与命名字段记录解析（`f5290e9`） | 部分验证 | [解析器](dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py)；读取 `profile.pcbs` 与 `pcb/*.epcb2`，生成夹具通过，非真实工程全面兼容 |
 | `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
@@ -262,7 +267,7 @@ dfm-agent fix "工程.eprj3" --apply --profile 2layer --edge cnc -o "修复后.e
 dfm-agent report "工程.eprj3" --fixed "修复后.eprj3" -o "修复对比.html"
 ```
 
-SQLite `.eprj2` 写回仅修改可映射的原生 LINE、VIA、PAD，封装内焊盘列为人工处理；V3 `.epro2` 与现代 `.eprj3` 仅修改 LINE 线宽、VIA 外径。EPRJ3 输出是完整文件夹副本，保留索引、原理图与其他文件，输入可为目录或其中的 `.eprj3` 索引。输入工程不覆盖，输出副本会重新解析并复检；默认拒绝已有输出。旧版 `.epro`、独立 `.epru` 和 Board JSON 不支持写回。细节见[修复说明](docs/fix.md)。
+SQLite `.eprj2` 写回支持可映射的原生 LINE、VIA、PAD 及丝印，封装内焊盘列为人工处理；V3 `.epro2` 与现代 `.eprj3` 支持 LINE 线宽、VIA 外径和丝印尺寸/坐标。EPRJ3 输出是完整文件夹副本，保留索引、原理图与其他文件，输入可为目录或其中的 `.eprj3` 索引。输入工程不覆盖，输出副本会重新解析并复检；默认拒绝已有输出。旧版 `.epro`、独立 `.epru` 和 Board JSON 不支持写回。细节见[修复说明](docs/fix.md)。
 
 `40d162c` 提交记录了官方格式校验前后 0 错误；[对应测试](tests/test_writer_eprj3.py)仅在找到客户端时运行该校验分支，无客户端时不能据 pytest 通过宣称完成官方校验。格式校验不等于原生 DRC；官方技能联用的分步检查与边界见 [skill/SKILL.md](skill/SKILL.md)。
 
@@ -277,7 +282,7 @@ python -m pip install -e '.[dev]'
 python -m pytest -q -rs
 ```
 
-2026-12-05（UTC）本机实际执行 `bash scripts/ci_local.sh`，输出为 **610 passed, 23 skipped, 1 warning in 39.47s**，退出码 0。23 项因脚本隐藏外部样例而跳过，不计通过；1 条警告为未注册的 `slow` 标记，耗时随环境变化。
+历史记录（2026-12-05，UTC）：本机执行 `bash scripts/ci_local.sh`，输出为 **610 passed, 23 skipped, 1 warning in 39.47s**，退出码 0。23 项因脚本隐藏外部样例而跳过，不计通过；1 条警告为未注册的 `slow` 标记，耗时随环境变化。
 
 [脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
 
@@ -345,13 +350,27 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
 
-本次本地检查（2026-12-05，UTC）：`python -m pytest -q` 为 **596 passed, 19 warnings in 66.28s (0:01:06)**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **573 passed, 23 skipped in 33.73s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
+历史本地检查记录（2026-12-05，UTC，非本次文档同步重跑）：`python -m pytest -q` 为 **596 passed, 19 warnings in 66.28s (0:01:06)**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **573 passed, 23 skipped in 33.73s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
 
 ## 真实工程实测与近期修复
 
 [实地测试记录](docs/field-test.md)列出 8 个公开工程包（2 个旧版 `.epro`、6 个 V3 `.epro2`）及其中 6 个 `.epru` 的来源、散列和逐样本结果。按记录中的命令逐项运行未发生进程崩溃；不支持的 V3 工程会给出格式错误提示，尚未支持的图元会被警告并排除于检查之外，这些都不能记作完整兼容或零违规。
 
 实测发现并修复了 V3 `ATTR` 字号与笔画宽字段对调：真实板的丝印焊盘重叠近似告警由 65 条降至 7 条；剩余结果仍需字体轮廓或编辑器 DRC 核验。真实 C08B 板完整检查从 36.152 秒降至 3.309 秒，优化前后均为 389 条违规且内容逐项相同。修复安全闸门使用增量邻域复检后，01 号双板报告耗时从 36.5 秒降至 19.9 秒；候选复检仍与全板检查逐项对照，应用结束另做全板审计。详情、适用边界与复核命令见[现场记录](docs/field-test.md)和[修复说明](docs/fix.md)。
+
+[系统性误报排查](docs/field-test.md#系统性误报排查)对 8 个原始工程、10 块 PCB 逐板核查：走线间距的 mil 坐标量化造成两条边界误报，仅走线对走线比较容差调整为 1e-5 mm，工艺阈值不变；`min_clearance` 296→294，总告警 1395→1393。640 条过孔焊环告警均相对仓库工艺阈值命中并保留，不证明厂家必定拒板。抽样按工程及输出顺序定向选取，不能推算总体误报率；实际订单工艺仍待桌面 DRC 对照。
+
+## 受控几何准确度基准
+
+[准确度记录](docs/accuracy.md)使用独立合成板和独立于检查器生成的几何标签：12 条规则、900 个受控样本（TP=600、TN=300、FP=0、FN=0），本次记录未观察到误判。**这是受控样本的条件准确度，不代表生产板准确率或制造良率；本次未观察到误判不证明真实工程没有误判。** 丝印标签基于估算文字包围盒，插件孔与钻孔到板边沿用现有几何近似。
+
+复现入口为 `python scripts/accuracy_bench.py`，默认写入 `docs/accuracy.md`；可用 `python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md` 将报告写到仓库外。本次文档同步未重跑基准。
+
+## 丝印自动修复与安全边界
+
+自动候选现包含 `min_track_width`、`min_via_annular_ring`、`min_pth_annular_ring`，以及新增的 `min_silk_width`、`min_silk_height`、`silk_outside_board`。丝印尺寸增至当前工艺阈值，出板文字或丝印 LINE 按最短安全平移移入板框并保留板边距；凹板框、挖孔/多轮廓、尺寸缺失或无法证明安全时转人工。
+
+规划与应用阶段均检查候选；新增任何违规都会拒绝并保留原几何，不能只比较违规总数。应用以累计接受的几何为基线，结束后独立整板审计；写回副本重解析后要求目标消失、对象数一致且无新增违规，否则取消输出。三种支持写回的格式均有丝印尺寸与平移回归；文字包络缺少真实字体、对齐和旋转信息，通过 gate 只表示通过当前规则，生产前仍需编辑器复核。完整名单、格式与限制见[修复说明](docs/fix.md)。
 
 ## 变异基准：准确性、修复率与性能
 
@@ -366,7 +385,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 | 稀疏合成 2000 / 10000 条走线检查中位数 | 0.054433 / 0.282096 s |
 | 密集合成 2000 / 10000 条走线检查中位数 | 0.440490 / 2.801530 s |
 
-这是**变异基准**，不是全板准确率、真实工程缺陷分布或制造验收。上述十类是存档基准覆盖范围，不是当前默认规则配置总数。未标注交互告警单列，不计入上述 P/R/F1；修复率分母含全部可修复注入缺陷，分子要求通过内存安全闸门、目标告警消失且全板无新增或恶化告警，不代表全板零告警或原生 DRC 通过。该基准中其余七类规则不支持自动修复。
+这是**变异基准**，不是全板准确率、真实工程缺陷分布或制造验收。上述十类是存档基准覆盖范围，不是当前默认规则配置总数。未标注交互告警单列，不计入上述 P/R/F1；修复率分母含全部可修复注入缺陷，分子要求通过内存安全闸门、目标告警消失且全板无新增或恶化告警，不代表全板零告警或原生 DRC 通过。该存档基准运行时其余七类规则不支持自动修复；当前新增丝印候选见[修复说明](docs/fix.md)，存档指标未因此重算。
 
 性能记录环境为 Linux aarch64 / Python 3.12.16，预热后取 5 次中位数，仅计完整 `check`，不含解析、修复和导出。合成板无焊盘、过孔或铺铜，不能据此宣称复杂板“检查+导出≤5分钟”已验收。方法、逐板结果、闸门原因与局限见 [变异基准文档](docs/benchmark.md)。复现需本机官方示例；以下把结果写到临时目录，避免覆盖仓库基准记录：
 
@@ -415,6 +434,12 @@ dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理
 
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
+| 在线体验页上线 | 已验证 | `curl -I https://318973613.github.io/jilc-dfm-agent/`；[页面](https://318973613.github.io/jilc-dfm-agent/)、[生成脚本](scripts/build_site.py)，已上线；本次未重跑远端探测 |
+| 受控几何准确度：900 个样本、0 误判 | 已验证 | `python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md`；[存档](docs/accuracy.md) FP=0、FN=0，条件准确度，不代表生产板准确率或制造良率；本次未重跑 |
+| 丝印尺寸与出板修复、安全 gate 及副本写回 | 已验证 | `python -m pytest -q tests/test_fix_silk.py`；[名单与机制](docs/fix.md)，`min_silk_width` / `min_silk_height` / `silk_outside_board`；拒绝新增违规、结束整板审计，三种格式重解析复检；本次未重跑此专项 |
+| 真实板系统性误报排查与量化回归 | 已验证 | `python -m pytest -q tests/test_rules_field_geometry.py`；现场复核用 `python -m dfm_agent check <工程> --pcb N --format json`（N 为逐板编号，需外部工程）；[记录](docs/field-test.md#系统性误报排查)为定向核查，1395→1393，不是总体误报率；本次未重跑 |
+| 丝印修复后编辑器复核、真实订单工艺 DRC 对照 | 待桌面验证 | `python -m dfm_agent desktop --help` 查看桌面入口；按[桌面步骤](docs/desktop-verify.md)保存重开及原生 DRC 证据，离线 gate 不替代此验收 |
+| MIT 许可证 | 已验证 | `head -n 3 LICENSE`；[许可证原文](LICENSE)，保留版权及许可声明 |
 | pip 可编辑安装、CLI 双入口、无第三方运行依赖 | 已验证 | [安装配置](pyproject.toml)、[CLI 冒烟测试](tests/test_cli_smoke.py)；运行依赖 `dependencies=[]` |
 | ≥3 个可运行用例与一键体验 | 已验证 | [CLI 测试](tests/test_cli_smoke.py)、[test_try_command](tests/test_quickstart_cmd.py)；夹具无需桌面/key |
 | Board JSON / `.eprj2` 离线统计与规则检查 | 已验证 | [解析测试](tests/test_parser.py)、[几何测试](tests/test_eprj2_geometry.py)、[工艺档位测试](tests/test_rules_profiles.py)；限支持图元 |
@@ -429,7 +454,7 @@ dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理
 | 局部线宽/过孔及插件孔焊环修复规划 | 已验证 | [修复测试](tests/test_fix.py)；内存试算、安全闸门、人工复核 |
 | `.eprj2` 离线写回新副本 | 已验证 | [写回测试](tests/test_writer_eprj2.py)；仅可映射的原生图元，封装内焊盘需人工处理 |
 | V3 `.epro2` 离线写回 | 已验证 | [test_v3_apply_changes_only_target_tokens_and_preserves_zip](tests/test_writer_epro2.py)；LINE/VIA 标量、归档保留、失败不发布 |
-| `.eprj3` 整目录副本写回（`40d162c`） | 部分验证 | [写回测试](tests/test_writer_eprj3.py)：`test_eprj3_writeback_copies_folder_and_changes_only_target_scalars`、`test_fix_cli_dispatches_folder_project_writeback`；原件和其他文件不变，仅线宽/过孔外径，重解析复检；官方格式校验为客户端存在时的条件分支，桌面重开未完成 |
+| `.eprj3` 整目录副本写回（`40d162c`） | 部分验证 | [写回测试](tests/test_writer_eprj3.py)：`test_eprj3_writeback_copies_folder_and_changes_only_target_scalars`、`test_fix_cli_dispatches_folder_project_writeback`；原件和其他文件不变，历史测试覆盖线宽/过孔外径；现另有[丝印尺寸/坐标回归](tests/test_fix_silk.py)，重解析复检；官方格式校验为客户端存在时的条件分支，桌面重开未完成 |
 | 增量安全闸门与结束时全板审计 | 已验证 | [增量测试](tests/test_fix_incremental.py)；外部样例缺失时对应测试会跳过 |
 | 8 个公开工程包实地解析流程 | 部分验证 | [实地记录](docs/field-test.md)、[稳健性测试](tests/test_parser_robustness.py)；历史无崩溃包含明确拒绝的输入，不等于全部兼容 |
 | BOM 提取与本地快照检查 | 已验证 | [BOM 测试](tests/test_bom.py)、[演示快照](data/jlc_parts_snapshot.csv)；非实时库存或报价 |
