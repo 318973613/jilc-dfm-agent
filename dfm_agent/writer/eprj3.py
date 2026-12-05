@@ -6,14 +6,38 @@ import json
 import os
 import shutil
 import tempfile
+from copy import copy
 from pathlib import Path
 
 from dfm_agent.parser import parse_all
 from dfm_agent.parser.epru import _array_record, _doc_records
-from dfm_agent.rules.engine import check
+from dfm_agent.rules.engine import check, resolve_profile
 
 from .eprj2 import _RULE_FOR_ACTION, _SCALE_MM, _attach_writeback, _object_counts, _safe_destination
 from .epro2 import _patch_property
+
+
+def _remaining_targets(board, actions, rules, layers, copper, profile, edge, process):
+    """Recheck scalar target rules on reparsed objects, preserving global IDs.
+
+    Writeback only tests track width and via annular ring; both depend solely
+    on the target's dimensions. Application already performs the full safety
+    check. A whole-board check here repeats unrelated pairwise drill checks.
+    """
+    if not actions:
+        return set()
+    profile = resolve_profile(board, profile, layers)[0]
+    local = copy(board)
+    mapping = {}
+    for kind, collection in (("track", "tracks"), ("via", "vias")):
+        indices = sorted({int(a["target"].split(":")[1]) for a in actions if a["target"].startswith(kind + ":")})
+        setattr(local, collection, [getattr(board, collection)[index] for index in indices])
+        mapping.update({f"{kind}:{i}": f"{kind}:{index}" for i, index in enumerate(indices)})
+    return {
+        (item["rule_id"], mapping.get(item["object"], item["object"]))
+        for item in check(local, rules, layers, copper, profile=profile, edge=edge, process=process)["violations"]
+        if item["rule_id"] in _RULE_FOR_ACTION.values()
+    }
 
 
 def _targets(root: Path):
@@ -176,12 +200,7 @@ def write_applied_actions(
             after = reparsed.get(key)
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
-            remaining = {
-                (item["rule_id"], item["object"])
-                for item in check(after, rules, layers, copper, profile=profile, edge=edge, process=process)[
-                    "violations"
-                ]
-            }
+            remaining = _remaining_targets(after, mapped[key], rules, layers, copper, profile, edge, process)
             for action in mapped[key]:
                 if (_RULE_FOR_ACTION[action["action"]], action["target"]) in remaining:
                     raise ValueError(f"写回复检未消除目标违规：{action['target']}")

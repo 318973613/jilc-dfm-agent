@@ -101,6 +101,15 @@ def _box_distance(a, b):
     return math.hypot(dx, dy)
 
 
+def _hole_candidate_indices(grid, gx, gy):
+    return sorted(
+        index
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+        for index in grid.get((gx + dx, gy + dy), ())
+    )
+
+
 _COPPER_LAYERS = {1, 2, 12, *range(15, 47)}
 
 
@@ -495,27 +504,39 @@ def check(
             if "min_diameter_mm" in rule:
                 rule["threshold_mm"] = max(0.0, (rule["min_diameter_mm"] - v.hole) / 2)
             add(rule, f"via:{i}", (v.diameter - v.hole) / 2, v.xy)
-    for i, (xy, rad, kind, index) in enumerate(holes):
-        for other_xy, other_rad, other_kind, other_index in holes[:i]:
-            key = "via_hole_spacing" if kind == other_kind == "via" else "pth_hole_spacing"
-            if key in rules:
-                add(
-                    rules[key],
-                    f"{kind}:{index}/{other_kind}:{other_index}",
-                    math.dist(xy, other_xy) - rad - other_rad,
-                    xy,
-                    approximation=(
-                        "circular drill model; slot geometry unavailable" if "pad" in (kind, other_kind) else None
-                    ),
-                    objects=[
-                        {"object_id": f"{kind}:{index}", "location": xy, "hole_diameter_mm": 2 * rad},
-                        {
-                            "object_id": f"{other_kind}:{other_index}",
-                            "location": other_xy,
-                            "hole_diameter_mm": 2 * other_rad,
-                        },
-                    ],
-                )
+    spacing_limits = [rules[k]["threshold_mm"] for k in ("via_hole_spacing", "pth_hole_spacing") if k in rules]
+    if spacing_limits and holes:
+        # Every violating pair has center distance below threshold + the sum
+        # of its radii. A cell at least this large means such a pair can only
+        # occupy the same or one of the eight adjacent cells.
+        max_diameter = max(2 * radius for _, radius, _, _ in holes)
+        hole_cell = max(0.5, max(spacing_limits) + max_diameter + 1e-6)
+        hole_grid = defaultdict(list)
+        for i, (xy, rad, kind, index) in enumerate(holes):
+            gx, gy = math.floor(xy[0] / hole_cell), math.floor(xy[1] / hole_cell)
+            candidates = _hole_candidate_indices(hole_grid, gx, gy)
+            for j in candidates:
+                other_xy, other_rad, other_kind, other_index = holes[j]
+                key = "via_hole_spacing" if kind == other_kind == "via" else "pth_hole_spacing"
+                if key in rules:
+                    add(
+                        rules[key],
+                        f"{kind}:{index}/{other_kind}:{other_index}",
+                        math.dist(xy, other_xy) - rad - other_rad,
+                        xy,
+                        approximation=(
+                            "circular drill model; slot geometry unavailable" if "pad" in (kind, other_kind) else None
+                        ),
+                        objects=[
+                            {"object_id": f"{kind}:{index}", "location": xy, "hole_diameter_mm": 2 * rad},
+                            {
+                                "object_id": f"{other_kind}:{other_index}",
+                                "location": other_xy,
+                                "hole_diameter_mm": 2 * other_rad,
+                            },
+                        ],
+                    )
+            hole_grid[(gx, gy)].append(i)
     if "pth_ring" in rules:
         for i, p in enumerate(board.pads):
             if _has_pad_drill(p) and p.width and p.height and getattr(p, "plated", True) is not False:

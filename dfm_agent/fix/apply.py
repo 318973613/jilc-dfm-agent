@@ -1,6 +1,6 @@
 from copy import deepcopy
 
-from dfm_agent.fix.planner import LIMIT_REASON, _pad_resize_has_clearance, validate_limit
+from dfm_agent.fix.planner import LIMIT_REASON, _CheckedPlan, _pad_resize_has_clearance, validate_limit
 from dfm_agent.rules.engine import check
 
 from .incremental import IncrementalCheck, connectivity, resized
@@ -20,6 +20,8 @@ def apply_plan(
 ):
     validate_limit(max_auto_actions)
     working = deepcopy(board)
+    if _report is None and isinstance(fix_plan, _CheckedPlan):
+        _report = fix_plan.initial_report(board, (rules_path, layers, copper, profile, edge, process))
     initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))[
         "violations"
     ]

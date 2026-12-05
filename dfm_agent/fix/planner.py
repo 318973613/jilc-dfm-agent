@@ -1,6 +1,7 @@
 import math
+from copy import deepcopy
 
-from dfm_agent.rules.engine import check, load_rules
+from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .incremental import IncrementalCheck, connectivity, resized
 
@@ -8,6 +9,31 @@ from .incremental import IncrementalCheck, connectivity, resized
 MAX_AUTO_ACTIONS = None
 AUTO_RULES = {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"}
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
+
+
+class _CheckedPlan(dict):
+    """Carry the initial check to apply without changing the serialized plan.
+
+    Callers may edit boards, plans, or rule files between planning and applying.
+    Cache only the report, and validate all check inputs before reusing it.
+    """
+
+    def __init__(self, result, board, report, args):
+        super().__init__(result)
+        self._board = deepcopy(vars(board))
+        self._report = deepcopy(report)
+        self._context = self._check_context(board, args)
+
+    @staticmethod
+    def _check_context(board, args):
+        path, layers, copper, profile, edge, process = args
+        profile = resolve_profile(board, profile, layers)[0]
+        return load_rules(path, layers, copper, profile, edge, process)
+
+    def initial_report(self, board, args):
+        if vars(board) == self._board and self._check_context(board, args) == self._context:
+            return deepcopy(self._report)
+        return None
 
 
 def validate_limit(max_auto_actions):
@@ -177,4 +203,4 @@ def plan(
     if deferred:
         result["auto_trial_limit"] = max_auto_actions
         result["deferred_actions"] = deferred
-    return result
+    return _CheckedPlan(result, board, report, (rules_path, layers, copper, profile, edge, process))
