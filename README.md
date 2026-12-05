@@ -1,13 +1,62 @@
-# AI 辅助 DFM 检查与自动修复 Agent
+<h1 align="center">AI 辅助 DFM 检查与自动修复 Agent</h1>
 
-![EPRJ3 一键体验终端演示](docs/img/try.gif)
+<p align="center">面向嘉立创 EDA 专业版的离线 DFM 检查与安全修复副本工具，由 AI Agent 协助交互与解释。</p>
+
+<p align="center">
+  <a href="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml"><img src="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.10+"></a>
+  <a href="#许可证"><img src="https://img.shields.io/badge/License-%E6%9C%AA%E5%A3%B0%E6%98%8E-lightgrey" alt="License：未声明"></a>
+  <a href="docs/judging.md"><img src="https://img.shields.io/badge/tag-%23%E5%98%89%E7%AB%8B%E5%88%9BEDA%20AI%E7%94%9F%E6%80%81%E7%83%AD%E8%BA%AB%E8%B5%9B-7C3AED" alt="#嘉立创EDA AI生态热身赛"></a>
+</p>
+
+<p align="center">
+  <a href="docs/judging.md">评审速览：要求、证据与 3 分钟体验</a> · <a href="#快速开始">快速开始</a> · <a href="#功能列表">功能与证据</a> · <a href="#目标验收表">目标验收表</a>
+</p>
+
+<p align="center">
+  <a href="docs/img/board_preview.png"><img src="docs/img/board_preview.png" width="960" alt="原创 USB 控制板：离线解析与 DFM 检查预览"></a>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/img/report_preview.png"><img src="docs/img/report_preview.png" height="240" alt="DFM HTML 完整报告预览，点击查看原图"></a><br><b>检查报告与修复前后对比</b></td>
+    <td width="50%" align="center"><a href="docs/img/demo_frame_1.png"><img src="docs/img/demo_frame_1.png" height="240" alt="演示视频画面，点击查看原图"></a><br><b>离线演示画面</b></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/img/try.gif" width="900" alt="EPRJ3 一键体验终端演示：生成工程、检查、修复副本并复检">
+</p>
 
 真实运行 `python -m dfm_agent try --format eprj3`：生成原创演示工程、检查、修复副本并复检，逐行展示命令输出。
 
-[![CI](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml)
-[评审速览：要求、证据与 3 分钟体验](docs/judging.md)
+## 特性一览
 
-#嘉立创EDA AI生态热身赛
+<table>
+  <tr>
+    <td><b>离线检查</b><br>无需 EDA 客户端或模型密钥；确定性规则检查已支持的 PCB 图元。<br><a href="docs/parser.md">解析范围</a> · <a href="docs/rules.md">规则与近似</a></td>
+    <td><b>安全修复副本</b><br>通过规则安全闸门后写入独立副本，再解析复检；剩余项人工处理。<br><a href="docs/fix.md">写回边界与复核</a></td>
+    <td><b>MCP + Agent</b><br>工具调用、自然语言交互与中文解释；模型失败时明确标注离线降级。<br><a href="docs/mcp.md">MCP 接入</a> · <a href="docs/agent.md">Agent 使用</a></td>
+  </tr>
+  <tr>
+    <td><b>SARIF CI</b><br>输出 SARIF，接入 Code Scanning；离线规则结果不等于制造验收。<br><a href="docs/ci-integration.md">CI 接入与证据</a></td>
+    <td colspan="2"><b>桌面验收 · 待桌面验证</b><br>提供 Windows 验证入口；保存、原生 DRC 与 Gerber 实机闭环尚未完成。<br><a href="docs/desktop-verify.md">桌面步骤与当前记录</a></td>
+  </tr>
+</table>
+
+## 快速开始
+
+在仓库根目录执行（Python 3.10+）：
+
+1. 安装：`pip install -e .`
+2. 运行 EPRJ3 离线演示：`dfm-agent try --format eprj3 -o out/`。
+3. 用浏览器打开 `out/report.html`。
+
+[打开离线 HTML 示例](docs/report_preview.html)（由 `dfm-agent try --format eprj3` 生成，修复前后 4 → 2 条违规）。
+
+无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
+
+## 项目定位与边界
 
 面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取 Board JSON、`.eprj2` SQLite、旧版 `.epro` ZIP、V3 `.epro2`/`.epru` 及现代 `.eprj3` 文件夹工程中已支持的 PCB 数据，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
 
@@ -41,23 +90,11 @@
 | Windows 保存、原生 DRC、Gerber | 待桌面验证 | [桌面入口](scripts/desktop/run_windows.ps1)、[验证记录](docs/desktop-verify.md)；mock 不代表实机成功 |
 | 多厂商模型真实兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[模型说明](docs/agent.md)；Codex / gpt-6.1-sol 记录属同一模型厂商，不算多厂商兼容；四家预设与 mock 不计真实兼容厂商 |
 
-## 快速开始
-
-在仓库根目录执行（Python 3.10+）：
+## 体验说明与证据
 
 环境自检：`dfm-agent doctor`（默认表格），或 `dfm-agent doctor --format json`；有 fail 退出 1，否则 0；可选项缺失为 warn，密钥仅显示 set/unset。
 
-1. 安装：`pip install -e .`
-2. 运行 EPRJ3 离线演示：`dfm-agent try --format eprj3 -o out/`。
-3. 用浏览器打开 `out/report.html`。
-
-![DFM HTML 报告预览](docs/img/report_preview.png)
-
-[打开离线 HTML 示例](docs/report_preview.html)（由 `dfm-agent try --format eprj3` 生成，修复前后 4 → 2 条违规）。
-
 原创演示板包含 80×60 mm 圆角板框、LQFP-48 MCU、0603 阻容、USB、4 个安装孔和顶底层 45° 走线。两种格式均为 4→2；[当前检查样例](samples/try_demo/README.md)与[具体坐标及故意板外孔说明](docs/quickstart.md)。
-
-无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
 
 默认不传 `--format` 时生成 EPRJ2；EPRJ3 生成最小文件夹工程。2026-12-05（UTC）本机实际执行以下等价模块命令：
 
