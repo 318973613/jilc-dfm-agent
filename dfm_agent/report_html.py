@@ -158,6 +158,14 @@ def _heuristics_html(report):
 
 
 def _fix_html(fix_plan, verification):
+    from dfm_agent.fix.suggestions import suggestion_text
+
+    manual = fix_plan.get("manual_suggestions", [])
+    manual_html = (
+        "<h3>人工处理建议（不自动移动）</h3><ul>"
+        + "".join("<li>" + _e(suggestion_text(item)) + "</li>" for item in manual) + "</ul>"
+        if manual else ""
+    )
     results = verification["actions"]
     if not results:
         return '<p class="ok">没有需要规划的修复项。</p>'
@@ -195,6 +203,7 @@ def _fix_html(fix_plan, verification):
         "<th>理由与建议</th><th>尺寸变化</th></tr></thead><tbody>"
         + "".join(rows)
         + '</tbody></table></div><p class="note">修复计划仅在内存副本中试算，不会写回工程。</p>'
+        + manual_html
     )
 
 

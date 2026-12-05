@@ -135,3 +135,5 @@ CLI 可使用 `fix --max-auto-actions N`；报告使用 `report --max-auto-fix N
 dfm-agent fix tests/fixtures/bad_board.json --dry-run
 python -m pytest tests/test_fix.py -q
 ```
+
+人工处理项会在 `fix --dry-run` JSON 的新增 `manual_suggestions` 字段及文本、HTML 人工处理小节中给出最小平移向量、目标坐标（mm / 原生 mil）和走线越界点距离；无法可靠计算时说明原因，所有移动建议仅供人工操作，移动后须复核网络及其他间距。

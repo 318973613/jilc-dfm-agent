@@ -54,3 +54,5 @@ create_report(board, "tests/fixtures/bad_board.json", "report.html")
 ```
 
 验证：`python -m pytest tests/test_report_html.py tests/test_cli_smoke.py -q`。样例报告位于 [quickstart](../samples/quickstart/report.html) 与 [bad_board](../samples/bad_board/report.html)。
+
+人工处理项会在 `fix --dry-run` JSON 的新增 `manual_suggestions` 字段及文本、HTML 人工处理小节中给出最小平移向量、目标坐标（mm / 原生 mil）和走线越界点距离；无法可靠计算时说明原因，所有移动建议仅供人工操作，移动后须复核网络及其他间距。

@@ -4,6 +4,7 @@ from copy import deepcopy
 from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .incremental import IncrementalCheck, connectivity, resized
+from .suggestions import manual_suggestions
 
 # None means unlimited; explicit budgets count rejected trials too.
 MAX_AUTO_ACTIONS = None
@@ -199,7 +200,7 @@ def plan(
         else:
             item.update(action="manual_review", reason="该违规不在安全自动修复范围")
         actions.append(item)
-    result = {"actions": actions}
+    result = {"actions": actions, "manual_suggestions": manual_suggestions(board, report["violations"], actions)}
     if deferred:
         result["auto_trial_limit"] = max_auto_actions
         result["deferred_actions"] = deferred

@@ -154,6 +154,7 @@ def _fix_board(board, args):
     )
     result = {
         "plan": fix_plan,
+        "manual_suggestions": fix_plan.get("manual_suggestions", []),
         "verification": verification,
         "profile": profile,
         "profile_source": source,
@@ -179,7 +180,7 @@ def _display_values(value):
     if isinstance(value, float):
         return round(value, 4) or 0.0
     if isinstance(value, dict):
-        return {key: _display_values(item) for key, item in value.items()}
+        return {key: item if key == "manual_suggestions" else _display_values(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_display_values(item) for item in value]
     return value
@@ -269,6 +270,11 @@ def _text_summary(command, result):
                     f"{_mm_text(item['before'])} → {_mm_text(item['after'])}",
                     f"  原因：{item['reason']}",
                 ]
+        from dfm_agent.fix.suggestions import suggestion_text
+
+        if result.get("manual_suggestions"):
+            lines.append("人工处理建议（仅展示，不自动移动）：")
+            lines.extend("- " + suggestion_text(item) for item in result["manual_suggestions"])
     hidden_count = len(findings) - len(visible_findings) if command == "fix" else len(findings) - limit
     if hidden_count > 0:
         lines.append(f"另有 {hidden_count} 条；完整明细请使用 --format json。")
