@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml"><img src="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="#安装"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.10+"></a>
-  <a href="#许可证"><img src="https://img.shields.io/badge/License-%E6%9C%AA%E5%A3%B0%E6%98%8E-lightgrey" alt="License：未声明"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT"></a>
   <a href="docs/judging.md"><img src="https://img.shields.io/badge/tag-%23%E5%98%89%E7%AB%8B%E5%88%9BEDA%20AI%E7%94%9F%E6%80%81%E7%83%AD%E8%BA%AB%E8%B5%9B-7C3AED" alt="#嘉立创EDA AI生态热身赛"></a>
 </p>
 
@@ -459,6 +459,6 @@ dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理
 
 ## 许可证
 
-仓库当前未提供 `LICENSE` 文件，也未声明开源许可证；授权条款待维护者确定。本说明不授予额外使用或分发权利。
+本项目以 [MIT 许可证](LICENSE) 开源。第三方参考资料（如嘉立创官方 skill）遵循其各自许可证，未随仓库再分发。
 
 #嘉立创EDA AI生态热身赛

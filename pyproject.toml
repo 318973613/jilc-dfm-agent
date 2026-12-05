@@ -3,6 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = { text = "MIT" }
 name = "dfm-agent"
 version = "0.2.0"
 description = "AI-assisted offline DFM inspection and repair planning for EasyEDA Pro"
