@@ -16,6 +16,8 @@ from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
 from .silk_move import silk_move_is_valid
+from .track_neck import ACTION as NECK_ACTION
+from .track_neck import RISK, evaluate_neck, neck_reason
 from .via_clearance import clearance_transaction, via_resize_reason
 from .via_hole import ACTION, evaluate_hole, hole_reason
 
@@ -85,10 +87,11 @@ def apply_plan(
             results.append(result)
             continue
         if tier == "limit" and not any(
-            v["object"] == action["target"]
+            v["object"] == action.get("source_object", action["target"])
             and v.get("tier") == "below_limit"
             and v["rule_id"]
             == {
+                NECK_ACTION: action.get("rule_id"),
                 ACTION: "min_via_hole",
                 "widen_track": "min_track_width",
                 "increase_via_diameter": "min_via_annular_ring",
@@ -109,6 +112,20 @@ def apply_plan(
         attempted += 1
         target = action["target"]
         try:
+            if kind == NECK_ACTION:
+                candidate, after, reason = evaluate_neck(
+                    working, action, selected, (rules_path, layers, copper, profile, edge, process), current
+                )
+                if reason:
+                    result.update(status="manual_review", reason=reason)
+                else:
+                    verifier.accept(candidate, target)
+                    current, working = after, candidate
+                    result.update(status="applied", after=candidate.tracks[int(target.split(":")[1])].width)
+                    if RISK not in result.get("reason", ""):
+                        result["reason"] = result.get("reason", "") + "；" + RISK
+                results.append(result)
+                continue
             if kind == ACTION:
                 candidate, after, reason = evaluate_hole(
                     working, action, selected, (rules_path, layers, copper, profile, edge, process), current
@@ -188,9 +205,9 @@ def apply_plan(
                 )
                 if kind in SILK_ACTIONS.values() or kind in ("translate_silk", "increase_via_diameter"):
                     result["status"] = "manual_review"
-        except (IndexError, ValueError, KeyError, TypeError):
-            result["status"] = "rolled_back"
-            result["reason"] = "动作目标无效"
+        except (IndexError, ValueError, KeyError, TypeError) as exc:
+            result["status"] = "manual_review" if kind == NECK_ACTION else "rolled_back"
+            result["reason"] = f"收窄动作无效：{exc}" if kind == NECK_ACTION else "动作目标无效"
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
     added = new_violations(initial, final)
@@ -215,14 +232,20 @@ def apply_plan(
                              if result["status"] == "applied" and result["action"] == ACTION
                              if (reason := hole_reason(board, working, int(result["target"].split(":")[1]), selected))),
                             None)
-    if added or final_via_reason or final_hole_reason:
+    final_neck_reason = next((reason for result in results
+                              if result["status"] == "applied" and result["action"] == NECK_ACTION
+                              if (reason := neck_reason(
+                                  board, working, int(result["target"].split(":")[1]), selected))),
+                             None)
+    if added or final_via_reason or final_hole_reason or final_neck_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)
         final = initial
         for result in results:
             if result["status"] == "applied":
                 result.update(
-                    status="manual_review", reason=final_hole_reason or final_via_reason or gate_reason(added)
+                    status="manual_review",
+                    reason=final_neck_reason or final_hole_reason or final_via_reason or gate_reason(added)
                 )
     action_rules = {
         ACTION: "min_via_hole",

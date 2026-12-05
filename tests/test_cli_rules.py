@@ -38,6 +38,8 @@ def test_rules_json(profile, width, hole, ring, edge, distance):
         assert row["default_enabled"] is (rule["id"] != "acute_trace_angle")
         assert row["auto_fix"] is (rule["id"] in {
             "min_track_width",
+            "min_clearance",
+            "pad_track_clearance",
             "min_via_annular_ring",
             "min_pth_annular_ring",
             "min_via_hole",

@@ -18,6 +18,7 @@ from .verification import attach_verified_report, retry_writeback, validate_writ
 _SCALE_MM = 0.0254
 _RULE_FOR_ACTION = {
     "widen_track": "min_track_width",
+    "neck_track": "min_clearance",
     "increase_via_diameter": "min_via_annular_ring",
     "increase_via_hole": "min_via_hole",
     "increase_pad_size": "min_pth_annular_ring",
@@ -109,7 +110,7 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
             index = int(raw_index)
         except (ValueError, TypeError):
             raise ValueError(f"无法定位已应用动作目标：{target}") from None
-        if kind == "widen_track" and category == "track" and 0 <= index < len(tracks):
+        if kind in ("widen_track", "neck_track") and category == "track" and 0 <= index < len(tracks):
             line_index, primitive = tracks[index]
             if primitive != "LINE":
                 raise ValueError(f"{target} 是 ARC 曲线；当前写回仅支持 LINE 线宽")

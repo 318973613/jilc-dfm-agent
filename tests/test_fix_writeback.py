@@ -153,7 +153,8 @@ def test_actual_manual_plan_names_clearance_rule():
     board = Board(tracks=[Track(.2, 1, 'A', [(0, 0), (2, 0)]),
                           Track(.2, 1, 'B', [(0, .25), (2, .25)])])
     action = next(a for a in plan(board)['actions'] if a['rule_id'] == 'min_clearance')
-    assert action['reason'] == 'min_clearance：走线间距修复需要重新布线，不做自动修改'
+    assert action['reason'].startswith('min_clearance：')
+    assert '低于推荐 min_track_width' in action['reason']
 
 
 def test_retry_writeback_never_exceeds_three_retries(tmp_path):

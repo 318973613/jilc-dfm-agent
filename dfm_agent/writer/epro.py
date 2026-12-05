@@ -24,7 +24,7 @@ def _targets(text, member):
     if sum(kind == "PCB" for kind, _ in sections) != 1:
         raise ValueError(f"{member} 应包含唯一 PCB 段")
     lines = text.splitlines(keepends=True)
-    targets = {"via": [], "text": []}
+    targets = {"track": [], "via": [], "text": []}
     current = None
     for index, line in enumerate(lines):
         if not line.strip():
@@ -36,7 +36,11 @@ def _targets(text, member):
         if kind == "DOCTYPE":
             current = row[1]
         elif current == "PCB":
-            if kind == "VIA":
+            if kind == "LINE" and int(row[4]) != 11:
+                targets["track"].append((index, 9, None))
+            elif kind == "ARC":
+                targets["track"].append((index, None, None))
+            elif kind == "VIA":
                 targets["via"].append((index, 8, None))
             elif kind == "STRING" and int(row[3]) in (3, 4):
                 targets["text"].append((index, 9, 8))
@@ -47,16 +51,23 @@ def _targets(text, member):
 
 def _patch_action(lines, targets, action):
     kind = action["action"]
-    if kind not in ("increase_via_hole", "increase_via_diameter", "increase_silk_width", "increase_silk_height"):
+    if kind not in ("neck_track", "increase_via_hole", "increase_via_diameter",
+                    "increase_silk_width", "increase_silk_height"):
         raise ValueError(f"旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；{kind} 需在编辑器人工修改")
     category, raw_index = action["target"].split(":", 1)
     index = int(raw_index)
-    expected = "via" if kind in ("increase_via_diameter", "increase_via_hole") else "text"
+    expected = ("track" if kind == "neck_track" else "via"
+                if kind in ("increase_via_diameter", "increase_via_hole") else "text")
     if category != expected or index < 0:
         raise ValueError(f"{action['target']} 目标类别或序号无效")
     if index >= len(targets[category]):
         raise ValueError(f"{action['target']} 不存在于 PCB 段的可写图元中")
     line, width, height = targets[category][index]
+    if kind == "neck_track":
+        if width is None:
+            raise ValueError("收窄仅支持 LINE 线宽")
+        lines[line] = _patch_line(lines[line], [((width,), action["after"] / SCALE_MM)])
+        return
     if kind == "increase_via_hole":
         lines[line] = _patch_line(lines[line], [
             ((7,), action["after"]["hole"] / SCALE_MM),

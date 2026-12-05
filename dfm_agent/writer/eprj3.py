@@ -174,6 +174,7 @@ def write_applied_actions(
                     continue
                 field_category, field = {
                     "widen_track": ("track", "width"),
+                    "neck_track": ("track", "width"),
                     "increase_via_diameter": ("via", "viaDiameter"),
                     "increase_silk_width": ("text", "strokeWidth"),
                     "increase_silk_height": ("text", "fontSize"),

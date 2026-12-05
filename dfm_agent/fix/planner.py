@@ -8,6 +8,8 @@ from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
 from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
+from .track_neck import RULES as NECK_RULES
+from .track_neck import propose_neck
 from .via_clearance import clearance_transaction, via_resize_reason
 from .via_hole import ACTION, evaluate_hole, hole_dimensions
 
@@ -20,7 +22,7 @@ AUTO_RULES = {
     "min_via_annular_ring",
     "min_pth_annular_ring",
     "silk_outside_board",
-} | SILK_ACTIONS.keys()
+} | SILK_ACTIONS.keys() | NECK_RULES
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
 
@@ -208,7 +210,10 @@ def plan(
                 deferred += 1
                 continue
             attempted += 1
-        if v["rule_id"] == "silk_outside_board":
+        if v["rule_id"] in NECK_RULES:
+            item.update(propose_neck(board, v, selected,
+                                     (rules_path, layers, copper, profile, edge, process), report["violations"]))
+        elif v["rule_id"] == "silk_outside_board":
             try:
                 delta = silk_translation(board, v["object"], silk_margin)
                 candidate = resized(board, {"action": "translate_silk", "target": v["object"], "after": delta})

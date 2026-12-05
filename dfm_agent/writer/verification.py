@@ -3,6 +3,9 @@
 from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
+from dfm_agent.fix.track_neck import ACTION as NECK_ACTION
+from dfm_agent.fix.track_neck import RULES as NECK_RULES
+from dfm_agent.fix.track_neck import neck_reason
 from dfm_agent.fix.via_clearance import clearance_transaction, verify_written_vias
 from dfm_agent.fix.via_hole import ACTION, hole_reason
 from dfm_agent.rules.engine import load_rules, resolve_profile
@@ -57,7 +60,7 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
     failures = {}
 
     def reject(action, reason):
-        rule = rule_for_action[action["action"]]
+        rule = (action.get("rule_id") if action["action"] == NECK_ACTION else None) or rule_for_action[action["action"]]
         failures[id(action)] = (action, f"{rule}：{reason}")
 
     added = new_violations(baseline["violations"], report["violations"])
@@ -69,6 +72,15 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         for action in involved:
             reject(action, gate_reason([finding]))
     for action in actions:
+        if action["action"] == NECK_ACTION:
+            resolved = resolve_profile(after, profile, layers)[0]
+            _, selected = load_rules(rules, layers, copper, resolved, edge, process)
+            reason = neck_reason(before, after, int(action["target"].split(":")[1]), selected)
+            if reason:
+                reject(action, "写回复检：" + reason)
+            if any(v["rule_id"] in NECK_RULES and action["target"] in v["object"].split("/")
+                   for v in report["violations"]):
+                reject(action, "写回复检该段仍有间距违规")
         if action["action"] == ACTION:
             resolved = resolve_profile(after, profile, layers)[0]
             _, selected = load_rules(rules, layers, copper, resolved, edge, process)
