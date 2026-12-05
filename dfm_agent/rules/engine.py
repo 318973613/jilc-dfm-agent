@@ -291,7 +291,7 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
     # for that conversion so a nominal threshold is not reported below itself.
     tolerance_mm = 1e-6
 
-    def add(rule, obj, measured, location, approximation=None):
+    def add(rule, obj, measured, location, approximation=None, **evidence):
         if measured < rule["threshold_mm"] - tolerance_mm:
             item = {
                 "rule_id": rule["id"],
@@ -304,6 +304,7 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             }
             if approximation:
                 item["approximation"] = approximation
+            item.update(evidence)
             violations.append(item)
 
     # Uniform grid limits pairwise geometry work to nearby objects.  Do not let
@@ -501,6 +502,17 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
                     f"{kind}:{index}/{other_kind}:{other_index}",
                     math.dist(xy, other_xy) - rad - other_rad,
                     xy,
+                    approximation=(
+                        "circular drill model; slot geometry unavailable" if "pad" in (kind, other_kind) else None
+                    ),
+                    objects=[
+                        {"object_id": f"{kind}:{index}", "location": xy, "hole_diameter_mm": 2 * rad},
+                        {
+                            "object_id": f"{other_kind}:{other_index}",
+                            "location": other_xy,
+                            "hole_diameter_mm": 2 * other_rad,
+                        },
+                    ],
                 )
     if "pth_ring" in rules:
         for i, p in enumerate(board.pads):
@@ -636,8 +648,10 @@ def check(board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cn
             add(rules["silk_width"], f"text:{i}", t.width, t.xy)
         if t.height is not None and "silk_height" in rules:
             add(rules["silk_height"], f"text:{i}", t.height, t.xy)
+    from .drill import violations as drill_violations
     from .manufacturing import violations as manufacturing_violations
 
+    violations.extend(drill_violations(board, rules))
     violations.extend(manufacturing_violations(board, rules))
     result = {
         "units": "mm",

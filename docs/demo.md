@@ -15,7 +15,7 @@ sudo apt-get install fonts-noto-cjk
 python scripts/demo/make_demo.py
 ```
 
-真实 quickstart 工程默认读取 `~/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`；也可指定 `--quickstart ./示例工程_快速入门.eprj2` 或设置 `DFM_DEMO_QUICKSTART`。开场的 `try` 不依赖该工程，会自行生成原创双层演示工程。每次生成重建已忽略的 `demo/out/`。
+真实 quickstart 工程默认读取 `~/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`；也可指定 `--quickstart ./示例工程_快速入门.eprj2` 或设置 `DFM_DEMO_QUICKSTART`。开场的 `try` 不依赖该工程，会自行生成原创双层演示工程。默认 `dfm-agent try -o out/` 仍生成 EPRJ2；也可运行 `dfm-agent try --format eprj3 -o out-eprj3/` 生成最小 EPRJ3 文件夹工程，体验细线和过孔焊环不足的统计、检查、试算、修复副本、复检、渲染及报告。每次生成重建已忽略的 `demo/out/`。
 
 没有系统 FFmpeg 时可安装 `python -m pip install imageio-ffmpeg`。中文字体可用 `DEMO_FONT` 指向系统字体；不将字体文件复制进仓库。终端使用 Noto Sans Mono CJK SC（读取正确的字体集合索引），或回退到中文正文字体。Pillow 在绘制每个字符前检查缺字，结果写入 `glyph_audit.json`；文本帧发现沙箱绝对路径会停止。
 

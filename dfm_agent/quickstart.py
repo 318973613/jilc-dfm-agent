@@ -67,13 +67,96 @@ def generate_demo(output):
     return output
 
 
-def run_quickstart(output="out"):
+def generate_demo_eprj3(output):
+    """Synthesize a minimal folder-based EPRJ3 project with two DFM findings."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=False)
+    pcb_dir = output / "pcb"
+    pcb_dir.mkdir()
+    uuid = "0123456789abcdef"
+    (output / "demo.eprj3").write_text(
+        json.dumps(
+            {"format": "folder", "profile": {"pcbs": {uuid: {"uuid": uuid, "title": "原创离线演示板"}}}},
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+
+    def record(kind, ticket, ident, value):
+        head = {"type": kind, "ticket": ticket, "id": ident}
+        return json.dumps(head, separators=(",", ":")) + "||" + json.dumps(value, separators=(",", ":")) + "|"
+
+    rows = [
+        ("DOCHEAD", None, None, {"docType": "PCB", "uuid": uuid}),
+        ("META", 1, "META", {"title": "原创离线演示板"}),
+        ("LAYER", 2, '["LAYER",1]', {"layerId": 1, "layerType": "TOP", "layerName": "Top Layer", "use": True}),
+        (
+            "LAYER",
+            3,
+            '["LAYER",2]',
+            {"layerId": 2, "layerType": "BOTTOM", "layerName": "Bottom Layer", "use": True},
+        ),
+        (
+            "POLY",
+            4,
+            "outline",
+            {"layerId": 11, "width": 10, "path": ["R", 0, 0, 4000, 3000, 0, 0], "polyType": "BOARD_OUTLINE"},
+        ),
+        (
+            "LINE",
+            5,
+            "thin-track",
+            {
+                "netName": "N1",
+                "layerId": 1,
+                "startX": 100,
+                "startY": 100,
+                "endX": 1000,
+                "endY": 100,
+                "width": 2,
+            },
+        ),
+        (
+            "VIA",
+            6,
+            "small-ring-via",
+            {
+                "netName": "N1",
+                "layerId": 12,
+                "centerX": 1500,
+                "centerY": 1000,
+                "holeDiameter": 12,
+                "viaDiameter": 13,
+            },
+        ),
+    ]
+    text = "\n".join(record(*row) for row in rows) + "\n"
+    (pcb_dir / "demo.epcb2").write_text(text, encoding="utf-8")
+    return output
+
+
+def _project_hash(project):
+    project = Path(project)
+    if project.is_file():
+        return hashlib.sha256(project.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    for path in sorted(item for item in project.rglob("*") if item.is_file()):
+        digest.update(path.relative_to(project).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def run_quickstart(output="out", project_format="eprj2"):
     """Run stats → check → dry-run → apply → recheck → render → report."""
+    if project_format not in ("eprj2", "eprj3"):
+        raise ValueError("format 必须为 eprj2 或 eprj3")
     directory = Path(output).expanduser().absolute()
     directory.mkdir(parents=True, exist_ok=True)
+    extension = project_format
     names = (
-        "demo.eprj2",
-        "demo_fixed.eprj2",
+        f"demo.{extension}",
+        f"demo_fixed.{extension}",
         "stats.json",
         "check_before.json",
         "fix_dry_run.json",
@@ -88,9 +171,13 @@ def run_quickstart(output="out"):
         if (directory / name).exists():
             raise FileExistsError(f"输出文件已存在：{directory / name}；请使用新的输出目录")
     source, fixed = directory / names[0], directory / names[1]
-    print("生成原创双层演示工程（细线、近距、焊环不足、小丝印、铜近板边）…", flush=True)
-    generate_demo(source)
-    original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    if project_format == "eprj3":
+        print("生成原创双层 EPRJ3 文件夹演示工程（细线、过孔焊环不足）…", flush=True)
+        generate_demo_eprj3(source)
+    else:
+        print("生成原创双层演示工程（细线、近距、焊环不足、小丝印、铜近板边）…", flush=True)
+        generate_demo(source)
+    original_hash = _project_hash(source)
 
     def command(label, arguments, json_name=None):
         print(label, flush=True)
@@ -116,13 +203,14 @@ def run_quickstart(output="out"):
         ["render", fixed, "--check", directory / "check_after.json", "-o", directory / "demo_fixed.svg"],
     )
     command("[7/7] report：生成中文 HTML 报告", ["report", source, "--fixed", fixed, "-o", directory / "report.html"])
-    unchanged = hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
+    unchanged = _project_hash(source) == original_hash
     if not unchanged:
         raise RuntimeError("原始演示工程发生变化")
     summary = {
         "violations_before": len(before["violations"]),
         "violations_after": len(after["violations"]),
         "profile": before["profile"],
+        "format": project_format,
         "original_unchanged": unchanged,
         "original_sha256": original_hash,
     }

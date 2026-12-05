@@ -219,6 +219,7 @@ def _main():
     sub = parser.add_subparsers(dest="command", required=True)
     p_try = sub.add_parser("try", help="离线生成演示工程并体验检查、修复、预览与报告全流程")
     p_try.add_argument("-o", "--output", default="out", help="演示输出目录（默认 out/）")
+    p_try.add_argument("--format", choices=["eprj2", "eprj3"], default="eprj2", help="演示工程格式（默认 eprj2）")
     p_stats = sub.add_parser("stats")
     p_stats.add_argument("project")
     p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
@@ -302,7 +303,7 @@ def _main():
     if args.command == "try":
         from dfm_agent.quickstart import run_quickstart
 
-        run_quickstart(args.output)
+        run_quickstart(args.output, args.format)
         return
     if args.command == "fix":
         if args.apply and args.dry_run:

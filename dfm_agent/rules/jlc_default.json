@@ -236,6 +236,18 @@
       "note": "字符至焊盘0.15；当前仅近似筛查，真实字体边界待实现。"
     },
     {
+      "id": "drill_to_board_edge",
+      "kind": "drill_edge",
+      "threshold_mm": 0.3,
+      "edge_thresholds_mm": {"cnc": 0.3, "vcut": 0.4},
+      "severity": "warning",
+      "source_url": "approximation:copper_to_board_edge",
+      "reference_url": "https://www.jlc.com/portal/1/serviceGuide",
+      "layers": [2, 4, 6],
+      "copper": "any",
+      "note": "钻孔/过孔孔壁到板边：近似借用 copper_to_board_edge 阈值（CNC 0.3，V割0.4），孔壁专用官方数值待核实；非官方钻孔制造限值。"
+    },
+    {
       "id": "via_board_edge",
       "kind": "via_edge",
       "threshold_mm": 0.3,
