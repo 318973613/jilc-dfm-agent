@@ -26,4 +26,10 @@ jobs:
       - name: Run tests (show missing-example skips)
         env:
           OPENAI_API_KEY: ""
-        run: python -m pytest -q -rs
+        run: python -m pytest -q -rs --cov=dfm_agent --cov-report=term-missing --cov-report=xml
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-python-${{ matrix.python-version }}
+          path: coverage.xml

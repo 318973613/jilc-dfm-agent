@@ -1,5 +1,9 @@
 # AI 辅助 DFM 检查与自动修复 Agent
 
+![EPRJ3 一键体验终端演示](docs/img/try.gif)
+
+真实运行 `python -m dfm_agent try --format eprj3`：生成原创演示工程、检查、修复副本并复检，逐行展示命令输出。
+
 [![CI](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml)
 [评审速览：要求、证据与 3 分钟体验](docs/judging.md)
 
