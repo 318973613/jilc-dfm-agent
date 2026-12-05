@@ -134,6 +134,29 @@ def _violations_html(report):
     return "".join(groups) if groups else '<p class="ok">未发现违规。</p>'
 
 
+def _heuristics_html(report):
+    findings = report.get("heuristics", [])
+    if not findings:
+        return ""
+    rows = []
+    for number, item in enumerate(findings, 1):
+        angle = item.get("angle_degrees", item.get("measured_degrees"))
+        threshold = item.get("threshold_degrees")
+        angle_text = "—" if angle is None else f"{angle:g}°"
+        threshold_text = "—" if threshold is None else f"{threshold:g}°"
+        rows.append(
+            f'<tr><td>H{number}</td><td>{_e(item.get("object", "—"))}</td>'
+            f"<td>{_e(angle_text)} / {_e(threshold_text)}</td>"
+            f"<td>{_e(_position(item.get('vertex', item.get('location'))))}</td></tr>"
+        )
+    return (
+        '<section><h2>启发式提示（非制造违规）</h2>'
+        '<p class="note">以下锐角提示仅用于几何筛查，不属于制造违规，也不计入违规数。</p>'
+        '<div class="table-wrap"><table><thead><tr><th>编号</th><th>走线</th><th>角度 / 筛查阈值</th>'
+        f"<th>顶点</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>"
+    )
+
+
 def _fix_html(fix_plan, verification):
     results = verification["actions"]
     if not results:
@@ -294,7 +317,7 @@ def create_report(
     fixed=None,
 ):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
-    report = check(board, profile=profile, edge=edge, process=process)
+    report = check(board, profile=profile, edge=edge, process=process, heuristics=True)
     fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
     comparison = _comparison_html(board, fixed_board, report, profile, edge, process) if fixed_board is not None else ""
     fix_plan = plan(board, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report)
@@ -329,6 +352,7 @@ def create_report(
             f"<section><h2>Agent 中文解读</h2><pre>{_e(_agent_text(board, source, profile, edge))}</pre></section>"
         )
     svg = render_svg(board, report)
+    heuristics_html = _heuristics_html(report)
     title = f"DFM 检查报告 · {source_path.stem or 'PCB'}"
     document = f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -346,6 +370,7 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{overview}</header>
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
+{heuristics_html}
 <section><h2>修复计划</h2>{_fix_html(fix_plan, verification)}</section>
 {comparison}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}

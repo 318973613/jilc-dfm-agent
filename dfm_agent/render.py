@@ -143,6 +143,7 @@ def _drill_segment(board, violation):
 def render_svg(board: Board, check: dict | None = None) -> str:
     """Return a standalone, UTF-8-ready SVG with optional check JSON findings."""
     violations = (check or {}).get("violations", [])
+    heuristics = (check or {}).get("heuristics", [])
     root = ET.Element(
         f"{{{NS}}}svg",
         {"version": "1.1", "role": "img", "font-family": "sans-serif", "aria-labelledby": "title description"},
@@ -356,11 +357,15 @@ def render_svg(board: Board, check: dict | None = None) -> str:
         )
         include([(x, y + height), (x + max(map(len, lines)) * height, y - len(lines) * height * 1.3)])
     locations = [_location(board, v) for v in violations]
+    heuristic_locations = [_location(board, finding) for finding in heuristics]
     drill_segments = [_drill_segment(board, v) for v in violations]
     for segment in drill_segments:
         if segment is not None:
             include(segment)
     for xy in locations:
+        if xy is not None:
+            include([xy])
+    for xy in heuristic_locations:
         if xy is not None:
             include([xy])
     if not bounds:
@@ -369,7 +374,7 @@ def render_svg(board: Board, check: dict | None = None) -> str:
     ymin, ymax = min(p[1] for p in bounds), max(p[1] for p in bounds)
     spanx, spany = max(xmax - xmin, 1), max(ymax - ymin, 1)
     scale = min(800 / spanx, 680 / spany)
-    height = max(760, 230 + len(violations) * 58 + len(notes) * 24)
+    height = max(760, 230 + (len(violations) + len(heuristics)) * 58 + len(notes) * 24)
     root.set("width", "1200")
     root.set("height", str(height))
     root.set("viewBox", f"0 0 1200 {height}")
@@ -377,6 +382,7 @@ def render_svg(board: Board, check: dict | None = None) -> str:
     geometry.set(
         "transform", f"translate({_n(30 - xmin * scale)} {_n(40 + ymax * scale)}) scale({_n(scale)} {_n(-scale)})"
     )
+    listing_offset = 26 if heuristics else 0
     for i, (v, xy) in enumerate(zip(violations, locations, strict=False), 1):
         if xy is None:
             continue
@@ -447,7 +453,7 @@ def render_svg(board: Board, check: dict | None = None) -> str:
         font_weight="bold",
     )
     for i, (v, xy) in enumerate(zip(violations, locations, strict=False), 1):
-        y = 190 + (i - 1) * 58
+        y = 190 + listing_offset + (i - 1) * 58
         color = "#c32677" if v.get("severity") == "error" else "#d07400"
         _el(
             legend,
@@ -462,8 +468,62 @@ def render_svg(board: Board, check: dict | None = None) -> str:
             " 度" if v.get("rule_id") == "acute_trace_angle" else " mm"
         )
         _el(legend, "text", detail, x="16", y=str(y + 35), font_size="12")
+    if heuristics:
+        _el(
+            legend,
+            "text",
+            f"启发式提示：{len(heuristics)} 项（非制造违规）",
+            x="0",
+            y="180",
+            fill="#7e3fb2",
+            font_weight="bold",
+        )
+    for i, (finding, xy) in enumerate(zip(heuristics, heuristic_locations, strict=False), 1):
+        if xy is not None:
+            x, y = xy
+            marker = _el(
+                geometry,
+                "g",
+                id=f"heuristic-{i}",
+                **{"class": "heuristic"},
+                data_rule=finding.get("rule_id", ""),
+            )
+            angle = finding.get("angle_degrees", finding.get("measured_degrees", "?"))
+            _el(marker, "title", f"H{i}. 锐角顶点，角度 {angle}°；非制造违规")
+            _el(
+                marker,
+                "circle",
+                cx=_n(x),
+                cy=_n(y),
+                r=_n(12 / scale),
+                fill="#ffffff",
+                fill_opacity="0.8",
+                stroke="#7e3fb2",
+                stroke_width=_n(2 / scale),
+            )
+            _el(marker, "circle", cx=_n(x), cy=_n(y), r=_n(2.5 / scale), fill="#7e3fb2")
+        y = 190 + listing_offset + (len(violations) + i - 1) * 58
+        angle = finding.get("angle_degrees", finding.get("measured_degrees", "?"))
+        _el(
+            legend,
+            "text",
+            f"H{i}. 锐角 {angle}°" + ("（无坐标）" if xy is None else ""),
+            x="0",
+            y=str(y),
+            fill="#7e3fb2",
+        )
+        _el(legend, "text", str(finding.get("object", "")), x="16", y=str(y + 18), font_size="12")
+        if xy is not None:
+            _el(legend, "text", f"顶点 ({_n(xy[0])}, {_n(xy[1])}) mm", x="16", y=str(y + 35), font_size="12")
     for j, note in enumerate(notes):
-        _el(legend, "text", note, x="0", y=str(190 + len(violations) * 58 + j * 24), font_size="12")
+        _el(
+            legend,
+            "text",
+            note,
+            x="0",
+            y=str(190 + listing_offset + (len(violations) + len(heuristics)) * 58 + j * 24),
+            font_size="12",
+        )
     return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
