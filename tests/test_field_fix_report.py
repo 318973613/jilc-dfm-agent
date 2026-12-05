@@ -4,6 +4,8 @@ import json
 import sqlite3
 import zipfile
 
+import pytest
+
 from scripts.field_fix_report import render_markdown, run_project
 
 
@@ -44,8 +46,9 @@ def make_epro2(path):
     return path
 
 
-def make_old_epro(path):
-    board = [["DOCTYPE", "PCB", "1.8"], _legacy_track()]
+def make_old_epro(path, *, track_only=False):
+    primitive = _legacy_track() if track_only else ["VIA", "via-1", 0, "N", 1, 0, 0, .3/.0254, .4/.0254]
+    board = [["DOCTYPE", "PCB", "1.8"], primitive]
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("project.json", json.dumps({"pcbs": {"pcb-1": "Constructed"}}))
         archive.writestr("PCB/pcb-1.epcb", "\n".join(json.dumps(row) for row in board))
@@ -79,20 +82,86 @@ def test_epro2_pipeline_writes_and_rechecks_external_copy(tmp_path):
     assert result["source_unchanged"] and source.read_bytes() == original_hash
 
 
-def test_old_epro_is_reported_as_unwritable_without_claiming_a_fix(tmp_path):
+def test_old_epro_pipeline_writes_and_rechecks_external_copy(tmp_path):
     source = make_old_epro(tmp_path / "constructed.epro")
     before = source.read_bytes()
     result = run_project(source, tmp_path / "external")
     markdown = render_markdown([result], tmp_path)
 
-    assert result["writeback_status"] == "不支持（旧版 .epro）"
-    assert result["after_counts"] is None
-    assert result["auto_fixed"] == {}
-    assert result["manual"]
-    assert all("不支持写回" in item["reason"] for item in result["manual"])
+    assert result["status"] == "完成"
+    assert result["writeback_status"] == "副本已复检"
+    assert result["before_total"] == 1
+    assert result["after_total"] == 0
+    assert result["auto_fixed"] == {"min_via_annular_ring": 1}
+    assert result["copy_created"]
     assert result["source_unchanged"] and source.read_bytes() == before
-    assert "未写回" in markdown
-    assert "不支持写回" in markdown
+    assert "副本已复检" in markdown
+    assert "不支持写回" not in markdown
+
+
+def test_old_epro_rejected_track_reports_real_manual_reason_without_copy(tmp_path):
+    source = make_old_epro(tmp_path / "constructed.epro", track_only=True)
+    original = source.read_bytes()
+    result = run_project(source, tmp_path / "copies")
+    assert result["status"] == "完成"
+    assert result["writeback_status"] == "无安全可写动作，未生成副本"
+    assert not result["copy_created"]
+    assert result["before_total"] == result["after_total"] == 1
+    assert result["auto_fixed"] == {}
+    assert len(result["manual"]) == 1
+    assert "widen_track 需在编辑器人工修改" in result["manual"][0]["reason"]
+    assert result["source_unchanged"] and source.read_bytes() == original
+
+
+@pytest.mark.parametrize("suffix", [".epro", ".epro2", ".eprj2"])
+def test_no_safe_writable_actions_is_complete_without_copy_or_fake_recheck(tmp_path, monkeypatch, suffix):
+    from scripts import field_fix_report as report
+
+    source = tmp_path / f"constructed{suffix}"
+    source.write_bytes(b"unchanged source")
+    calls = []
+    finding = {"rule_id": "min_track_width", "object": "track:0", "tier": "below_limit"}
+
+    def fake_cli(*args):
+        calls.append(args)
+        if args[0] == "check":
+            assert args[1] == str(source)
+            return {"violations": [finding]}, None
+        assert "--apply" in args and "-o" in args
+        return {"verification": {"actions": [{
+            "action": "widen_track", "target": "track:0", "status": "applied",
+        }]}, "writeback": {"output": None, "manual_actions": [{
+            "action": "widen_track", "target": "track:0", "reason": "原生图元映射被拒",
+        }]}}, None
+
+    monkeypatch.setattr(report, "_run_cli", fake_cli)
+    result = run_project(source, tmp_path / "copies")
+    assert [args[0] for args in calls] == ["check", "fix"]
+    assert result["status"] == "完成"
+    assert result["writeback_status"] == "无安全可写动作，未生成副本"
+    assert not result["copy_created"] and not result["errors"]
+    assert result["auto_fixed"] == {}
+    assert result["before_total"] == result["after_total"] == 1
+    assert result["before_counts"] == result["after_counts"]
+    assert result["manual"] == [{
+        "rule_id": "min_track_width", "target": "track:0", "reason": "原生图元映射被拒",
+    }]
+    assert result["source_unchanged"] and source.read_bytes() == b"unchanged source"
+    markdown = render_markdown([result], tmp_path)
+    assert "无安全可写动作，未生成副本" in markdown
+    assert "修后计数沿用原工程检查结果，不代表副本复检" in markdown
+
+
+def test_missing_copy_without_writer_confirmation_is_failure(tmp_path, monkeypatch):
+    from scripts import field_fix_report as report
+
+    source = make_old_epro(tmp_path / "constructed.epro")
+    monkeypatch.setattr(report, "_run_cli", lambda *args: ({"violations": []}, None))
+    result = run_project(source, tmp_path / "copies")
+    assert result["status"] == "失败"
+    assert result["after_total"] is None
+    assert result["auto_fixed"] == {}
+    assert result["errors"] == ["写回未生成预期副本"]
 
 
 def test_board_filters_cover_ranges_lists_and_missing_numbers(tmp_path):
@@ -153,7 +222,7 @@ def test_success_accounting_separates_pcbs_and_writer_rejections():
         {"check": {"violations": []}},
         {"check": {"violations": [{"rule_id": "min_silk_height", "object": "text:0"}]}},
     ]})
-    fixed, manual = _summarize_actions(_actions(payload), [], remaining, writeback_supported=True)
+    fixed, manual = _summarize_actions(_actions(payload), [], remaining)
     assert fixed == {"min_silk_height": 1}
     assert len(manual) == 2
     assert {item["rule_id"] for item in manual} == {"min_silk_height", "min_silk_width"}
@@ -170,6 +239,9 @@ def test_recheck_failure_never_claims_success(tmp_path, monkeypatch):
     def fake_cli(*args):
         calls.append(args)
         if args[0] == "fix":
+            from pathlib import Path
+
+            Path(args[args.index("-o") + 1]).write_bytes(original)
             return {"verification": {"actions": [{
                 "action": "widen_track", "rule_id": "min_track_width", "target": "track:0", "status": "applied",
             }]}}, None
@@ -200,6 +272,11 @@ def test_report_has_requested_columns_and_zero_for_resolved_rules(tmp_path):
     assert "并行数：2；整批墙钟耗时：1.23s" in markdown
     assert result["source_sha256_before"] in markdown
     assert "0 项" in markdown
+    assert "修前 1 → 修后 0" in markdown
+    assert "动作共 1 项" in markdown
+    assert "1/1，原文件全部不变" in markdown
+    assert "样本来源与许可证记录" in markdown
+    assert "离线结果不等同于桌面编辑器 DRC" in markdown
 
 
 def test_main_filters_inputs_and_cleans_external_copies(tmp_path, monkeypatch):

@@ -18,8 +18,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WRITABLE_SUFFIXES = {".eprj2", ".epro2"}
-PROJECT_SUFFIXES = WRITABLE_SUFFIXES | {".epro"}
+PROJECT_SUFFIXES = {".eprj2", ".epro2", ".epro"}
 ACTION_RULES = {
     "widen_track": "min_track_width",
     "increase_via_diameter": "min_via_annular_ring",
@@ -140,8 +139,6 @@ def _summarize_actions(
     actions: list[dict[str, Any]],
     before_findings: list[dict[str, Any]],
     after_findings: list[dict[str, Any]] | None,
-    *,
-    writeback_supported: bool,
 ) -> tuple[dict[str, int], list[dict[str, str]]]:
     applied: Counter[str] = Counter()
     manual: list[dict[str, str]] = []
@@ -155,9 +152,7 @@ def _summarize_actions(
         target = str(action.get("target", ""))
         status = action.get("status")
         reason = str(action.get("reason") or "需人工复核")
-        if not writeback_supported:
-            manual.append({"rule_id": rule_id, "target": target, "reason": "旧版 .epro 不支持写回；候选未落盘"})
-        elif status == "applied":
+        if status == "applied":
             key = (action.get("_pcb"), rule_id, target)
             if after_findings is None:
                 manual.append({"rule_id": rule_id, "target": target, "reason": "副本未完成复检，未确认已修复"})
@@ -222,7 +217,7 @@ def run_projects(paths: list[Path], temp_dir: Path, jobs: int = 1) -> list[dict[
 
 
 def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
-    """Check, apply to an external copy when supported, and compare recheck results."""
+    """Check, apply to an external copy, and compare recheck results."""
     path = path.expanduser().resolve()
     temp_dir.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -230,21 +225,30 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
     check_before_payload, check_error = _run_cli("check", str(path), "--format", "json")
     before_findings = _violations(check_before_payload)
     output = temp_dir / f"{path.stem}.field-fixed{path.suffix.lower()}"
-    supported = path.suffix.lower() in WRITABLE_SUFFIXES
     fix_payload = None
     fix_error = None
     check_after_payload = None
     after_error = None
+    no_safe_actions = False
     if check_error is None:
-        if supported:
-            fix_payload, fix_error = _run_cli("fix", str(path), "--apply", "-o", str(output), "--format", "json")
-            if fix_error is None:
+        fix_payload, fix_error = _run_cli("fix", str(path), "--apply", "-o", str(output), "--format", "json")
+        if fix_error is None:
+            if output.is_file():
                 check_after_payload, after_error = _run_cli("check", str(output), "--format", "json")
-        else:
-            fix_payload, fix_error = _run_cli("fix", str(path), "--format", "json")
+            else:
+                board_results = _board_fix_results(fix_payload) if fix_payload is not None else []
+                no_safe_actions = bool(board_results) and all(
+                    "output" in result.get("writeback", {}) and result["writeback"]["output"] is None
+                    for _, result in board_results
+                ) and not any(action.get("status") == "applied" for action in _actions(fix_payload))
+                if no_safe_actions:
+                    # No artifact was written: carry forward the original findings, not a claimed recheck.
+                    check_after_payload = check_before_payload
+                else:
+                    after_error = "写回未生成预期副本"
     after_findings = _violations(check_after_payload) if check_after_payload is not None else None
     applied, manual = _summarize_actions(
-        _actions(fix_payload), before_findings, after_findings, writeback_supported=supported
+        _actions(fix_payload), before_findings, after_findings
     )
     digest_after = sha256(path)
     status = (
@@ -252,11 +256,11 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
         if check_error is None
         and fix_error is None
         and digest_before == digest_after
-        and (not supported or (output.is_file() and after_error is None))
+        and (no_safe_actions or (output.is_file() and after_error is None))
         else "失败"
     )
-    if not supported:
-        writeback_status = "不支持（旧版 .epro）"
+    if no_safe_actions:
+        writeback_status = "无安全可写动作，未生成副本"
     elif output.is_file() and after_error is None:
         writeback_status = "副本已复检"
     else:
@@ -295,8 +299,23 @@ def render_markdown(
     *, jobs: int = 1, elapsed_seconds: float | None = None,
 ) -> str:
     run_date = run_date or date.today()
+    before_total = sum(result["before_total"] for result in results)
+    after_total = (
+        str(sum(result["after_total"] for result in results))
+        if all(result["after_total"] is not None for result in results) else "未完整取得"
+    )
+    fixed_total = sum(sum(result["auto_fixed"].values()) for result in results)
+    unchanged_total = sum(result["source_unchanged"] for result in results)
+    manual_rules = Counter(item["rule_id"] for result in results for item in result["manual"])
+    main_manual = "、".join(f"`{rule}`（{count} 项）" for rule, count in manual_rules.most_common(3)) or "无"
     lines = [
         "# 真实工程离线修复报告",
+        "",
+        f"本次 {len(results)} 个工程违规总数：修前 {before_total} → 修后 {after_total}。  ",
+        f"成功写回并经副本复检确认消除目标违规的动作共 {fixed_total} 项。  ",
+        f"原文件 SHA-256 不变：{unchanged_total}/{len(results)}，"
+        + ("原文件全部不变。  " if unchanged_total == len(results) else "存在原文件变化。  "),
+        f"主要剩余人工类别：{main_manual}。",
         "",
         f"运行日期：{run_date.isoformat()}。样本目录：`{sample_root}`。",
         "",
@@ -388,7 +407,8 @@ def render_markdown(
     lines.extend(
         [
             "",
-            "旧版 `.epro` 当前不支持写回，报告不列修后计数，并将所有试算候选记为转人工；不会把内存中的候选计作已修复。",
+            "`.eprj2`、`.epro2` 与旧版 `.epro` 均执行真实副本写回与离线复检；"
+            "无安全可写动作且写回器未生成副本时，修后计数沿用原工程检查结果，不代表副本复检。",
             "",
             "复现本批实地运行：",
             "",
