@@ -2,6 +2,8 @@
 
 从 [README](../README.md) 安装并运行离线示例，再按需要阅读以下文档。实现状态和最新测试数量以 README 为准，历史调查记录不等于当前验证结论。
 
+环境自检：`dfm-agent doctor`（默认表格）或 `dfm-agent doctor --format json`；有 fail 退出 1，否则 0，未配置密钥、桌面客户端等可选项仅 warn。
+
 | 文档 | 内容 |
 | --- | --- |
 | [快速上手](quickstart.md) | 离线原创演示工程，检查、修复副本、复检及 HTML 报告 |

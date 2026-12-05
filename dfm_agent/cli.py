@@ -311,6 +311,8 @@ def stats(board):
 def _main():
     parser = argparse.ArgumentParser(prog="python -m dfm_agent")
     sub = parser.add_subparsers(dest="command", required=True)
+    p_doctor = sub.add_parser("doctor", help="检查 Python、可选依赖、Codex、桌面客户端、密钥及示例目录")
+    p_doctor.add_argument("--format", choices=["table", "json"], default="table", help="输出格式（默认 table）")
     p_try = sub.add_parser("try", help="离线生成演示工程并体验检查、修复、预览与报告全流程")
     p_try.add_argument("-o", "--output", default="out", help="演示输出目录（默认 out/）")
     p_try.add_argument("--format", choices=["eprj2", "eprj3"], default="eprj2", help="演示工程格式（默认 eprj2）")
@@ -402,6 +404,12 @@ def _main():
         )
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
+    if args.command == "doctor":
+        from dfm_agent.doctor import diagnose, format_table
+
+        report = diagnose()
+        print(json.dumps(report, ensure_ascii=False, indent=2) if args.format == "json" else format_table(report))
+        raise SystemExit(1 if report["status"] == "fail" else 0)
     if args.command == "rules":
         catalog = _rule_catalog(args.profile, args.edge)
         print(json.dumps(catalog, ensure_ascii=False, indent=2) if args.format == "json" else _rules_text(catalog))

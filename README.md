@@ -45,6 +45,8 @@
 
 在仓库根目录执行（Python 3.10+）：
 
+环境自检：`dfm-agent doctor`（默认表格），或 `dfm-agent doctor --format json`；有 fail 退出 1，否则 0；可选项缺失为 warn，密钥仅显示 set/unset。
+
 1. 安装：`pip install -e .`
 2. 运行 EPRJ3 离线演示：`dfm-agent try --format eprj3 -o out/`。
 3. 用浏览器打开 `out/report.html`。
