@@ -1,0 +1,103 @@
+{
+  "source_url": "https://www.jlc.com/portal/vtechnology.html",
+  "supported_copper": [
+    "1oz",
+    "0.5oz",
+    "0.33oz",
+    "1/3oz"
+  ],
+  "note": "FPC表，2026-12-05用户核对原文。未明确的极限为null，不继承PCB极限；cnc/vcut共用FPC成型值，不表示支持V割。",
+  "overrides": {
+    "min_track_width": {
+      "copper_thresholds_mm": {
+        "1oz": 0.1016,
+        "0.5oz": 0.0889,
+        "0.33oz": 0.0762,
+        "1/3oz": 0.0762
+      },
+      "copper_limits_mm": {
+        "0.33oz": 0.0508,
+        "1/3oz": 0.0508
+      },
+      "note": "FPC线宽：12µm推荐3mil、极限2mil；18µm推荐3.5mil；35µm推荐4mil，后两档独立极限未明确。"
+    },
+    "min_clearance": {
+      "copper_thresholds_mm": {
+        "1oz": 0.1016,
+        "0.5oz": 0.0889,
+        "0.33oz": 0.0762,
+        "1/3oz": 0.0762
+      },
+      "copper_limits_mm": {
+        "0.33oz": 0.0508,
+        "1/3oz": 0.0508
+      },
+      "note": "FPC线距：12µm推荐3mil、极限2mil；18µm推荐3.5mil；35µm推荐4mil，后两档独立极限未明确。"
+    },
+    "min_via_hole": {
+      "threshold_mm": 0.3,
+      "profile_limits_mm": {
+        "2layer": 0.1,
+        "4layer": 0.15,
+        "6layer": 0.15
+      },
+      "note": "FPC常规推荐孔径0.30；双面极限0.10，多层极限0.15。"
+    },
+    "min_via_annular_ring": {
+      "threshold_mm": 0.125,
+      "min_diameter_mm": 0.55,
+      "limit_mm": 0.1,
+      "profile_limit_min_diameters_mm": {
+        "2layer": 0.3,
+        "4layer": 0.35,
+        "6layer": 0.35
+      },
+      "limit_note": "FPC 外径须比内径大0.2mm；双面极限0.10/0.30，多层0.15/0.35。",
+      "note": "FPC常规推荐0.30/0.55；名义焊环0.125，按实际孔径换算外径要求。",
+      "min_annular_ring_mm": 0.1
+    },
+    "min_pth_annular_ring": {
+      "threshold_mm": 0.25,
+      "limit_mm": 0.18,
+      "note": "FPC有铜插件孔焊环推荐0.25，极限0.18；未区分镀铜及槽孔时需复核。"
+    },
+    "pad_track_clearance": {
+      "threshold_mm": 0.15,
+      "limit_mm": 0.15,
+      "limit_note": "FPC 开窗焊盘到线至少0.15mm；当前以铜盘近似，尚未建模实际开窗。",
+      "note": "FPC开窗焊盘到线至少0.15；以铜盘形状和投影点近似，未建模实际开窗。"
+    },
+    "copper_to_board_edge": {
+      "threshold_mm": 0.3,
+      "limit_mm": 0.3,
+      "note": "FPC走线和焊盘距板边至少0.30；现有几何覆盖范围见规则文档。"
+    },
+    "via_board_edge": {
+      "threshold_mm": 0.3,
+      "limit_mm": 0.3,
+      "limit_note": "将FPC铜焊盘距板边0.3mm用于过孔铜盘。",
+      "note": "FPC铜焊盘距板边至少0.30；本规则用于过孔铜盘。"
+    },
+    "min_silk_width": {
+      "limit_mm": 0.1
+    },
+    "min_silk_height": {
+      "limit_mm": 1.0
+    },
+    "silk_pad_overlap": {
+      "limit_mm": 0.15
+    }
+  },
+  "extra_rules": [
+    {
+      "id": "via_track_clearance",
+      "kind": "via_track",
+      "threshold_mm": 0.1,
+      "limit_mm": 0.1,
+      "source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "severity": "warning",
+      "note": "FPC过孔外径到异网走线铜边至少0.1mm。"
+    }
+  ]
+}

@@ -76,8 +76,13 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 
 ## FPC 工艺
 
-[嘉立创柔性板工艺页](https://jlcpcb.com/pcb-fabrication/flexible-pcb)列出的最小线宽/线距为：12µm（1/3oz）3/3mil，页面另列绝对极限2/2mil；18µm（0.5oz）3.5/3.5mil；35µm（1oz）4/4mil。规则引擎的 `--process fpc` 会按 `--copper` 将 `min_track_width` 与 `min_clearance` 设为建议值：1/3oz 为0.0762mm、0.5oz 为0.0889mm、1oz 为0.1016mm。绝对极限不作为常规告警阈值，页面未列出的铜厚会拒绝处理。其他规则仍用现有通用阈值；这不是完整的FPC制造检查。
-
+FPC 数值以用户已核对的[嘉立创工艺能力页 FPC 表](https://www.jlc.com/portal/vtechnology.html)原文为准。
+`dfm_agent/rules/fpc.json` 独立覆盖工艺配置：12µm（1/3oz、0.33oz）推荐3/3mil、极限2/2mil；
+18µm（0.5oz）推荐3.5/3.5mil；35µm（1oz）推荐4/4mil，后两档未明确独立极限，保持null。
+常规过孔推荐0.30/0.55mm，双面极限0.10/0.30mm，多层极限0.15/0.35mm，外径比内径至少大0.20mm。
+插件孔焊环推荐0.25、极限0.18；过孔外径到线0.10，开窗焊盘到线0.15；走线及焊盘到板边0.30；字符同PCB。
+未确认的FPC极限不会继承PCB值。2oz明确拒绝；cnc/vcut均使用FPC成型0.30，参数可解析不表示FPC支持V割。
+现有英文柔性板链接保留为线宽/线距推荐值的历史引用，所有新增极限引用中文能力页。
 例如：`python -m dfm_agent check <工程> --process fpc --copper 0.5oz`。检查器不会从工程猜铜厚；请按订单叠层显式提供。FPC补强示例 `samples/fpc-reinforcement/check.json` 本次采用 auto + standard + cnc 通用基线并标注 `process_note`；解析器检测到26个铜层，自动采用6layer并输出叠层复核提示，不能将该基线结果解释成FPC工艺通过。
 
 ## 本次样例结果
@@ -132,7 +137,7 @@ quickstart、彩色丝印、FPC补强的 `check.json` 于2026-12-04 按默认 au
 `limit_source_url=null`，包括钻孔到板边近似、禁止区域、板框外对象和孤立线筛查。
 分级不消除现有几何近似和解析局限。中文字高/笔画低于能力值可能印不出来；字符到露铜焊盘低于能力值会掏空字符。
 
-| 规则/适用工艺 | 推荐值（mm，保持原配置） | 加工极限（mm） |
+| 规则/适用工艺 | 推荐值（mm，PCB保持原配置） | 加工极限（mm） |
 | --- | --- | --- |
 | 1oz 线宽/线距，2层 / 4、6层 | 0.127 / 0.09 | 0.10 / 0.09 |
 | 2oz 线宽/线距，2层 / 4、6层 | 0.20 | 0.16 / 0.15 |
@@ -156,10 +161,74 @@ quickstart、彩色丝印、FPC补强的 `check.json` 于2026-12-04 按默认 au
 2oz能力值0.20高于旧推荐配置0.13；为兼容不扩充命中范围，仅给原已命中的记录分级。
 BGA专用0.09与局部3mil条件未被自动识别，不自动放宽普通规则。
 1oz专用焊盘线距、插件孔焊环不外推至其他铜厚；未知线宽/线距铜厚无极限。
-FPC线宽/线距沿用原工艺配置，摘录没有FPC加工极限，故该两规则极限为null。
-其他FPC规则仍沿用原配置适用性，需复核具体柔性板工艺。
+FPC使用独立工艺覆盖；已确认极限、未知项及铜厚支持范围见下方逐档矩阵。
 
 `check` JSON直接带上述字段；SARIF `results[].level` 随命中severity映射，完整证据在
 `results[].properties`；text摘要分别计数“低于极限 N 条 / 低于推荐 M 条”，明细含两档阈值及后果。
 HTML清单显示分级、后果和极限，来源表列出推荐及能力依据。
 `rules` JSON保留原`threshold`并增加`threshold_mm`、`limit`、`limit_mm`和`limit_source_url`，text补充极限依据。
+
+
+## 逐档阈值核对矩阵（2026-12-05）
+
+每格为 **threshold / limit**，单位mm（锐角为°）；`null`表示无独立加工极限依据，`—`表示该工艺无此规则，
+`拒绝`表示整档不受支持。单个数对同时适用于cnc/vcut；有差异则分别写C（cnc）、V（vcut）。
+FPC列内双面/多层差异单独标明，多层同时包括4layer与6layer。
+该表覆盖全部配置规则及所有层数×成型×铜厚组合，额外列出FPC受支持的薄铜档。
+
+来源：S＝提供摘录内服务指引推荐值（[serviceGuide](https://www.jlc.com/portal/1/serviceGuide)）；
+P＝提供的本地PCB权威摘录 `jlc_vtechnology_2026-12-05.md`（[能力页](https://www.jlc.com/portal/vtechnology.html)）；
+F＝用户已核对的同页FPC原文；H＝已有配置的推荐/几何/经验值，不新增官方数值断言。
+来源列按“threshold；limit”给出，FPC明确覆盖用F，其他FPC推荐仍为原配置H。
+PCB推荐值保留现有兼容口径；所有非null极限仅取P/F。
+
+| 规则 | 2layer 1oz | 2layer 2oz | 4layer 1oz | 4layer 2oz | 6layer 1oz | 6layer 2oz | FPC 1oz | FPC 2oz | FPC 0.5oz | FPC 12µm | 来源（推荐；极限） |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `solder_mask_bridge` | 0.1 / 0.1 | 0.13 / 0.2 | 0.1 / 0.1 | 0.13 / 0.2 | 0.1 / 0.1 | 0.13 / 0.2 | 0.1 / null | 拒绝 | 0.1 / null | 0.1 / null | PCB H；P / FPC H；null |
+| `silk_outside_board` | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 拒绝 | 0 / null | 0 / null | H；null |
+| `silk_on_board_edge` | 0.2 / null | 0.2 / null | 0.2 / null | 0.2 / null | 0.2 / null | 0.2 / null | 0.2 / null | 拒绝 | 0.2 / null | 0.2 / null | H；null |
+| `keepout_violation` | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 0 / null | 拒绝 | 0 / null | 0 / null | H；null |
+| `min_track_width` | 0.127 / 0.1 | 0.2 / 0.16 | 0.09 / 0.09 | 0.2 / 0.15 | 0.09 / 0.09 | 0.2 / 0.15 | 0.1016 / null | 拒绝 | 0.0889 / null | 0.0762 / 0.0508 | PCB S；P / FPC F；F或null |
+| `min_clearance` | 0.127 / 0.1 | 0.2 / 0.16 | 0.09 / 0.09 | 0.2 / 0.15 | 0.09 / 0.09 | 0.2 / 0.15 | 0.1016 / null | 拒绝 | 0.0889 / null | 0.0762 / 0.0508 | PCB S；P / FPC F；F或null |
+| `min_via_hole` | 0.3 / 0.15 | 0.3 / 0.15 | 0.2 / 0.15 | 0.2 / 0.15 | 0.2 / 0.15 | 0.2 / 0.15 | 双面 0.3 / 0.1；多层 0.3 / 0.15 | 拒绝 | 双面 0.3 / 0.1；多层 0.3 / 0.15 | 双面 0.3 / 0.1；多层 0.3 / 0.15 | PCB S；P / FPC F；F |
+| `min_via_annular_ring` | 0.1 / 0.05 | 0.1 / 0.05 | 0.125 / 0.05 | 0.125 / 0.05 | 0.125 / 0.05 | 0.125 / 0.05 | 0.125 / 0.1 | 拒绝 | 0.125 / 0.1 | 0.125 / 0.1 | PCB S推导；P推导 / FPC F推导；F推导 |
+| `min_silk_width` | 0.15 / 0.1 | 0.15 / 0.1 | 0.15 / 0.1 | 0.15 / 0.1 | 0.15 / 0.1 | 0.15 / 0.1 | 0.15 / 0.1 | 拒绝 | 0.15 / 0.1 | 0.15 / 0.1 | PCB H；P / FPC H；F（同PCB） |
+| `min_silk_height` | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 1 / 1 | 拒绝 | 1 / 1 | 1 / 1 | PCB H；P / FPC H；F（同PCB） |
+| `copper_to_board_edge` | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | 0.3 / 0.3 | 拒绝 | 0.3 / 0.3 | 0.3 / 0.3 | PCB H；P / FPC F；F |
+| `via_hole_spacing` | 0.254 / 0.2 | 0.254 / 0.2 | 0.254 / 0.2 | 0.254 / 0.2 | 0.254 / 0.2 | 0.254 / 0.2 | 0.254 / null | 拒绝 | 0.254 / null | 0.254 / null | PCB S；P / FPC H；null |
+| `pth_hole_spacing` | 0.45 / 0.45 | 0.45 / 0.45 | 0.45 / 0.45 | 0.45 / 0.45 | 0.45 / 0.45 | 0.45 / 0.45 | 0.45 / null | 拒绝 | 0.45 / null | 0.45 / null | PCB S；P / FPC H；null |
+| `pad_track_clearance` | 0.127 / 0.1 | 0.127 / null | 0.127 / 0.1 | 0.127 / null | 0.127 / 0.1 | 0.127 / null | 0.15 / 0.15 | 拒绝 | 0.15 / 0.15 | 0.15 / 0.15 | PCB S；P（仅1oz） / FPC F；F |
+| `silk_pad_overlap` | 0.15 / 0.15 | 0.15 / 0.15 | 0.15 / 0.15 | 0.15 / 0.15 | 0.15 / 0.15 | 0.15 / 0.15 | 0.15 / 0.15 | 拒绝 | 0.15 / 0.15 | 0.15 / 0.15 | PCB H；P / FPC H；F（同PCB） |
+| `drill_to_board_edge` | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | 拒绝 | C 0.3 / null；V 0.4 / null | C 0.3 / null；V 0.4 / null | H；null |
+| `via_board_edge` | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | C 0.3 / 0.2；V 0.4 / 0.4 | 0.3 / 0.3 | 拒绝 | 0.3 / 0.3 | 0.3 / 0.3 | PCB H；P / FPC F；F（铜盘类推） |
+| `acute_trace_angle` | 90 / null | 90 / null | 90 / null | 90 / null | 90 / null | 90 / null | 90 / null | 拒绝 | 90 / null | 90 / null | H；null |
+| `isolated_short_trace` | 1 / null | 1 / null | 1 / null | 1 / null | 1 / null | 1 / null | 1 / null | 拒绝 | 1 / null | 1 / null | H；null |
+| `min_pth_annular_ring` | 0.25 / 0.18 | 0.25 / null | 0.25 / 0.15 | 0.25 / null | 0.25 / 0.15 | 0.25 / null | 0.25 / 0.18 | 拒绝 | 0.25 / 0.18 | 0.25 / 0.18 | PCB H；P（仅1oz） / FPC F；F |
+| `via_track_clearance` | — | — | — | — | — | — | 0.1 / 0.1 | 拒绝 | 0.1 / 0.1 | 0.1 / 0.1 | F；F |
+
+过孔焊环列是名义值，运行时按实际孔径d换算：PCB推荐 `max(0,(D推荐−d)/2)`，
+极限 `max(0.05,(0.25−d)/2)`；FPC推荐 `max(0.10,(0.55−d)/2)`，
+极限 `max(0.10,(D极限−d)/2)`，其中双面D极限=0.30，多层=0.35。
+目录中的FPC外径约束见 `limit_min_diameter_mm`；12µm的 `0.33oz` 是 `1/3oz` 别名。
+
+FPC `pad_track_clearance` 用铜盘近似开窗焊盘，尚未建模开窗扩展；`via_board_edge` 将铜焊盘板边值用于过孔铜盘。
+PCB 2oz阻焊桥保留推荐0.13，能力页焊盘间距极限0.20；两者物理含义及命中范围兼容限制见上文。
+FPC未知极限（阻焊桥、两种孔间距、孔壁板边、启发式等）均为null，不把PCB值外推为FPC制造极限。
+普通比较容差1e-6mm，走线对间距为吸收原生坐标量化沿用1e-5mm；精确极限不会分为below_limit。
+
+本次修正列表：
+
+- FPC原先仅覆盖线宽/线距推荐值；现增加12µm极限0.0508，并保留18/35µm极限null。
+- FPC过孔各层推荐统一0.30/0.55，极限按双面0.10/0.30、多层0.15/0.35，并约束外径差至少0.20（包含大孔径时推荐外径不再起约束的情况）。
+- FPC插件孔焊环改为0.25/0.18；盘线距改为0.15/0.15，标注铜盘近似开窗。
+- 新增仅FPC启用的过孔外径到异网线规则0.10/0.10。
+- FPC走线/铜盘到板边统一0.30/0.30，字符极限0.10/1.0/0.15；不受PCB成型及铜厚极限覆盖影响。
+- 清除未知FPC极限的PCB继承值及来源，避免将硬板能力误报为柔性板能力。
+- PCB多层1oz线宽/线距0.09、2oz双面0.16/多层0.15、V割板边0.40、过孔孔边间距0.20、
+  插件孔双面/多层极限0.18/0.15已正确，本次保持并增加逐档参数化回归。
+
+PCB多层1oz插件孔焊环：能力摘录建议0.20、极限0.15；当前推荐阈值保留历史更保守的0.25，
+矩阵将其标为H，不能把0.25说成能力页多层建议原文。
+`drill_to_board_edge` 目录阈值仍为历史近似C 0.30 / V 0.40，运行时优先借用已解析铜边规则；
+因此FPC实际使用0.30，极限仍为null。新规则 `via_track_clearance` 仅随FPC加载，
+现有 `rules` CLI只列standard/1oz目录，FPC与2oz的完整解析结果以本矩阵及 `load_rules` 为准。

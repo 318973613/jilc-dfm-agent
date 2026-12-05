@@ -140,3 +140,35 @@ def test_check_tier_limit_filters_outputs(tmp_path, output_format):
     assert "below_recommended" not in output
     if output_format == "json":
         assert all(v["tier"] == "below_limit" for v in json.loads(output)["violations"])
+
+
+@pytest.mark.parametrize('profile,line,pth', [('2layer', .1, .18), ('4layer', .09, .15), ('6layer', .09, .15)])
+@pytest.mark.parametrize('edge,edge_limit', [('cnc', .2), ('vcut', .4)])
+def test_catalog_limits_match_authoritative_profile_and_edge(profile, line, pth, edge, edge_limit):
+    result = invoke('rules', '--profile', profile, '--edge', edge, '--format', 'json')
+    assert result.returncode == 0, result.stderr
+    rows = {r['id']: r for r in json.loads(result.stdout)['rules']}
+    for key, expected in {
+        'min_track_width': line, 'min_clearance': line, 'min_pth_annular_ring': pth,
+        'via_hole_spacing': .2, 'copper_to_board_edge': edge_limit, 'via_board_edge': edge_limit,
+    }.items():
+        assert rows[key]['limit_mm'] == rows[key]['limit'] == expected
+        assert rows[key]['limit_source_url'] == 'https://www.jlc.com/portal/vtechnology.html'
+
+
+@pytest.mark.parametrize('profile,hole_limit', [('2layer', .1), ('4layer', .15), ('6layer', .15)])
+@pytest.mark.parametrize('copper,width_limit', [('1/3oz', .0508), ('0.5oz', None), ('1oz', None)])
+def test_check_cli_fpc_capability_evidence(tmp_path, profile, hole_limit, copper, width_limit):
+    from dfm_agent.models import Board, Track, Via
+
+    project = tmp_path / 'fpc.json'
+    Board(tracks=[Track(.04, 1, 'A', [(0, 0), (2, 0)])],
+          vias=[Via(.08, .28, 'A', (5, 5))]).to_json(project)
+    result = invoke('check', str(project), '--profile', profile, '--process', 'fpc', '--copper', copper)
+    assert result.returncode == 0, result.stderr
+    rows = {r['rule_id']: r for r in json.loads(result.stdout)['violations']}
+    assert rows['min_track_width']['limit_mm'] == width_limit
+    assert rows['min_track_width']['tier'] == ('below_recommended' if width_limit is None else 'below_limit')
+    assert rows['min_via_hole']['limit_mm'] == hole_limit
+    assert rows['min_via_hole']['tier'] == 'below_limit'
+    assert rows['min_via_annular_ring']['limit_min_diameter_mm'] == (.3 if profile == '2layer' else .35)

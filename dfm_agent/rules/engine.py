@@ -270,6 +270,11 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
         raise ValueError("unknown board process")
     path = Path(rules_path) if rules_path else Path(__file__).with_name("jlc_default.json")
     config = json.loads(path.read_text(encoding="utf-8"))
+    fpc = None
+    if process == "fpc":
+        fpc = json.loads(Path(__file__).with_name("fpc.json").read_text(encoding="utf-8"))
+        if copper.lower() not in fpc["supported_copper"]:
+            raise ValueError(f"FPC 工艺不支持铜厚参数：{copper}")
     selected = []
     for original in config["rules"]:
         if layers not in original["layers"] or original["copper"] not in ("any", copper):
@@ -287,16 +292,34 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
             r["limit_mm"] = None
         if "min_diameter_mm" in r:
             r["min_diameter_mm"] = r.get("profile_min_diameters_mm", {}).get(f"{layers}layer", r["min_diameter_mm"])
-        if process == "fpc" and r["kind"] in ("track_width", "clearance"):
-            fpc_limits = {"1oz": 0.1016, "0.5oz": 0.0889, "0.33oz": 0.0762, "1/3oz": 0.0762}
-            if copper.lower() not in fpc_limits:
-                raise ValueError(f"FPC 工艺不支持铜厚参数：{copper}")
-            r["threshold_mm"] = fpc_limits[copper.lower()]
-            r["source_url"] = "https://jlcpcb.com/pcb-fabrication/flexible-pcb"
+        if fpc is not None:
+            # Process overrides are resolved independently: unknown FPC capabilities
+            # must never fall back to rigid-board limits or diameter constraints.
             r["limit_mm"] = None
+            r.pop("limit_min_diameter_mm", None)
+            r.pop("limit_note", None)
+            override = fpc["overrides"].get(r["id"], {})
+            r.update(override)
+            for field, key in (("threshold_mm", "profile_thresholds_mm"),
+                               ("limit_mm", "profile_limits_mm"),
+                               ("limit_min_diameter_mm", "profile_limit_min_diameters_mm")):
+                value = override.get(key, {})
+                if field in r or value:
+                    r[field] = value.get(f"{layers}layer", r.get(field))
+            r["threshold_mm"] = override.get("copper_thresholds_mm", {}).get(copper.lower(), r["threshold_mm"])
+            r["limit_mm"] = override.get("copper_limits_mm", {}).get(copper.lower(), r["limit_mm"])
+            if override:
+                r["source_url"] = fpc["source_url"]
+                r["limit_source_url"] = fpc["source_url"]
+            if r["kind"] in ("track_width", "clearance"):
+                # Preserve the existing recommendation citation; capability evidence
+                # comes from the user-verified Chinese FPC table.
+                r["source_url"] = "https://jlcpcb.com/pcb-fabrication/flexible-pcb"
         if r["limit_mm"] is None:
             r["limit_source_url"] = None
         selected.append(r)
+    if fpc is not None:
+        selected.extend(dict(rule) for rule in fpc["extra_rules"])
     return layers, selected
 
 
@@ -550,7 +573,8 @@ def check(
         if "via_ring" in rules:
             rule = dict(rules["via_ring"])
             if "min_diameter_mm" in rule:
-                rule["threshold_mm"] = max(0.0, (rule["min_diameter_mm"] - v.hole) / 2)
+                rule["threshold_mm"] = max(rule.get("min_annular_ring_mm", 0.0),
+                                           (rule["min_diameter_mm"] - v.hole) / 2)
             if rule.get("limit_min_diameter_mm") is not None and rule.get("limit_mm") is not None:
                 rule["limit_mm"] = max(rule["limit_mm"], (rule["limit_min_diameter_mm"] - v.hole) / 2)
             add(rule, f"via:{i}", (v.diameter - v.hole) / 2, v.xy)
@@ -597,6 +621,13 @@ def check(
                     p.xy,
                     "minimum pad dimension approximation; slot orientation unavailable",
                 )
+    if "via_track" in rules:
+        for vi, via in enumerate(board.vias):
+            for ti, track in enumerate(board.tracks):
+                if via.net and track.net and via.net != track.net:
+                    gap = min((_point_segment(via.xy, a, b) for a, b in tracks[ti]), default=float("inf"))
+                    gap -= (via.diameter + track.width) / 2
+                    add(rules["via_track"], f"via:{vi}/track:{ti}", gap, via.xy)
     if "pad_track" in rules:
         for pi, p in enumerate(board.pads):
             for ti, t in enumerate(board.tracks):

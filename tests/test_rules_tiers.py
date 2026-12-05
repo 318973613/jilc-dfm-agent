@@ -85,3 +85,145 @@ def test_bridge_tier_uses_unrounded_gap_at_tolerance_boundary():
     finding = next(v for v in check(board)['violations'] if v['rule_id'] == 'solder_mask_bridge')
     assert finding['measured_mm'] == .099999
     assert finding['tier'] == 'below_limit' and finding['severity'] == 'error'
+
+
+PROFILES = ['2layer', '4layer', '6layer']
+CAPABILITY_SOURCE = 'https://www.jlc.com/portal/vtechnology.html'
+
+
+@pytest.mark.parametrize('profile', PROFILES)
+@pytest.mark.parametrize('edge', ['cnc', 'vcut'])
+@pytest.mark.parametrize('copper', ['1oz', '2oz'])
+def test_rigid_complete_capability_matrix(profile, edge, copper):
+    multi = profile != '2layer'
+    thick = copper == '2oz'
+    line = (.15 if multi else .16) if thick else (.09 if multi else .1)
+    expected = {
+        'min_track_width': line, 'min_clearance': line,
+        'min_via_hole': .15, 'min_via_annular_ring': .05,
+        'min_pth_annular_ring': None if thick else (.15 if multi else .18),
+        'pad_track_clearance': None if thick else .1,
+        'via_hole_spacing': .2, 'pth_hole_spacing': .45,
+        'min_silk_width': .1, 'min_silk_height': 1., 'silk_pad_overlap': .15,
+        'copper_to_board_edge': .4 if edge == 'vcut' else .2,
+        'via_board_edge': .4 if edge == 'vcut' else .2,
+        'solder_mask_bridge': .2 if thick else .1,
+        'drill_to_board_edge': None, 'silk_on_board_edge': None, 'silk_outside_board': None,
+        'keepout_violation': None, 'acute_trace_angle': None, 'isolated_short_trace': None,
+    }
+    _, rules = load_rules(profile=profile, edge=edge, copper=copper)
+    assert {r['id']: r['limit_mm'] for r in rules} == expected
+    assert all(r['limit_source_url'] == (CAPABILITY_SOURCE if expected[r['id']] is not None else None)
+               for r in rules)
+
+
+@pytest.mark.parametrize('profile', PROFILES)
+@pytest.mark.parametrize('edge', ['cnc', 'vcut'])
+@pytest.mark.parametrize('copper,width,limit', [
+    ('1oz', .1016, None), ('0.5oz', .0889, None),
+    ('1/3oz', .0762, .0508), ('0.33oz', .0762, .0508),
+])
+def test_fpc_complete_threshold_and_capability_matrix(profile, edge, copper, width, limit):
+    _, selected = load_rules(profile=profile, edge=edge, copper=copper, process='fpc')
+    rules = {r['id']: r for r in selected}
+    expected = {
+        'min_track_width': limit, 'min_clearance': limit,
+        'min_via_hole': .1 if profile == '2layer' else .15,
+        'min_via_annular_ring': .1, 'min_pth_annular_ring': .18,
+        'pad_track_clearance': .15, 'via_track_clearance': .1,
+        'copper_to_board_edge': .3, 'via_board_edge': .3,
+        'min_silk_width': .1, 'min_silk_height': 1., 'silk_pad_overlap': .15,
+        'solder_mask_bridge': None, 'via_hole_spacing': None, 'pth_hole_spacing': None,
+        'drill_to_board_edge': None, 'silk_on_board_edge': None, 'silk_outside_board': None,
+        'keepout_violation': None, 'acute_trace_angle': None, 'isolated_short_trace': None,
+    }
+    assert {key: r['limit_mm'] for key, r in rules.items()} == expected
+    for key in ('min_track_width', 'min_clearance'):
+        assert rules[key]['threshold_mm'] == width
+    for key, threshold in {
+        'min_via_hole': .3, 'min_via_annular_ring': .125, 'min_pth_annular_ring': .25,
+        'pad_track_clearance': .15, 'via_track_clearance': .1,
+        'copper_to_board_edge': .3, 'via_board_edge': .3,
+    }.items():
+        assert rules[key]['threshold_mm'] == threshold
+    assert rules['min_via_annular_ring']['min_diameter_mm'] == .55
+    assert rules['min_via_annular_ring']['limit_min_diameter_mm'] == (.3 if profile == '2layer' else .35)
+    assert all(r['limit_source_url'] == (CAPABILITY_SOURCE if expected[key] is not None else None)
+               for key, r in rules.items())
+
+
+@pytest.mark.parametrize('profile', PROFILES)
+@pytest.mark.parametrize('hole', [.08, .1, .15, .2, .4, .5])
+@pytest.mark.parametrize('delta,tier', [(-4e-6, 'below_limit'), (0, 'below_recommended')])
+def test_fpc_via_ring_enforces_both_outer_diameter_and_diameter_difference(profile, hole, delta, tier):
+    outer = max(hole + .2, .3 if profile == '2layer' else .35)
+    board = Board(vias=[Via(hole, outer + delta, 'A', (0, 0))])
+    findings = [v for v in check(board, profile=profile, process='fpc')['violations']
+                if v['rule_id'] == 'min_via_annular_ring']
+    if hole >= .4 and delta == 0:
+        assert not findings
+        return
+    finding, = findings
+    assert finding['tier'] == tier
+    assert finding['limit'] == pytest.approx((outer - hole) / 2)
+
+
+@pytest.mark.parametrize('profile', PROFILES)
+@pytest.mark.parametrize('copper', ['1oz', '2oz'])
+def test_fpc_rejects_unsupported_two_ounce_without_affecting_rigid(profile, copper):
+    if copper == '2oz':
+        with pytest.raises(ValueError, match='FPC 工艺不支持铜厚'):
+            load_rules(profile=profile, copper=copper, process='fpc')
+    else:
+        load_rules(profile=profile, copper=copper, process='fpc')
+    load_rules(profile=profile, copper=copper)
+
+
+@pytest.mark.parametrize('rule_id,limit', [
+    ('min_track_width', .0508), ('min_clearance', .0508),
+    ('min_via_hole', .1), ('min_pth_annular_ring', .18),
+    ('pad_track_clearance', .15), ('via_track_clearance', .1),
+    ('copper_to_board_edge', .3), ('via_board_edge', .3),
+    ('min_silk_width', .1), ('min_silk_height', 1.), ('silk_pad_overlap', .15),
+])
+@pytest.mark.parametrize('delta', [-2e-5, 0, 2e-5])
+def test_fpc_geometry_at_capability_boundaries(rule_id, limit, delta):
+    from dfm_agent.models import Pad, Text
+
+    gap = limit + delta
+    board = Board()
+    if rule_id == 'min_track_width':
+        board.tracks = [Track(gap, 1, 'A', [(2, 2), (4, 2)])]
+    elif rule_id == 'min_clearance':
+        board.tracks = [Track(.2, 1, 'A', [(2, 2), (4, 2)]),
+                        Track(.2, 1, 'B', [(2, 2.2 + gap), (4, 2.2 + gap)])]
+    elif rule_id == 'min_via_hole':
+        board.vias = [Via(gap, .55, 'A', (2, 2))]
+    elif rule_id == 'min_pth_annular_ring':
+        board.pads = [Pad('A', 12, (2, 2), 'ROUND', .3 + 2 * gap, .3 + 2 * gap, .3)]
+    elif rule_id in ('pad_track_clearance', 'via_track_clearance'):
+        board.tracks = [Track(.2, 1, 'B', [(1, 2.6 + gap), (3, 2.6 + gap)])]
+        if rule_id == 'pad_track_clearance':
+            board.pads = [Pad('A', 1, (2, 2), 'ROUND', 1, 1)]
+        else:
+            board.vias = [Via(.3, 1, 'A', (2, 2))]
+    elif rule_id in ('copper_to_board_edge', 'via_board_edge'):
+        board.board_outline = [[(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]]
+        if rule_id == 'copper_to_board_edge':
+            board.tracks = [Track(.2, 1, 'A', [(gap + .1, 2), (gap + .1, 4)])]
+        else:
+            board.vias = [Via(.3, .55, 'A', (gap + .275, 2))]
+    elif rule_id == 'min_silk_width':
+        board.texts = [Text(3, (2, 2), 'A', gap, 1)]
+    elif rule_id == 'min_silk_height':
+        board.texts = [Text(3, (2, 2), 'A', .15, gap)]
+    else:
+        board.pads = [Pad('A', 1, (2, 2), 'ROUND', 1, 1)]
+        board.texts = [Text(3, (2.575 + gap, 2), 'A', .15, 1)]
+    findings = [v for v in check(board, process='fpc', copper='1/3oz')['violations'] if v['rule_id'] == rule_id]
+    if delta < 0:
+        assert len(findings) == 1
+        assert findings[0]['tier'] == 'below_limit'
+        assert findings[0]['limit'] == pytest.approx(limit)
+    else:
+        assert all(v['tier'] == 'below_recommended' for v in findings)
