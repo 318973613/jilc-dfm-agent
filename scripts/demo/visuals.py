@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import os
@@ -26,12 +27,18 @@ MUTED = "#92a7c3"
 GRID = 8
 FPS = 30
 DURATION = 112
+TITLE_SECONDS = 0.3
+CROSSFADE_FRAMES = 12
 REPO = "https://github.com/318973613/jilc-dfm-agent"
 
 
 def ease(value):
     value = max(0, min(1, value))
     return value * value * (3 - 2 * value)
+
+
+def ease_out(value):
+    return 1 - (1 - max(0, min(1, value))) ** 3
 
 
 def load_timeline(path):
@@ -146,6 +153,7 @@ def collect(quickstart):
     run("check", ["check", "out/demo.eprj3", "--format", "text"])
     run("fix", ["fix", "out/demo.eprj3", "--dry-run", "--format", "text"])
     run("render", ["render", "out/demo.eprj3", "--check", "out/check_before.json", "-o", "out/board.svg"])
+    run("render_fixed", ["render", "out/demo_fixed.eprj3", "-o", "out/board_fixed.svg"])
     real = core.OUT / "work" / "quickstart"
     real.mkdir(parents=True, exist_ok=True)
     if not quickstart.is_file():
@@ -209,36 +217,124 @@ def screenshots(out):
     return result
 
 
-def board_layer(out, shots):
-    im = shell("每一条违规，都有位置", "真实 EPRJ3 几何  /  从检查证据定位到板上对象")
-    panel(im, (80, 272, 1840, 928))
-    if "board" not in shots:
-        text(im, (128, 400), "浏览器不可用：查看 work/one_command/out/board.svg", 32, ORANGE)
-        return im
-    # A close-up of the actual SVG, including its out-of-board trace and via.
-    board = shots["board"].resize((1056, 608))
-    im.paste(board, (104, 304))
-    tree = ET.parse(out / "board.svg")
-    group = next(e for e in tree.iter() if e.get("id") == "geometry")
-    tx, ty, sx, sy = map(float, re.findall(r"-?\d+(?:\.\d+)?", group.get("transform")))
+def board_evidence(out):
+    """Keep check measurements distinct from the dimensions changed by fix_apply."""
     violations = json.loads((out / "check_before.json").read_text())["violations"]
-    locations = list(dict.fromkeys(tuple(v["location"]) for v in violations if "location" in v))
-    for n, (x, y) in enumerate(locations):
-        px, py = 104 + (tx + x * sx) * 0.88, 304 + (ty + y * sy) * 0.8
-        ImageDraw.Draw(im).ellipse((px - 24, py - 24, px + 24, py + 24), outline=ORANGE, width=4)
-        text(im, (int(px + 32), int(py - 24)), f"{n + 1}", 28, ORANGE)
-    text(im, (1248, 376), "线宽低于规则阈值", 32, ORANGE)
-    text(im, (1248, 440), "过孔焊环不足", 32, ORANGE)
-    text(im, (1248, 552), "坐标来自 check_before.json", 22, MUTED)
-    text(im, (1248, 600), "自动修复后，仍需人工复核板边", 24, MUTED)
-    return im
+    actions = json.loads((out / "fix_apply.json").read_text())["verification"]["actions"]
+    by_target = {a["target"]: a for a in actions}
+    return [dict(v, repair=by_target[v["object"]]) for v in violations]
+
+
+def board_assets(out):
+    from playwright.sync_api import sync_playwright
+
+    images = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
+        page = browser.new_page(viewport={"width": 1200, "height": 760}, device_scale_factor=2)
+        for name in ("board.svg", "board_fixed.svg"):
+            page.goto((out / name).as_uri())
+            page.locator(".violation").evaluate_all("nodes => nodes.forEach(node => node.remove())")
+            png = page.locator("svg").screenshot()
+            images.append(Image.open(io.BytesIO(png)).convert("RGB").crop((48, 48, 1672, 1448)))
+        browser.close()
+    group = next(e for e in ET.parse(out / "board.svg").iter() if e.get("id") == "geometry")
+    transform = tuple(map(float, re.findall(r"-?\d+(?:\.\d+)?", group.get("transform"))))
+    return images, transform
+
+
+def board_phase(local, duration, count=4):
+    slot = duration / count
+    index = min(count - 1, max(0, int(local / slot)))
+    progress = max(0, min(1, (local - index * slot) / slot))
+    return index, progress, progress >= 0.72
+
+
+def draw_board(im, scene, local):
+    items = scene["evidence"]
+    index, progress, after = board_phase(local, scene["end"] - scene["start"], len(items))
+    item = items[index]
+    tx, ty, sx, sy = scene["transform"]
+    x, y = item["location"]
+    px, py = (tx + x * sx - 24) * 2, (ty + y * sy - 24) * 2
+    push = ease(progress / 0.70)
+    zoom = 1 + 3.4 * push
+    w, h = 1624 / zoom, 1400 / zoom
+    cx, cy = 812 + (px - 812) * push, 700 + (py - 700) * push
+    source = scene["boards"][int(after)]
+    view = source.transform(
+        (1056, 608),
+        Image.Transform.EXTENT,
+        (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),
+        Image.Resampling.BILINEAR,
+        fillcolor="#1b242d",
+    )
+    im.paste(view, (104, 304))
+    mx, my = 104 + (px - cx + w / 2) / w * 1056, 304 + (py - cy + h / 2) / h * 608
+    action = item["repair"]
+    applied = action["status"] == "applied"
+    color = GREEN if after and applied else (ORANGE if index % 2 else "#ff665c")
+    d = ImageDraw.Draw(im)
+    radius = 20 + 10 * (0.5 + 0.5 * math.sin(local * math.tau * 3))
+    d.ellipse((mx - radius, my - radius, mx + radius, my + radius), outline=color, width=4)
+    d.ellipse((mx - 13, my - 13, mx + 13, my + 13), outline=color, width=2)
+    labels = {**core.RULE_LABELS, "drill_to_board_edge": "孔壁到板边（近似）"}
+    text(im, (1216, 328), f"0{index + 1} / 04  ·  {'修复副本' if after else '修复前'}", 26, color)
+    text(im, (1216, 400), labels[item["rule_id"]], 34)
+    text(im, (1216, 472), f"测量  {item['measured_mm']:g} mm", 28, ORANGE)
+    text(im, (1216, 520), f"阈值  {item['threshold_mm']:g} mm", 28, MUTED)
+    if applied:
+        dimension = "线宽" if action["action"] == "widen_track" else "过孔直径"
+        text(im, (1216, 624), dimension + (" · 已写入副本" if after else " · 安全修复"), 28, color)
+        text(im, (1216, 680), f"{action['before']:g} → {action['after']:g} mm", 34, color)
+    else:
+        text(im, (1216, 624), "保留原几何 · 待人工复核", 28, ORANGE)
+        text(im, (1216, 680), "未执行自动移动", 26, MUTED)
+    text(im, (1216, 792), "check_before.json / fix_apply.json", 20, MUTED)
+    if item.get("approximation"):
+        text(im, (1216, 840), "借用铜到板边阈值 · 非官方孔壁限值", 20, ORANGE)
+
+
+def workflow_icon(im, x, y, step, color):
+    d = ImageDraw.Draw(im)
+    if step == 2:
+        d.rectangle((x, y, x + 64, y + 52), outline=color, width=3)
+        d.line((x + 32, y - 20, x + 32, y + 24), fill=color, width=4)
+        d.line((x + 18, y + 10, x + 32, y + 24, x + 46, y + 10), fill=color, width=4)
+    else:
+        d.rounded_rectangle((x, y, x + 56, y + 64), radius=6, outline=color, width=3)
+        if step == 0:
+            d.ellipse((x + 14, y + 14, x + 40, y + 40), outline=color, width=3)
+            d.line((x + 37, y + 37, x + 53, y + 53), fill=color, width=4)
+        else:
+            d.line((x + 12, y + 32, x + 25, y + 46, x + 47, y + 18), fill=color, width=4)
+
+
+def draw_workflow(im, scene, local):
+    active = scene["step"]
+    amount = ease_out(local / 0.65)
+    d = ImageDraw.Draw(im)
+    for i, label in enumerate(["原生 DRC", "修复后复验", "Gerber 导出"]):
+        x = 80 + i * 592
+        color = CYAN if i < active else (GREEN if i == active else MUTED)
+        if i == active:
+            d.rounded_rectangle((x, 360, x + 552, 728), radius=24, outline=color, width=3)
+            d.line((x + 24, 720, x + 24 + int(504 * amount), 720), fill=color, width=5)
+        workflow_icon(im, x + 40, 420, i, color)
+        text(im, (x + 144, 408), f"0{i + 1}", 64, color)
+        text(im, (x + 40, 568), label, 36, color)
+        text(im, (x + 40, 640), "待桌面实录", 24, ORANGE)
+        if i < 2:
+            text(im, (x + 556, 504), "→", 32, color)
 
 
 def build_scenes(ev, out, shots):
     scenes = []
 
     def add(start, end, image, mode="", command=""):
-        scenes.append(dict(start=start, end=end, image=image, mode=mode, command=command))
+        scenes.append(
+            dict(start=start, end=end, image=image, mode=mode, command=command, heading=image.crop((80, 88, 1840, 248)))
+        )
 
     def term(start, end, key, title, detail):
         im, cmd = terminal(title, detail, *ev[key])
@@ -275,7 +371,11 @@ def build_scenes(ev, out, shots):
     term(26.2, 33.6, "stats", "真实示例工程，先看全貌", "嘉立创专业版快速入门工程  /  实际运行 stats")
     term(33.6, 38.4, "real_check", "工艺规则，逐项检查", "线宽 / 间距 / 焊环 / 板边")
     term(38.4, 43.2, "real_fix", "修复先试算，闸门再决策", "dry-run 的真实输出  /  未通过的动作留给人工")
-    add(43.2, 48.7, board_layer(out, shots), "board")
+    board = shell("每一条违规，都有位置", "真实板图推进 / 四处依次定位 / 同位置切换修复副本")
+    panel(board, (80, 272, 1840, 928))
+    add(43.2, 48.7, board, "board")
+    boards, transform = board_assets(out)
+    scenes[-1].update(boards=boards, transform=transform, evidence=board_evidence(out))
     add(48.7, 56.7, report)
     bench = shell("七类规则，经变异样本验证", "来源：benchmarks/results.json  /  检出率为标注样本召回率")
     data = json.loads((core.ROOT / "benchmarks/results.json").read_text())["aggregate"]
@@ -315,21 +415,16 @@ def build_scenes(ev, out, shots):
         (93.2, 100, "桌面验收 · 修复后复验", "保存副本，再运行原生 DRC", 1),
         (100, 106.6, "桌面验收 · Gerber 导出", "核对实际导出文件与输出目录", 2),
     ]:
-        im = shell(title, "验收流程示意  /  待补真实桌面录屏")
-        for i, label in enumerate(["原生 DRC", "修复后复验", "Gerber 导出"]):
+        im = shell(title, "待桌面实录  /  以下为验收流程动画")
+        for i in range(3):
             x = 80 + i * 592
             panel(im, (x, 360, x + 552, 728))
-            text(im, (x + 40, 416), f"0{i + 1}", 88, CYAN if active == i else MUTED)
-            text(im, (x + 40, 568), label, 36, WHITE if active == i else MUTED)
         text(im, (88, 816), desc, 32, ORANGE)
-        add(start, end, im)
+        add(start, end, im, "workflow")
+        scenes[-1]["step"] = active
     end = shell("开源，可复现，可复核", "嘉立创 EDA DFM 检查与自动修复智能体")
-    for i, line in enumerate(
-        ["EPRJ3 离线闭环 · 原工程保留", "真实证据定位 · 安全闸门 · 副本复检", "桌面验收：原生 DRC / Gerber"]
-    ):
-        text(end, (88, 336 + i * 104), line, 40, GREEN if i == 0 else WHITE)
-    panel(end, (80, 704, 1840, 864))
-    text(end, (112, 752), REPO, 38, CYAN)
+    text(end, (88, 408), REPO, 44, CYAN)
+    text(end, (88, 520), core.TAG, 32, MUTED)
     add(106.6, DURATION, end)
     return scenes
 
@@ -378,12 +473,15 @@ def render_frame(scene, t):
             px = x + 88 * ease((local % 1.6) / 1.6)
             d.ellipse((px - 8, 536, px + 8, 552), fill=CYAN)
     elif mode == "board":
-        # Smooth optical push into the actual rasterized board and evidence markers.
-        z = 1 + 0.035 * ease(local / 4)
-        crop = im.crop((80, 272, 1840, 928))
-        zoom = crop.resize((round(1760 * z), round(656 * z)), Image.Resampling.BILINEAR)
-        dx, dy = (zoom.width - 1760) // 2, (zoom.height - 656) // 2
-        im.paste(zoom.crop((dx, dy, dx + 1760, dy + 656)), (80, 272))
+        draw_board(im, scene, local)
+    elif mode == "workflow":
+        draw_workflow(im, scene, local)
+    if local < TITLE_SECONDS:
+        amount = ease_out(local / TITLE_SECONDS)
+        blank = background().crop((80, 88, 1840, 248))
+        moved = blank.copy()
+        moved.paste(scene["heading"], (0, round(24 * (1 - amount))))
+        im.paste(Image.blend(blank, moved, amount), (80, 88))
     return im
 
 
@@ -426,7 +524,7 @@ def render(scenes, rows):
         stdin=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
-    key_times = {90: 1, 420: 2, 1380: 3}
+    key_times = {90: 1, 420: 2, 1410: 3}
     image_dir = core.ROOT / "docs" / "img"
     image_dir.mkdir(parents=True, exist_ok=True)
     index = 0
@@ -443,13 +541,17 @@ def render(scenes, rows):
             scene = scenes[index]
             local = t - scene["start"]
             sub = subtitle_index(rows, t)
-            animated = scene["mode"] in ("board", "mcp") or (scene["mode"] in ("terminal", "count") and local < 3)
-            transition = local < 0.4
+            animated = (
+                scene["mode"] in ("board", "mcp")
+                or (scene["mode"] == "workflow" and local < 0.7)
+                or (scene["mode"] in ("terminal", "count") and local < 3)
+            )
+            transition = local < CROSSFADE_FRAMES / FPS
             key = (sub, n if animated or transition else -1)
             if key not in cache:
                 im = render_frame(scene, t)
                 if previous is not None and transition:
-                    im = Image.blend(previous, im, ease(local / 0.4))
+                    im = Image.blend(previous, im, ease(local / (CROSSFADE_FRAMES / FPS)))
                 if sub is not None:
                     im.paste(captions[sub], (0, 936), captions[sub])
                 if n in key_times:
@@ -512,7 +614,9 @@ def main():
         "format": "start_duration_text",
         "duration": DURATION,
         "narration": rows,
-        "scenes": [{k: v for k, v in s.items() if k != "image"} for s in scenes],
+        "scenes": [
+            {k: v for k, v in s.items() if k in ("start", "end", "mode", "command", "step", "evidence")} for s in scenes
+        ],
         "desktop": "workflow illustration; native desktop recording pending",
     }
     (core.OUT / "timeline.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -80,3 +80,46 @@ def test_evidence_is_real_repeatable_and_source_untouched(tmp_path, monkeypatch)
         assert hashlib.sha256(source.read_bytes()).digest() == original
         assert (out / "board.svg").is_file()
         assert (out / "report.html").is_file()
+
+
+def test_board_sequence_visits_four_locations_then_same_position_after():
+    for index in range(4):
+        assert visuals.board_phase(index * 1.375 + 0.2, 5.5) == pytest.approx((index, 0.2 / 1.375, False))
+        actual, _, after = visuals.board_phase(index * 1.375 + 1.1, 5.5)
+        assert (actual, after) == (index, True)
+    assert visuals.board_phase(5.5, 5.5) == (3, 1, True)
+
+
+def test_board_dimensions_come_from_verified_actions(tmp_path):
+    violations = [
+        dict(object="track:9", measured_mm=0.045, threshold_mm=0.14),
+        dict(object="via:2", measured_mm=0.02, threshold_mm=0.11),
+    ]
+    actions = [
+        dict(target="via:2", before=0.32, after=0.52, status="applied"),
+        dict(target="track:9", before=0.045, after=0.14, status="applied"),
+    ]
+    (tmp_path / "check_before.json").write_text(json.dumps(dict(violations=violations)))
+    (tmp_path / "fix_apply.json").write_text(json.dumps(dict(verification=dict(actions=actions))))
+    evidence = visuals.board_evidence(tmp_path)
+    assert evidence[0]["repair"]["after"] == 0.14
+    assert evidence[1]["measured_mm"] == 0.02
+    assert evidence[1]["repair"]["after"] == 0.52
+
+
+def test_all_scene_titles_use_shared_300ms_entry():
+    try:
+        image = visuals.shell("标题", "副标题")
+    except SystemExit:
+        pytest.skip("System CJK font unavailable")
+    scene = dict(start=0, end=2, image=image, mode="", heading=image.crop((80, 88, 1840, 248)))
+    assert visuals.TITLE_SECONDS == 0.3
+    assert visuals.CROSSFADE_FRAMES == 12
+    first = visuals.render_frame(scene, 0)
+    settled = visuals.render_frame(scene, 0.3)
+    assert first.crop((80, 88, 1840, 248)).tobytes() == visuals.background().crop((80, 88, 1840, 248)).tobytes()
+    assert settled.tobytes() == image.tobytes()
+    assert first.crop((0, 264, 1920, 1080)).tobytes() == image.crop((0, 264, 1920, 1080)).tobytes()
+    assert visuals.ease_out(0.5) == 0.875
+    assert visuals.ease_out(-1) == 0
+    assert visuals.ease_out(2) == 1
