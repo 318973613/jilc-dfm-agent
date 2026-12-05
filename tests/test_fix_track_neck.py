@@ -251,6 +251,6 @@ def test_writer_rejects_remaining_gap_even_without_new_findings(tmp_path):
     b = parse_all(source)[0]
     output = tmp_path/'rejected-gap.epro2'
     trial = dict(action=ACTION, target='track:0', after=.395, status='applied')
-    with pytest.raises(ValueError, match='间距'):
+    with pytest.raises(ValueError, match='min_clearance：写回复检未消除目标违规：track:0 / min_clearance'):
         write_applied_actions(source, output, [(b, {'verification': {'actions': [trial]}})])
     assert not output.exists()

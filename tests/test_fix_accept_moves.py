@@ -1,6 +1,7 @@
 """Confirmed moves must pass geometry, topology and copy writeback gates."""
 
 import json
+import math
 import subprocess
 import sys
 from copy import deepcopy
@@ -8,12 +9,13 @@ from copy import deepcopy
 import pytest
 
 from dfm_agent.fix import apply_plan, plan
-from dfm_agent.fix.accept_moves import topology
-from dfm_agent.fix.quantization import coordinate_mm
+from dfm_agent.fix.accept_moves import edge_reason, propose, topology
+from dfm_agent.fix.quantization import CLEARANCE_MARGIN_MM, coordinate_mm
+from dfm_agent.fix.suggestions import manual_suggestions
 from dfm_agent.models import Board, Pad, Track, Via
 from dfm_agent.parser import parse_all
 from dfm_agent.quickstart import _project_hash, generate_demo, generate_demo_eprj3
-from dfm_agent.rules.engine import check
+from dfm_agent.rules.engine import _point_segment, check, load_rules
 from dfm_agent.writer import write_applied_actions
 
 
@@ -97,14 +99,11 @@ def test_new_violation_rejected():
     assert any('新增违规' in a['reason'] for a in result['actions'])
 
 
-def test_via_follows_endpoints_with_safe_confirmed_delta():
+def test_via_follows_endpoints_with_generated_delta():
     b = board()
     b.tracks[0].points[-1] = (5, 3)
     b.vias = [Via(.3, .5, 'A', (2, .2))]
     p = plan(b)
-    suggestion = next(s for s in p['manual_suggestions'] if s['rule_id'] == 'drill_to_board_edge')
-    # A deliberately conservative confirmed move, sufficient for copper too.
-    suggestion['move']['delta_mm'] = [0, .5]
     fixed, result = apply_plan(b, p, accept_moves='via:0')
     assert fixed.vias[0].xy == fixed.tracks[0].points[0]
     assert fixed.vias[0].xy != b.vias[0].xy
@@ -125,9 +124,9 @@ def test_original_sha256_and_reparsed_copy(tmp_path, fmt):
     assert _project_hash(source) == digest
     fixed = parse_all(output)[0]
     assert len(check(b)['violations']) == 4
-    assert len(check(fixed)['violations']) == verification['violations_after'] == 1
+    assert len(check(fixed)['violations']) == verification['violations_after'] == 0
     assert topology(b) == topology(fixed)
-    assert '板框' in next(a['reason'] for a in verification['actions'] if a['target'] == 'via:1')
+    assert next(a for a in verification['actions'] if a['target'] == 'via:1')['status'] == 'applied'
     with pytest.raises(ValueError, match='不能与输入'):
         write_applied_actions(source, source, [(b, result)], force=True)
 
@@ -141,4 +140,46 @@ def test_cli_selected_and_text(tmp_path):
     assert json.loads(result.stdout)['verification']['violations_after'] == 1
     text = subprocess.run([sys.executable, '-m', 'dfm_agent', 'fix', str(source),
                            '--accept-moves', '--format', 'text'], capture_output=True, text=True, check=True)
-    assert '4 → 1' in text.stdout
+    assert '4 → 0' in text.stdout
+
+
+@pytest.mark.parametrize('rule', ['drill_to_board_edge', 'copper_to_board_edge'])
+@pytest.mark.parametrize('drill,copper,via', [(.3, .3, .3), (.8, .3, .3), (.3, .7, .3), (.3, .3, .9)])
+@pytest.mark.parametrize('outline', [
+    [(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)],
+    [(0, 0), (10, 0), (0, 10), (0, 0)],
+])
+def test_via_advice_satisfies_drill_and_copper_after_quantization(rule, drill, copper, via, outline):
+    b = Board(vias=[Via(.3, .7, 'A', (.20000031, .20000047))], board_outline=[outline])
+    thresholds = dict(drill_to_board_edge=drill, copper_to_board_edge=copper, via_board_edge=via)
+    selected = [dict(id=key, threshold_mm=value) for key, value in thresholds.items()]
+    violation = dict(rule_id=rule, object='via:0', threshold_mm=thresholds[rule])
+    suggestion = manual_suggestions(b, [violation], [dict(action='manual_review')], selected)[0]
+    assert suggestion['status'] == 'computed'
+    move = suggestion['move']
+    required = max(.15 + max(drill, copper), .35 + max(via, copper))
+    # All four published forms must survive the actual writer's mil encoding.
+    for unit, suffix in [(1, '_mm'), (.0254, '_mil')]:
+        for field in ['delta', 'target']:
+            point = ([b.vias[0].xy[i] + move['delta' + suffix][i] * unit for i in range(2)]
+                     if field == 'delta' else [x * unit for x in move['target' + suffix][0]])
+            point = tuple(coordinate_mm(x) for x in point)
+            distance = min(_point_segment(point, a, z) for a, z in zip(outline, outline[1:], strict=False))
+            assert distance >= required
+            assert distance >= required + CLEARANCE_MARGIN_MM - 2e-6
+    candidate, updates = propose(b, suggestion)
+    assert edge_reason(candidate, updates, selected) is None
+    assert math.dist(candidate.vias[0].xy, b.vias[0].xy) > 0
+
+
+def test_hole_only_via_move_still_rejected_by_copper_gate():
+    b = Board(vias=[Via(.3, .7, 'A', (5, .2))], board_outline=board().board_outline)
+    p = plan(b)
+    s = next(s for s in p['manual_suggestions'] if s['rule_id'] == 'drill_to_board_edge')
+    s['move']['delta_mm'] = [0, .251]  # Hole wall passes; copper disc still fails.
+    candidate, updates = propose(b, s)
+    _, selected = load_rules()
+    assert edge_reason(candidate, updates, selected).startswith('板框闸门：')
+    fixed, result = apply_plan(b, p, accept_moves=True)
+    assert fixed == b
+    assert any('板框闸门' in a['reason'] for a in result['actions'])

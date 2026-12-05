@@ -44,9 +44,9 @@ def test_try_eprj3_via_direction_value_and_recheck(demo):
     _, board = demo
     before = board.to_dict()
     s = _suggestion(board, 'drill_to_board_edge', 'via:1')
-    assert s['move']['delta_mm'] == pytest.approx([-1.25, 0], abs=1.01e-6)
-    assert s['move']['target_mm'][0] == pytest.approx([79.55, 30], abs=1.01e-6)
-    assert s['move']['target_mil'][0] == pytest.approx([79.55 / .0254, 30 / .0254], abs=1.01e-6)
+    assert s['move']['delta_mm'] == pytest.approx([-1.451001, 0], abs=1.01e-6)
+    assert s['move']['target_mm'][0] == pytest.approx([79.348999, 30], abs=1.01e-6)
+    assert s['move']['target_mil'][0] == pytest.approx([79.349 / .0254, 30 / .0254], abs=1.01e-6)
     _apply_and_check(board, s)
     fixed, _ = apply_plan(board, plan(board))
     assert fixed.vias[1].xy == board.vias[1].xy

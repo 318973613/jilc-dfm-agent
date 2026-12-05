@@ -11,6 +11,15 @@ from .quantization import coordinate_mm
 EDGE_RULES = {'copper_to_board_edge', 'drill_to_board_edge'}
 
 
+def edge_margin(obj, kind, thresholds):
+    """Required centre-to-edge distance, shared by advice and the strict gate."""
+    copper = thresholds.get('copper_to_board_edge', 0)
+    if kind == 'track':
+        return obj.width / 2 + copper
+    return max(obj.diameter / 2 + max(copper, thresholds.get('via_board_edge', 0)),
+               obj.hole / 2 + max(copper, thresholds.get('drill_to_board_edge', 0)))
+
+
 def selection(value):
     if value is None or value is False:
         return set()
@@ -126,9 +135,7 @@ def edge_reason(board, updates, selected):
     for target, points in updates.items():
         kind, raw = target.split(':')
         obj = getattr(board, 'tracks' if kind == 'track' else 'vias')[int(raw)]
-        margin = (obj.width / 2 + thresholds.get('copper_to_board_edge', 0) if kind == 'track' else
-                  max(obj.diameter / 2 + thresholds.get('via_board_edge', 0),
-                      obj.hole / 2 + thresholds.get('drill_to_board_edge', 0)))
+        margin = edge_margin(obj, kind, thresholds)
         for p in points:
             if not _inside(p, rings) or min(_point_segment(p, a, b) for a, b in _ring_segments(rings)) < margin - 1e-9:
                 return f'板框闸门：{target} 出板框或到板边未满足阈值'

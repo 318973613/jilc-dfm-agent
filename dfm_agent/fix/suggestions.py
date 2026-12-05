@@ -3,7 +3,10 @@
 import math
 from itertools import product
 
-from dfm_agent.rules.engine import _inside, _outline_rings, _point_segment, _ring_segments
+from dfm_agent.rules.engine import _inside, _outline_rings, _point_segment, _ring_segments, load_rules, resolve_profile
+
+from .accept_moves import edge_margin
+from .quantization import CLEARANCE_MARGIN_MM
 
 MIL_MM = 0.0254
 
@@ -64,7 +67,7 @@ def _move(target, obj, delta, valid):
     }
 
 
-def _edge_move(board, violation):
+def _edge_move(board, violation, thresholds):
     target = violation["object"]
     obj = _object(board, target)
     rings = _outline_rings(board.board_outline)
@@ -79,6 +82,10 @@ def _edge_move(board, violation):
         raise ValueError("对象没有可用坐标")
     radius = obj.width / 2 if hasattr(obj, "points") else obj.hole / 2
     margin = radius + violation["threshold_mm"]
+    if target.startswith('via:'):
+        # Include both drill wall and copper disc. The extra clearance absorbs
+        # displayed mm/mil rounding and native mil writeback quantization.
+        margin = max(margin, edge_margin(obj, 'via', thresholds)) + CLEARANCE_MARGIN_MM
     constraints = []
     for a, b in _ring_segments(rings):
         length = math.dist(a, b)
@@ -181,7 +188,10 @@ def _spacing_move(board, violation):
     raise ValueError("该对象组合缺少可证明最小平移的几何模型，需移动元件并重布线")
 
 
-def manual_suggestions(board, violations, actions):
+def manual_suggestions(board, violations, actions, selected=None):
+    if selected is None:
+        _, selected = load_rules(profile=resolve_profile(board, None, 2)[0])
+    thresholds = {r['id']: r['threshold_mm'] for r in selected}
     result = []
     for violation, action in zip(violations, actions, strict=False):
         if action["action"] != "manual_review":
@@ -190,7 +200,7 @@ def manual_suggestions(board, violations, actions):
         try:
             rule = violation["rule_id"]
             if rule in {"outside_board", "copper_to_board_edge", "drill_to_board_edge"}:
-                move = _edge_move(board, violation)
+                move = _edge_move(board, violation, thresholds)
                 reference = "board_outline"
             elif "/" in violation["object"] and ("spacing" in rule or "clearance" in rule):
                 move, reference = _spacing_move(board, violation)
@@ -199,8 +209,11 @@ def manual_suggestions(board, violations, actions):
             values = move["delta_mm"] + [x for p in move["target_mm"] for x in p]
             if not all(math.isfinite(x) for x in values):
                 raise ValueError("几何包含非有限数值")
+            proof = ("同时满足孔壁与过孔铜盘板边阈值，并保留量化余量"
+                     if violation['object'].startswith('via:') and reference == 'board_outline'
+                     else "仅消除本条约束")
             item.update(status="computed", move=move, fixed_reference=reference,
-                        reason="基于当前解析几何的最短平移，按六位小数安全取整；仅消除本条约束，移动后需复核网络、其他间距及元件关联")
+                        reason=f"基于当前解析几何的最短平移，按六位小数安全取整；{proof}，移动后需复核网络、其他间距及元件关联")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError) as exc:
             item["reason"] = str(exc)
         result.append(item)

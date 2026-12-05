@@ -356,7 +356,8 @@ def plan(
         if not item["reason"].startswith(v["rule_id"] + "："):
             item["reason"] = v["rule_id"] + "：" + item["reason"]
         actions.append(item)
-    result = {"actions": actions, "manual_suggestions": manual_suggestions(board, report["violations"], actions)}
+    result = {"actions": actions,
+              "manual_suggestions": manual_suggestions(board, report["violations"], actions, selected)}
     if deferred:
         result["auto_trial_limit"] = max_auto_actions
         result["deferred_actions"] = deferred
