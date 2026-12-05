@@ -26,6 +26,16 @@ dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 
 早期验证仅确认 Headless 会话与版本探针可用，未确认 PCB 图元：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
 
+## EPRJ3 文件夹工程离线副本
+
+```bash
+dfm-agent fix 工程目录 --apply -o 修复后.eprj3
+```
+
+EPRJ3 写回把整个输入目录复制到新的 `-o` 目录（建议目录名以 `.eprj3` 结尾，供客户端按格式识别），仅对 `pcb/*.epcb2` 中已通过安全闸门且可定位的 PCB `LINE.body.width` 与 `VIA.body.viaDiameter` 数值做原位 token 替换（原生单位 mil）。索引、原理图及其他工程文件保持原字节，输入目录永不作为输出；已存在的输出需 `--force`，不能把输出放在输入目录内。PAD、ARC 等未支持操作会列为人工处理，不会改写其他图元。
+
+副本发布前由 EPRJ3 parser 重解析并检查图元数量和已应用目标违规。测试夹具在 pytest 临时目录按官方 [easyeda-eprj3-skill](https://github.com/easyeda/easyeda-eprj3-skill) 的模板/字段结构最小重写生成；该 skill 采用 MIT 许可，仓库不包含第三方模板文件。测试调用 `lceda-pro format validate --file <pcb.epcb2>` 对照写回前后错误数，并对副本目录除目标 `.epcb2` 外的每个文件比较 SHA-256。
+
 ## V3 EPRO2 离线副本（待桌面验证）
 
 ```bash

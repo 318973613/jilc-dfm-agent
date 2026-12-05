@@ -1,14 +1,14 @@
 # EasyEDA Pro PCB 解析
 
-## eprj3 现状
+## EPRJ3 文件夹工程
 
-2026-12-04 的调查确认，现代 `.eprj3` 是文件夹工程，而不是 ZIP 或 SQLite：根目录有同名的 JSON 索引（`format: "folder"`、`profile.pcbs`），PCB 数据在 `pcb/<标题>.epcb2`。`.epcb2` 是 `DOCHEAD||JSON|` 逐行容器，最后一个 `PCB` 文档是主板，记录字段采用命名形式（例如 `LINE.layerId/startX/endX`、`POLY.path`、`PAD.defaultPad`）。解析器复用 `epru` 的严格分隔记录、嵌入 `FOOTPRINT`/`DEVICE` 收集和 EPRJ2 几何解码；旧版目录中的数组 JSON 仍兼容，板名优先从索引 `profile.pcbs` 映射。
+现代 `.eprj3` 是文件夹工程，而不是 ZIP 或 SQLite：根目录有 JSON 索引（`format: "folder"`、`profile.pcbs`），PCB 数据在 `pcb/*.epcb2`。`.epcb2` 是 `DOCHEAD||JSON|` 逐行容器，记录字段采用命名形式，例如 PCB `LINE` 的 `layerId/startX/endX/width`、`VIA` 的 `holeDiameter/viaDiameter`、`POLY.path`。坐标和尺寸原生单位为 mil；解析器复用 `epru` 严格记录读取、嵌入 `FOOTPRINT`/`DEVICE` 收集和共享几何解码，板名从索引 `profile.pcbs` 映射。旧版目录数组 JSON 仍兼容。
 
-资料核查：本地 `/workspace/work/eda/easyeda-cli-skill` 全文 grep 只确认 `.eprj3` 为双向同步的文件夹工程及 `open --path` 支持；官方格式字段与路径说明来自 [嘉立创EDA Pro 文档](https://prodocs.lceda.cn/cn/format/pcb/shape/) 和客户端 `doc format --search PCB`。GitHub 代码搜索 `extension:eprj3` 找到官方 [easyeda/easyeda-eprj3-skill](https://github.com/easyeda/easyeda-eprj3-skill)，其 MIT 许可样本已下载到 `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/`（仅实地调查，不入库），其中 `templates/project-index.eprj3` 与 `templates/pcb.epcb2` 已用解析器烟测。
+字段结构参照官方 [easyeda-eprj3-skill](https://github.com/easyeda/easyeda-eprj3-skill)（MIT）中的 `SKILL.md`、`docs/`、`recipe/`、`scripts/`、`test/`、`eval/` 及 `templates/project-index.eprj3`、`templates/pcb.epcb2`。仓库测试由代码在 pytest 临时目录生成最小工程，参考其模板结构与字段，不复制第三方文件。
 
-本机 JLCEDA Pro `4.1.126.e878aa07` 的 `--help` 接受 `.eprj3` 的 `open --path`；`doc api --search eprj3` 只有坐标轴方向类型，`doc api --search save` 只有 `PCB_Document.save`、`SCH_Document.save` 和文件流保存接口，没有工程新建/另存为 `.eprj3` 方法。因而没有把未核实的 API 当作导出证据，也没有生成客户端另存样本；真实样本结构以 GitHub 许可样本和上述官方格式查询为依据。
+本机 JLCEDA Pro `4.1.126.e878aa07` 的 `format validate --file <path.epcb2>` 校验完整记录流的 JSON、DOCHEAD、必填字段和引用；自动化测试比较写回前后的 `value.summary.error`，确保写回不新增格式错误。`open --path <工程目录.eprj3> --headless true` 是文件夹工程打开入口。实测对临时修复目录返回 `ok:true` 和 `sessionId`，随后 `session close --destroy` 成功；这只确认 CLI 接受工程路径，不等于已完成画布 DFM/DRC 复核。EPRJ3 写回复制整个工程目录，只替换目标 `LINE.width` 或 `VIA.viaDiameter` 数值 token；其他目录项不改，复解析并确认对象计数及已应用违规后才发布输出目录。
 
-对下载的 `templates/pcb.epcb2` 运行 `lceda-pro format validate` 返回顶层 `ok:true` 但嵌套 `value.ok:false`，报告 5 个旧模板缺少 `PREFERENCE/PRIMITIVE` 必填字段；这属于样本与 4.1.126 校验器版本差异，不影响其 `DOCHEAD`、PCB 记录和解析烟测结果。`python -m dfm_agent.parser stats/check` 均已对该样本执行完成。
+临时夹具含线宽不足、VIA 焊环不足和两条近距走线。当前自动写回仅支持前两类尺寸字段；近距几何不被移动，仍需人工处理。夹具写回前后使用本机 `lceda-pro format validate` 检查，格式错误数均为 0；fixture 文件由代码构造，不提交模板副本。
 
 ## 工程格式识别与 ZIP 导出
 
@@ -98,7 +98,7 @@ API：`from dfm_agent.parser import parse_all; boards = parse_all(path, pcb=None
 - 原生坐标/尺寸必须为有限数，绝对值不超过 10⁹ mil；超大值、NaN、Infinity、布尔值均失败，提示检查单位/对应图元。这是防溢出的宽松上限，不是制造尺寸规范。
 - 路径使用 SQLite URI 编码，支持中文、空格及 `# ? %`。数据库以 `mode=ro` 和同一读取事务读取，及时关闭连接；只读文件/目录且无有效 WAL 时用 `immutable=1`，避免尝试生成 `-shm`。有未清空 WAL 时不启用 immutable，以免漏掉最新提交；若系统无法在只读目录访问 WAL 共享内存，提示连同 `-wal/-shm` 复制到可读目录。解析器不写工程内容。
 - CLI 运行时错误退出码为 2，默认只显示中文可操作错误信息；主入口和 parser 入口均仅在显式 `--debug` 时打印异常栈。参数语法错误仍由 argparse 处理。
-- EPRJ3 目录中的旧数组 PCB 文档共用同一严格解码器，保留旧的无 DOCTYPE 几何 JSON 兼容；V3 日志只支持上文列出的实测类型与属性映射，尚不能宣称完整支持现代 EPRJ3。缺少本地封装库的元件会明确失败，不假装焊盘数为零。
+- EPRJ3 目录中的命名字段 `.epcb2` 和旧数组 PCB 文档共用几何解码器；V3 日志仅支持实测类型和映射。现代 EPRJ3 离线写回只覆盖 LINE 线宽与 VIA 外径，不代表完整格式编辑能力。缺少本地封装库的元件会明确失败，不假装焊盘数为零。
 
 ## 五个官方示例黄金结果（2026-12-04）
 
@@ -152,7 +152,7 @@ python -m pytest -q
 DFM_EXAMPLE_PROJECTS="$HOME/LCEDA-Pro/example-projects" python -m pytest -q tests/test_parser*.py
 ```
 
-没有安装官方工程时，仅逐工程黄金测试 skip；合成异常、多板、CLI、只读和 WAL 测试不依赖本机大样例，fixture 由代码在 pytest 临时目录生成。八类必测输入及额外的截断数据库、字段缺失、重名选择器、未选中坏板、缺失封装、EPRJ3 版本不支持都有回归覆盖。
+没有安装官方工程时，仅逐工程黄金测试 skip；合成异常、多板、CLI、只读和 WAL 测试不依赖本机大样例，fixture 由代码在 pytest 临时目录生成。EPRJ3 测试也在临时目录构造带线宽、VIA 焊环与近距违规的文件夹工程，并核对解析、写回及官方格式校验结果。
 
 前轮最终验证：`python -m pytest -q` 为 **213 passed**；22 条 UserWarning 是未支持图元与旧多板兼容接口的显式诊断。`git diff --check` 通过。
 

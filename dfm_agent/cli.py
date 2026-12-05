@@ -245,7 +245,7 @@ def _main():
         "--process", choices=["standard", "fpc"], default="standard", help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值"
     )
     p_fix.description = (
-        "离线试算；--apply 可写回 SQLite .eprj2 或 V3 .epro2 副本（V3 仅 LINE 线宽、VIA 外径，待桌面验证）"
+        "离线试算；--apply 可写回 .eprj2、.epro2 或 .eprj3 工程副本（EPRJ3 仅修改 LINE 线宽和 VIA 外径）"
     )
     p_fix.add_argument("--max-auto-actions", type=int, default=None, help="每板候选试算上限，默认不限")
     for p in (p_check, p_fix):
@@ -422,7 +422,13 @@ def _main():
     else:
         values = [_fix_board(board, args) for board in boards]
         if args.apply:
+            from pathlib import Path
+
             from dfm_agent.writer import write_applied_actions
+
+            source_path = Path(args.project).expanduser()
+            if source_path.is_dir() or source_path.suffix.lower() == ".eprj3":
+                from dfm_agent.writer.eprj3 import write_applied_actions
 
             write_applied_actions(
                 args.project,
