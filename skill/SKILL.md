@@ -1,8 +1,8 @@
 ---
 name: jlc-dfm-check
 description: >-
-  对 EasyEDA Pro / 嘉立创EDA专业版的 .eprj2、.eprj3 或 Board JSON 执行离线
-  DFM 检查、修复 dry-run、SVG 预览与 HTML 报告。用于投板前检查线宽、间距、
+  对 EasyEDA Pro / 嘉立创EDA专业版的 .eprj2、.epro2、.eprj3 或 Board JSON 执行离线
+  DFM 检查、修复 dry-run、新副本修复、SVG 预览与 HTML 报告。用于投板前检查线宽、间距、
   孔径、焊环和板边规则，以及将副本交给 EasyEDA Pro CLI 桌面端复核。
   不用于生成电路、布线或宣称制造验收通过。
 ---
@@ -34,7 +34,9 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 ```
 
 输入路径相对 `--root`；输出路径相对 `--output-dir`。输出须为新的 `.svg` / `.html`
-文件，不得覆盖工程或已有报告，也不得写进原 `.eprj3` 目录。换一个新文件名即可重跑。
+文件，或副本修复工具生成的同格式工程副本，不得覆盖输入或任何已有输出。
+副本输出不得位于输入目录内：文件型输入按所在目录计算，`.eprj3` 按工程目录计算。
+换一个新文件名即可重跑。
 客户端配置详见 `<repo>/docs/mcp.md`。
 
 依次调用：
@@ -44,6 +46,7 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 | `dfm_stats` | `{"project":"board.eprj2"}` | 对象数、铜层、最小线宽和孔径 |
 | `dfm_check` | `{"project":"board.eprj2","profile":"2layer","edge":"cnc"}` | 违规对象、测量值、阈值、规则来源 |
 | `dfm_fix_plan` | 同 `dfm_check` | 仅内存试算的动作、验证闸门、人工复核项 |
+| `dfm_fix_apply_copy` | 上述参数加 `"output":"board-fixed.eprj2"` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
 | `dfm_render_svg` | 上述参数加 `"output":"board-check.svg"` | 几何位置和违规编号 |
 | `dfm_report_html` | 上述参数加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
 
@@ -65,7 +68,7 @@ dfm-agent render /absolute/board.eprj2 --check /absolute/dfm-results/check.json 
 dfm-agent report /absolute/board.eprj2 --profile 2layer --edge cnc -o /absolute/dfm-results/report.html
 ```
 
-CLI `fix` 当前没有 `--profile` / `--edge`，非默认配置的修复试算应使用 MCP。
+CLI `fix` 支持 `--profile` / `--edge`；与 MCP 使用相同规则配置。
 CLI 写输出没有 MCP 的目录限制和拒绝覆盖保护；先检查目标不存在，始终避免工程目录。
 CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表实时库存。
 
@@ -76,12 +79,17 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 - `dfm_fix_plan.dry_run=true`；`verification.actions[].status=applied` 只表示
   **内存试算**通过。`manual_review` 需要人工处理，`rolled_back` 表示验证闸门拒绝。
   检查 `violations_before/after`、`remaining_violations` 和 `network_unchanged`。
+- `dfm_fix_apply_copy` 使用现有 writer，支持 `.eprj2` / `.epro2` 文件和 `.eprj3` 目录，
+  输出后缀须与输入一致。报告 `applied_actions`、`manual_actions`（以 `pcb_index` 区分 PCB）
+  和 `violations_before/after`（所有 PCB 的输入/磁盘副本复检违规总数）。全部候选均无法映射
+  时 `output=null`，没有实际应用动作，前后数量相同。**写副本≠桌面验证**；
+  `desktop_verified=false`，不可据此宣称客户端 DRC、保存或 Gerber 验证完成。
 - 不把模型的网络不变检查解释为完整电气连通性证明。零违规也只表示已解析几何在
   已覆盖规则中未发现问题；缺失几何、覆铜、器件库、异形焊盘等仍需客户端复核。
 
 ## 与 lceda-pro CLI 原生 DRC 联动
 
-离线检查和 MCP 本身不会启动桌面端、修改工程、保存或导出 Gerber。
+离线检查和 MCP 本身不会启动桌面端或导出 Gerber；副本修复只写全新副本。
 用户要求实际修复/桌面验证时，在**工程副本**上使用 `<repo>/scripts/desktop/`：
 
 1. 如果安装了官方 easyeda-cli 技能，运行其 `scripts/detect-easyeda-cli.sh`
@@ -209,7 +217,7 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 
 `format validate` 只验证单个完整源记录流，不等于工程级结构检查；`easyeda-eprj3` 的
 `validate.js` 与桌面原生 DRC 分别报告，不合并为一个“通过”结论。MCP 的 `dfm_fix_plan`
-只做内存 dry-run；要持久化副本必须使用上面的本地 `fix --apply`。
+只做内存 dry-run；持久化副本可用 MCP `dfm_fix_apply_copy` 或上面的本地 `fix --apply`。
 
 ## 交付
 

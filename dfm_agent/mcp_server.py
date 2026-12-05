@@ -22,21 +22,22 @@ from tempfile import TemporaryDirectory
 from dfm_agent.cli import stats
 from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
-from dfm_agent.parser import parse
+from dfm_agent.parser import parse, parse_all
 from dfm_agent.render import render_svg
 from dfm_agent.report_html import create_report
 from dfm_agent.rules.engine import check
+from dfm_agent.writer import write_applied_actions
 
 PROTOCOL_VERSION = "2025-11-25"
 MAX_MESSAGE_BYTES = 1024 * 1024
 
 
-def _tool(name, description, *, output=False, rules=True):
+def _tool(name, description, *, output=False, rules=True, copy=False):
     properties = {
         "project": {
             "type": "string",
             "minLength": 1,
-            "description": "Input .json Board, .eprj2 file or .eprj3 directory under --root",
+            "description": "Input .json Board, .eprj2/.epro2 file or .eprj3 directory under --root",
         }
     }
     if rules:
@@ -49,7 +50,11 @@ def _tool(name, description, *, output=False, rules=True):
         properties["output"] = {
             "type": "string",
             "minLength": 1,
-            "description": "New .svg/.html filename relative to --output-dir (no overwrite)",
+            "description": (
+                "New project copy path under --output-dir; same suffix as input, outside input directory"
+                if copy
+                else "New .svg/.html filename relative to --output-dir (no overwrite)"
+            ),
         }
         required.append("output")
     return {
@@ -74,6 +79,12 @@ TOOLS = [
     _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
     _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
     _tool("dfm_fix_plan", "Dry-run repair plan and in-memory verification; never saves the modified board."),
+    _tool(
+        "dfm_fix_apply_copy",
+        "Apply safe fixes to a new .eprj2/.epro2/.eprj3 copy and recheck offline; no desktop validation.",
+        output=True,
+        copy=True,
+    ),
     _tool(
         "dfm_render_svg", "Write a new SVG with DFM violation markers in the designated output directory.", output=True
     ),
@@ -143,9 +154,70 @@ class Server:
                     mode = child.stat().st_mode
                     if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
                         raise ValueError("non-regular project members are not allowed")
-        elif not stat.S_ISREG(path.stat().st_mode) or path.suffix.lower() not in (".json", ".eprj2"):
-            raise ValueError("input must be a regular .json/.eprj2 file or .eprj3 directory")
+        elif not stat.S_ISREG(path.stat().st_mode) or path.suffix.lower() not in (".json", ".eprj2", ".epro2"):
+            raise ValueError("input must be a regular .json/.eprj2/.epro2 file or .eprj3 directory")
         return path
+
+    def fix_apply_copy(self, project, destination, options):
+        if project.suffix.lower() not in (".eprj2", ".epro2", ".eprj3"):
+            raise ValueError("copy repair requires .eprj2/.epro2/.eprj3 input")
+        output = self.output_path(destination, project, project.suffix.lower())
+        input_dir = project if project.is_dir() else project.parent
+        if output.is_relative_to(input_dir):
+            raise ValueError("output cannot be inside the input directory")
+        boards = parse_all(project)
+        pairs = []
+        applied, manual = [], []
+        for board in boards:
+            fix_plan = plan(board, **options)
+            _, verification = apply_plan(board, fix_plan, **options)
+            pairs.append((board, {"verification": verification}))
+        before = sum(len(check(board, **options)["violations"]) for board in boards)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        _no_links(output)
+        _inside(output.resolve(), self.output_dir)
+        # Let the existing writer validate a staged copy, then publish with
+        # exclusive creation so even a newly introduced output is never replaced.
+        with TemporaryDirectory(prefix=".dfm-mcp-", dir=output.parent) as temp:
+            staged = Path(temp) / output.name
+            written = write_applied_actions(project, staged, pairs, force=False, **options)
+            after = (
+                sum(len(check(board, **options)["violations"]) for board in parse_all(written))
+                if written is not None
+                else before
+            )
+            for index, (_, result) in enumerate(pairs, 1):
+                skipped = result["writeback"]["manual_actions"]
+                skipped_targets = {(a["action"], a["target"]) for a in skipped}
+                manual.extend({**action, "pcb_index": index} for action in skipped)
+                for action in result["verification"]["actions"]:
+                    if action["status"] == "applied":
+                        if written is not None and (action["action"], action["target"]) not in skipped_targets:
+                            applied.append({**action, "pcb_index": index})
+                    else:
+                        manual.append({**action, "pcb_index": index})
+            if written is not None:
+                _no_links(output)
+                if staged.is_dir():
+                    output.mkdir()  # Exclusively reserve an empty directory.
+                    try:
+                        os.replace(staged, output)
+                    except Exception:
+                        output.rmdir()
+                        raise
+                else:
+                    os.link(staged, output)  # Atomic, fails if any target exists.
+        return {
+            "source": str(project),
+            "output": str(output) if written is not None else None,
+            "applied_actions": applied,
+            "manual_actions": manual,
+            "violations_before": before,
+            "violations_after": after,
+            "profile": options["profile"],
+            "edge": options["edge"],
+            "desktop_verified": False,
+        }
 
     def output_path(self, value, project, suffix):
         path = Path(value).expanduser()
@@ -185,9 +257,14 @@ class Server:
             output = None
             if name in ("dfm_render_svg", "dfm_report_html"):
                 output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
-            board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
             options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
-            if name == "dfm_stats":
+            if name == "dfm_fix_apply_copy":
+                data = self.fix_apply_copy(project, args["output"], options)
+            else:
+                board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
+            if name == "dfm_fix_apply_copy":
+                pass
+            elif name == "dfm_stats":
                 data = stats(board)
             elif name == "dfm_check":
                 data = check(board, **options)
@@ -271,7 +348,7 @@ class Server:
                     "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "dfm-agent", "version": "0.1.0"},
                     "instructions": "Offline DFM only. Inputs are read-only. Fix plans are dry-run. "
-                    "Write new SVG/HTML files only under the configured output directory. "
+                    "Write new SVG/HTML files or repaired project copies only under the configured output directory. "
                     "Offline checks do not replace native desktop DRC.",
                 }
             elif self.phase != "ready":

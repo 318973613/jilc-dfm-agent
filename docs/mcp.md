@@ -42,7 +42,7 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 
 ## 工具与参数
 
-所有工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite 文件，
+所有工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
 `profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
 除 stats 外，其他工具均接受这两个参数。
@@ -52,11 +52,19 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
 | `dfm_check` | `profile`、`edge` | 违规清单、测量值、阈值、来源、严重度 |
 | `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification |
+| `dfm_fix_apply_copy` | 必填 `output`；profile/edge | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
 | `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |
 | `dfm_report_html` | 必填 `output`；profile/edge | 新 HTML 的绝对路径、字节数、source |
 
 成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`。
 `dfm_fix_plan` 不写回、不导出修改后的工程；`applied` 仅代表内存试算通过。
+`dfm_fix_apply_copy` 仅支持 `.eprj2` / `.epro2` 文件与 `.eprj3` 工程目录，输出须与输入
+同后缀。它调用现有 writer，将安全动作写入全新副本并重新解析、离线复检所有 PCB。
+返回 `applied_actions`（实际写入）、`manual_actions`（含安全闸门拒绝、无法映射的动作），
+动作以 `pcb_index` 区分 PCB；`violations_before` / `violations_after` 是输入/磁盘副本的
+违规总数，包含指定 profile/edge。若所有候选动作均无法映射，`output=null`，应用列表为空，
+前后数量相同，不生成副本。`desktop_verified=false`：**写副本≠桌面验证**，仍需客户端打开、
+原生 DRC 与 Gerber 检查，不能把内存试算数量当作写入结果。
 SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成，不自动查找邻近 BOM，
 也不调用模型；页面标注快照来源名，工具返回的 `source` 才是原始工程绝对路径。
 原生 DRC、BOM 与实时库存不在 MCP 工具范围内。
@@ -66,12 +74,15 @@ SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成�
 - 读取范围固定在管理员/用户通过启动参数设置的 root，按路径组件验证，拒绝 `..`、
   越界绝对路径、符号链接、可检测的 Windows junction、特殊文件。
   `.eprj3` 子树也检查链接及特殊文件；`.eprj2` 由现有解析器以 SQLite `mode=ro` 打开。
-- 相对 output 基于固定 output-dir，绝对 output 必须位于其中；只能新增 `.svg` / `.html`。
+- 相对 output 基于固定 output-dir，绝对 output 必须位于其中；可新增 `.svg` / `.html`
+  或由副本修复工具新增同格式工程副本。
   拒绝覆盖任何已有文件，包括指向原文件的硬链接、符号链接和悬空链接。
   文件使用排他创建，不能 truncate 原文件。
 - 输出不得进入原始 `.eprj3` 目录；启动参数也不能指定其内部为输出目录。
+  副本修复还拒绝输出等于输入、任何已存在的输出，以及输出位于输入目录内
+  （文件型输入按所在目录计算，目录型输入按工程目录计算），包括其子目录。
   目录在需要生成结果时才创建；stats/check/fix_plan 不创建输出目录。
-- 不提供任意 shell、SQL、写工程或自定义 Python 调用；参数白名单与枚举在服务端验证。
+- 不提供任意 shell、SQL、原地写工程或自定义 Python 调用；参数白名单与枚举在服务端验证。
 - 这是本机路径约束，不是对恶意本机进程的操作系统沙箱。受信任的工作区应由同一用户管理；
   不应让其他进程在请求执行中替换目录。临时快照在系统临时目录创建并自动清理；
   发布的结果文件仅写入 output-dir。工具同步执行，不提供运行中取消。
@@ -137,13 +148,17 @@ claude mcp list
 }
 ```
 
-保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看五个工具。
+保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看六个工具。
 Windows JSON 可用 `C:/...` 路径；若用反斜杠须写成 `C:\\...`。
 
 ## 调用示例与技能安装
 
 提示智能体：“用 dfm_check 检查 board.eprj2，profile=4layer、edge=vcut；再给出
 仅 dry-run 的修复计划，在指定输出目录生成全新 report-001.html。”
+
+需要落盘修复时调用 `dfm_fix_apply_copy`，例如参数：
+`{"project":"board.eprj2","output":"fixed-001.eprj2","profile":"4layer","edge":"vcut"}`。
+输出目录须在输入文件所在目录之外，目标必须尚不存在；此操作不启动桌面客户端。
 
 底层调用示例（下列四个 JSON 对象各占一行，不能整体包成数组）：
 
@@ -169,9 +184,9 @@ MCP 不执行该交互流程。不能把离线零违规或 dry-run applied 解�
 
 ## 与官方技能联用（`.eprj3` 副本工作流）
 
-MCP 用于读取和离线检查；`dfm_fix_plan` 只在内存试算，不会写回工程。需要生成可打开的
-修复副本时，使用 [`skill/SKILL.md`](../skill/SKILL.md) 中的本地 `dfm-agent check` 和
-`dfm-agent fix --apply -o <copy.eprj3>` 流程。输入、输出必须是不同工程路径。
+MCP 用于读取、离线检查与新副本修复；`dfm_fix_plan` 只在内存试算。生成修复副本可调用
+`dfm_fix_apply_copy`，或使用 [`skill/SKILL.md`](../skill/SKILL.md) 中的本地
+`dfm-agent fix --apply -o <copy.eprj3>` 流程。写副本≠桌面验证，后续仍按以下流程复核。
 
 1. 用官方 `easyeda-eprj3` 技能检查现有工程，再通过其格式校验：
 

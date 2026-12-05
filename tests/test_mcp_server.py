@@ -13,9 +13,13 @@ from threading import Thread
 
 import pytest
 
-from dfm_agent.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSION
+from dfm_agent.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Server
 from dfm_agent.models import Board
+from dfm_agent.parser import parse_all
 from dfm_agent.rules.engine import check
+from tests.test_parser_eprj3 import make_eprj3_dfm_fixture
+from tests.test_writer_eprj2 import make_mixed_project
+from tests.test_writer_epro2 import make_project as make_epro2
 
 ROOT = Path(__file__).resolve().parents[1]
 BAD_BOARD = ROOT / "tests/fixtures/bad_board.json"
@@ -130,10 +134,22 @@ def test_initialize_list_check_bad_board(session):
     assert init["capabilities"] == {"tools": {"listChanged": False}}
     assert init["serverInfo"]["name"] == "dfm-agent"
     tools = client.request("tools/list")["result"]["tools"]
-    assert {t["name"] for t in tools} == {"dfm_stats", "dfm_check", "dfm_fix_plan", "dfm_render_svg", "dfm_report_html"}
+    assert len(tools) == 6
+    assert {t["name"] for t in tools} == {
+        "dfm_stats",
+        "dfm_check",
+        "dfm_fix_plan",
+        "dfm_fix_apply_copy",
+        "dfm_render_svg",
+        "dfm_report_html",
+    }
     for tool in tools:
         assert tool["inputSchema"]["additionalProperties"] is False
         assert tool["annotations"]["destructiveHint"] is False
+        if tool["name"] == "dfm_fix_apply_copy":
+            assert tool["inputSchema"]["required"] == ["project", "output"]
+            assert tool["annotations"]["readOnlyHint"] is False
+            assert tool["annotations"]["idempotentHint"] is False
     result = value(client.call("dfm_check", project=board.name, profile="2layer", edge="cnc"))
     assert result == json.loads(json.dumps(check(Board.from_json(board), profile="2layer", edge="cnc")))
     assert result["units"] == "mm"
@@ -348,3 +364,106 @@ def test_large_message_and_parser_errors_recover(session):
     invalid.write_text("{broken", encoding="utf-8")
     rejected(client.call("dfm_check", project=invalid.name))
     assert value(client.call("dfm_stats", project=board.name))["units"] == "mm"
+
+
+def snapshot(path):
+    if path.is_file():
+        return path.read_bytes()
+    return {str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("suffix", [".eprj2", ".epro2", ".eprj3"])
+def test_fix_apply_copy_formats_and_disk_recheck(session, suffix):
+    client, root, output, _ = session
+    source = root / ("原工程" + suffix)
+    if suffix == ".eprj2":
+        make_mixed_project(source)
+    elif suffix == ".epro2":
+        make_epro2(source)  # Two PCB documents must both be repaired.
+    else:
+        make_eprj3_dfm_fixture(source)
+    original = snapshot(source)
+    client.initialize()
+    result = value(
+        client.call("dfm_fix_apply_copy", project=source.name, output="新副本" + suffix, profile="4layer", edge="vcut")
+    )
+    destination = Path(result["output"])
+    assert destination == output / ("新副本" + suffix)
+    assert result["desktop_verified"] is False
+    assert result["profile"] == "4layer" and result["edge"] == "vcut"
+    assert result["applied_actions"]
+    if suffix != ".epro2":
+        assert result["manual_actions"]
+    if suffix == ".eprj2":
+        assert any("封装" in a.get("reason", "") for a in result["manual_actions"])
+        assert all(a["action"] != "increase_pad_size" for a in result["applied_actions"])
+    if suffix == ".epro2":
+        assert {a["pcb_index"] for a in result["applied_actions"]} == {1, 2}
+    for key, path in (("violations_before", source), ("violations_after", destination)):
+        assert result[key] == sum(len(check(b, profile="4layer", edge="vcut")["violations"]) for b in parse_all(path))
+    assert result["violations_after"] < result["violations_before"]
+    assert snapshot(source) == original
+    saved = snapshot(destination)
+    rejected(client.call("dfm_fix_apply_copy", project=source.name, output=str(destination)))
+    assert snapshot(destination) == saved
+    assert not list(output.glob(".dfm-mcp-*"))
+
+
+def test_fix_apply_copy_all_unmappable_is_manual(session):
+    client, root, output, _ = session
+    source = make_mixed_project(root / "manual.eprj2", native_violations=False)
+    original = snapshot(source)
+    client.initialize()
+    result = value(client.call("dfm_fix_apply_copy", project=source.name, output="manual.eprj2"))
+    assert result["output"] is None and result["applied_actions"] == []
+    assert result["manual_actions"]
+    assert result["violations_before"] == result["violations_after"] > 0
+    assert not (output / "manual.eprj2").exists()
+    assert snapshot(source) == original
+
+
+def test_fix_apply_copy_path_boundaries(session, tmp_path):
+    client, root, output, board = session
+    source = make_mixed_project(root / "input.eprj2")
+    original = snapshot(source)
+    client.initialize()
+    rejected(client.call("dfm_fix_apply_copy", project=board.name, output="unsupported.json"))
+    for target in (str(source), str(root / "nested/copy.eprj2"), "../escape.eprj2", "wrong.epro2"):
+        rejected(client.call("dfm_fix_apply_copy", project=source.name, output=target))
+    assert not output.exists()
+    # Configure a broad output root so the input-directory guard is exercised.
+    server = Server(root, tmp_path)
+    for target in (source, root / "nested/copy.eprj2"):
+        assert server.call("dfm_fix_apply_copy", {"project": str(source), "output": str(target)})["isError"]
+    folder = make_eprj3_dfm_fixture(root / "input.eprj3")
+    assert server.call("dfm_fix_apply_copy", {"project": str(folder), "output": str(folder / "nested/copy.eprj3")})[
+        "isError"
+    ]
+    output.mkdir()
+    os.link(source, output / "hard.eprj2")
+    rejected(client.call("dfm_fix_apply_copy", project=source.name, output="hard.eprj2"))
+    symlink(tmp_path / "absent", output / "dangling.eprj2")
+    rejected(client.call("dfm_fix_apply_copy", project=source.name, output="dangling.eprj2"))
+    assert snapshot(source) == original
+    assert not (root / "nested").exists()
+
+
+def test_fix_apply_copy_publish_race_preserves_existing(tmp_path, monkeypatch):
+    import dfm_agent.mcp_server as mcp
+
+    root = tmp_path / "inputs"
+    root.mkdir()
+    source = make_mixed_project(root / "input.eprj2")
+    server = Server(root, tmp_path / "outputs")
+    destination = server.output_dir / "copy.eprj2"
+    writer = mcp.write_applied_actions
+
+    def introduce_target(*args, **kwargs):
+        result = writer(*args, **kwargs)
+        destination.write_bytes(b"concurrent output")
+        return result
+
+    monkeypatch.setattr(mcp, "write_applied_actions", introduce_target)
+    assert server.call("dfm_fix_apply_copy", {"project": str(source), "output": destination.name})["isError"]
+    assert destination.read_bytes() == b"concurrent output"
+    assert list(server.output_dir.iterdir()) == [destination]

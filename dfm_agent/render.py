@@ -28,6 +28,7 @@ RULE_NAMES = {
     "outside_board": "走线与板边相交",
     "via_hole_spacing": "过孔孔间距不足",
     "pth_hole_spacing": "焊盘孔间距不足",
+    "drill_to_board_edge": "孔壁到板边距离不足",
     "pad_track_clearance": "焊盘与走线间距不足",
     "silk_pad_overlap": "丝印与焊盘重叠",
     "via_board_edge": "过孔到板边距离不足",
@@ -113,6 +114,29 @@ def _location(board, violation):
         if collection is not None and index.isdigit() and int(index) < len(collection):
             obj = collection[int(index)]
             return (obj.points[0] if obj.points else None) if kind == "track" else obj.xy
+    return None
+
+
+def _drill_segment(board, violation):
+    """Use finding evidence to connect hole centers or the nearest outline point."""
+    rule = violation.get("rule_id")
+    if rule in ("via_hole_spacing", "pth_hole_spacing"):
+        objects = violation.get("objects", [])
+        if len(objects) == 2:
+            points = [_location(board, obj) for obj in objects]
+        else:
+            points = [_location(board, {"object": ref}) for ref in violation.get("object", "").split("/")]
+        if len(points) == 2 and all(point is not None for point in points):
+            return points
+    elif rule == "drill_to_board_edge":
+        xy = _location(board, violation)
+        edge = violation.get("edge_segment_mm")
+        if xy is not None and edge is not None and len(edge) == 2:
+            (ax, ay), (bx, by) = edge
+            dx, dy = bx - ax, by - ay
+            length_squared = dx * dx + dy * dy
+            t = max(0, min(1, ((xy[0] - ax) * dx + (xy[1] - ay) * dy) / length_squared)) if length_squared else 0
+            return [xy, (ax + t * dx, ay + t * dy)]
     return None
 
 
@@ -332,6 +356,10 @@ def render_svg(board: Board, check: dict | None = None) -> str:
         )
         include([(x, y + height), (x + max(map(len, lines)) * height, y - len(lines) * height * 1.3)])
     locations = [_location(board, v) for v in violations]
+    drill_segments = [_drill_segment(board, v) for v in violations]
+    for segment in drill_segments:
+        if segment is not None:
+            include(segment)
     for xy in locations:
         if xy is not None:
             include([xy])
@@ -356,6 +384,33 @@ def render_svg(board: Board, check: dict | None = None) -> str:
         color = "#c32677" if v.get("severity") == "error" else "#d07400"
         g = _el(geometry, "g", id=f"violation-{i}", **{"class": "violation"}, data_rule=v.get("rule_id", ""))
         _el(g, "title", f"{i}. {RULE_NAMES.get(v.get('rule_id'), '未识别规则')}：{v.get('object', '')}")
+        segment = drill_segments[i - 1]
+        if segment is not None:
+            (ax, ay), (bx, by) = segment
+            _el(
+                g,
+                "line",
+                **{"class": "drill-distance"},
+                x1=_n(ax),
+                y1=_n(ay),
+                x2=_n(bx),
+                y2=_n(by),
+                stroke=color,
+                stroke_width=_n(1.8 / scale),
+            )
+            if v.get("measured_mm") is not None:
+                measurement = _el(g, "g", transform=f"translate({_n((ax + bx) / 2)} {_n((ay + by) / 2)}) scale(1 -1)")
+                _el(
+                    measurement,
+                    "text",
+                    f"{_n(v['measured_mm'])} mm",
+                    **{"class": "drill-measurement"},
+                    x="0",
+                    y=_n(-12 / scale),
+                    text_anchor="middle",
+                    font_size=_n(12 / scale),
+                    fill=color,
+                )
         _el(g, "circle", cx=_n(x), cy=_n(y), r=_n(9 / scale), fill="none", stroke=color, stroke_width=_n(1.8 / scale))
         label = _el(g, "g", transform=f"translate({_n(x)} {_n(y)}) scale(1 -1)")
         _el(

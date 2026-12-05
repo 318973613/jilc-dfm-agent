@@ -344,7 +344,7 @@ dl{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10
 @media(max-width:600px){{body{{font-size:15px}}main{{padding:10px}}header,section{{border-radius:10px;padding:14px}}.comparison-drawings{{grid-template-columns:1fr}}}}
 @media print{{body{{background:#fff}}header,section{{box-shadow:none;break-inside:avoid}}}}
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{overview}</header>
-<section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。</p><div class="drawing">{svg}</div></section>
+<section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
 <section><h2>修复计划</h2>{_fix_html(fix_plan, verification)}</section>
 {comparison}
