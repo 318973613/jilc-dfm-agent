@@ -2,11 +2,16 @@
 
 import math
 
-from .engine import _box_distance, _classify, _inside, _outline_rings, _ring_segments, _segment_distance
+from .engine import _box_distance, _classify, _copper_rings, _inside, _outline_rings, _ring_segments, _segment_distance
 
 
 def _pad_core(pad):
-    """Represent rectangles/capsules as a rotated core plus radius."""
+    """Represent board-space polygons or rotated rectangles/capsules plus radius."""
+    if pad.polygon:
+        # Polygon vertices already use board coordinates; never rotate twice.
+        return _copper_rings(pad.polygon)[0], 0.0
+    if not pad.width or not pad.height:
+        return None
     core = _unrotated_pad_core(pad)
     if core is None:
         return None
@@ -155,7 +160,11 @@ def violations(board, rules):
                         f"pad:{j}/pad:{i}",
                         gap,
                         a.xy,
-                        "pad copper gap; custom shapes and actual mask openings unavailable",
+                        (
+                            "pad copper gap; actual mask openings unavailable"
+                            if a.polygon or b.polygon
+                            else "pad copper gap; custom shapes and actual mask openings unavailable"
+                        ),
                     )
 
     rings = _outline_rings(board.board_outline)

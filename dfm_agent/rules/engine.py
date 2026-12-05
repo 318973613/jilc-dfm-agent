@@ -3,6 +3,8 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
+from dfm_agent.models import point_polygon_distance
+
 
 def _point_segment(p, a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
@@ -181,6 +183,8 @@ def _outline_rings(paths):
 
 def _pad_distance(point, pad):
     """Distance to pad copper; missing dimensions use the legacy approximation."""
+    if pad.polygon:
+        return point_polygon_distance(point, pad.polygon)
     w, h = pad.width or 0.5, pad.height or 0.5
     dx, dy = point[0] - pad.xy[0], point[1] - pad.xy[1]
     angle = math.radians(getattr(pad, "rotation_degrees", 0))
@@ -564,6 +568,44 @@ def check(
                     continue
                 d = _polygon_distance(a_rings, b_rings, a_box, b_box)
                 add(rules["clearance"], f"{b_name}/{a_name}", d, _polygon_anchor(a_rings))
+    if "clearance" in rules:
+        from .manufacturing import _pad_core, _pad_gap
+
+        # Only pads with supplied copper outlines opt in to these pairs. Pads
+        # without polygon data retain the historical rule coverage/geometry.
+        for pi, pad in enumerate(board.pads):
+            if not pad.polygon:
+                continue
+            rings = _copper_rings(pad.polygon)
+            box = _polygon_box(rings)
+            for ti, track in enumerate(board.tracks):
+                if not _layers_overlap(pad.layer, track.layer) or _same_net(pad.net, track.net):
+                    continue
+                distance = min(
+                    (_segment_polygon_distance(a, b, rings) for a, b in tracks[ti]), default=float("inf")
+                ) - track.width / 2
+                add(rules["clearance"], f"pad:{pi}/track:{ti}", distance, pad.xy)
+            for pj, other in enumerate(board.pads):
+                if (
+                    pj == pi or (other.polygon and pj < pi)
+                    or not _layers_overlap(pad.layer, other.layer) or _same_net(pad.net, other.net)
+                    or _pad_core(other) is None
+                ):
+                    continue
+                add(rules["clearance"], f"pad:{pi}/pad:{pj}", _pad_gap(pad, other), pad.xy)
+            for _i, poly, other_rings, other_box, name in polygons:
+                if (
+                    not _layers_overlap(pad.layer, poly.layer) or _same_net(pad.net, poly.net)
+                    or not _boxes_near(box, other_box, grid_margin)
+                ):
+                    continue
+                distance = _polygon_distance(rings, other_rings, box, other_box)
+                add(rules["clearance"], f"pad:{pi}/{name}", distance, pad.xy)
+            for vi, via in enumerate(board.vias):
+                if (via.layer is not None and not _layers_overlap(pad.layer, via.layer)) or _same_net(pad.net, via.net):
+                    continue
+                distance = _pad_distance(via.xy, pad) - via.diameter / 2
+                add(rules["clearance"], f"pad:{pi}/via:{vi}", distance, pad.xy)
     # Drill-to-drill uses center distance less radii; via and through-hole pads have separate thresholds.
     holes = [(v.xy, v.hole / 2, "via", i) for i, v in enumerate(board.vias)]
     holes += [(p.xy, p.hole / 2, "pad", i) for i, p in enumerate(board.pads) if _has_pad_drill(p)]
@@ -632,33 +674,40 @@ def check(
         for pi, p in enumerate(board.pads):
             for ti, t in enumerate(board.tracks):
                 if p.net and t.net and p.net != t.net and (p.layer == t.layer or p.layer == 12):
-                    # Sample the segment near its projection onto the pad center.
-                    d = (
-                        min(
-                            (
-                                _pad_distance((a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])), p)
-                                for a, b in tracks[ti]
-                                for u in [
-                                    max(
-                                        0.0,
-                                        min(
-                                            1.0,
-                                            ((p.xy[0] - a[0]) * (b[0] - a[0]) + (p.xy[1] - a[1]) * (b[1] - a[1]))
-                                            / max(1e-30, math.dist(a, b) ** 2),
-                                        ),
-                                    )
-                                ]
-                            ),
+                    if p.polygon:
+                        rings = _copper_rings(p.polygon)
+                        d = min(
+                            (_segment_polygon_distance(a, b, rings) for a, b in tracks[ti]),
                             default=float("inf"),
+                        ) - t.width / 2
+                    else:
+                        # Sample the segment near its projection onto the pad center.
+                        d = (
+                            min(
+                                (
+                                    _pad_distance((a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])), p)
+                                    for a, b in tracks[ti]
+                                    for u in [
+                                        max(
+                                            0.0,
+                                            min(
+                                                1.0,
+                                                ((p.xy[0] - a[0]) * (b[0] - a[0]) + (p.xy[1] - a[1]) * (b[1] - a[1]))
+                                                / max(1e-30, math.dist(a, b) ** 2),
+                                            ),
+                                        )
+                                    ]
+                                ),
+                                default=float("inf"),
+                            )
+                            - t.width / 2
                         )
-                        - t.width / 2
-                    )
                     add(
                         rules["pad_track"],
                         f"pad:{pi}/track:{ti}",
                         d,
                         p.xy,
-                        "pad shape and nearest center projection approximation",
+                        None if p.polygon else "pad shape and nearest center projection approximation",
                     )
     if "silk_pad" in rules:
         for xi, x in enumerate(board.texts):
