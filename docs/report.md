@@ -1,6 +1,6 @@
 # 单文件 HTML DFM 报告
 
-`report` 对工程或 Board JSON 执行现有规则检查与修复试算，生成可离线打开的单文件中文 HTML。报告内联 CSS 和 SVG 板图，仅依赖 Python 标准库；手机屏幕可纵向浏览，表格支持横向滚动。
+`report` 对工程或 Board JSON 执行现有规则检查与修复试算，生成可离线打开的单文件中文 HTML。报告内联 CSS、JavaScript 和 SVG 板图，仅依赖 Python 标准库；离线可打开，手机屏幕可纵向浏览。
 
 ```bash
 dfm-agent report tests/fixtures/bad_board.json -o /tmp/bad-board.html
@@ -11,7 +11,7 @@ dfm-agent report /path/to/board.eprj2 --fixed /path/to/board_fixed.eprj2 -o /tmp
 OPENAI_API_KEY='' dfm-agent report tests/fixtures/bad_board.json --agent -o /tmp/bad-board-agent.html
 ```
 
-报告包括板框包围盒尺寸、所选铜层数、走线/焊盘/过孔数、按严重度分组的违规表、规则中文名、测量值和阈值、对象位置及规则来源链接。板图编号与表格同号；点击编号可在板图与表格之间跳转。修复部分显示自动建议、人工复核或验证闸门回退状态。BOM 数据可从工程提取，或从输入旁的 `bom.json` / 同名 `.bom.json` 读取，并使用仓库本地快照检查；数据或快照不可用时会明确说明未执行。
+报告包括板框包围盒尺寸、所选铜层数、走线/焊盘/过孔数，以及红色“低于加工极限”和黄色“低于推荐”计数卡。违规清单按严重度分组，逐条显示 tier 徽章、测量值、推荐值、加工极限、后果说明、已收录的官方原话与来源链接；规则数据未收录原话或没有独立官方来源时会明确标示。纯前端筛选按钮可选全部、仅极限或仅推荐，并可与规则筛选组合。筛选在无 JavaScript 时默认展示全部记录，不依赖外部脚本；手机屏幕将违规表转换为逐项信息卡片。修复部分显示自动建议、人工复核或验证闸门回退状态。BOM 数据可从工程提取，或从输入旁的 `bom.json` / 同名 `.bom.json` 读取，并使用仓库本地快照检查；数据或快照不可用时会明确说明未执行。
 
 传入 `--fixed 写回副本路径` 后增加“修复前后对比”：按规则列出前后违规数、差值和合计；
 列出实际写回对象、尺寸字段、前值 → 后值（mm），并显示从副本独立复检的剩余违规和错误数。

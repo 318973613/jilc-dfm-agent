@@ -335,3 +335,59 @@ def test_manual_suggestions_visible_without_automatic_actions():
     html = _fix_html({"actions": [], "manual_suggestions": [item]}, {"actions": []})
     assert "人工处理建议" in html
     assert "人工检查 &lt;焊盘&gt;" in html
+
+
+def test_report_shows_red_and_yellow_tier_metrics_and_tier_filter_buttons(tmp_path):
+    board = Board.from_json(ROOT / "tests/fixtures/bad_board.json")
+    report = check(board)
+    html = create_report(board, "tiers.json", tmp_path / "tiers.html").read_text(encoding="utf-8")
+    counts = Counter(v.get("tier", "below_recommended") for v in report["violations"])
+
+    assert 'data-tier-count="below_limit">' in html
+    assert f'data-tier-count="below_limit"><span>低于加工极限</span> <strong>{counts["below_limit"]}</strong>' in html
+    assert (
+        f'data-tier-count="below_recommended"><span>低于推荐</span> '
+        f'<strong>{counts["below_recommended"]}</strong>' in html
+    )
+    assert 'data-tier-filter="" aria-pressed="true">全部</button>' in html
+    assert 'data-tier-filter="below_limit" aria-pressed="false">仅极限</button>' in html
+    assert 'data-tier-filter="below_recommended" aria-pressed="false">仅推荐</button>' in html
+    assert all(f'data-tier="{v.get("tier", "below_recommended")}"' in html for v in report["violations"])
+
+
+def test_report_finding_rows_show_separate_values_consequences_and_sources(tmp_path):
+    board = Board.from_json(ROOT / "tests/fixtures/bad_board.json")
+    report = check(board)
+    html = create_report(board, "evidence.json", tmp_path / "evidence.html").read_text(encoding="utf-8")
+
+    assert "<th>测量值</th><th>推荐值</th><th>加工极限</th><th>后果与来源</th>" in html
+    for item in report["violations"]:
+        assert _mm_for_test(item["measured_mm"]) in html
+        assert _mm_for_test(item["threshold_mm"]) in html
+        assert _mm_for_test(item["limit"]) in html
+        assert item["consequence"] in html
+        if item["source"].startswith("https://"):
+            assert f'href="{item["source"]}"' in html
+        if item.get("limit_source_url"):
+            assert f'href="{item["limit_source_url"]}"' in html
+    assert "官方后果原话：未收录" in html
+    assert '<q>外径必须比内径大0.1mm' in html
+
+
+def _mm_for_test(value):
+    return "—" if value is None else f"{value:g} mm"
+
+
+def test_report_tier_filter_is_client_side_combined_and_mobile_readable(tmp_path):
+    board = Board.from_json(ROOT / "tests/fixtures/bad_board.json")
+    html = create_report(board, "mobile.json", tmp_path / "mobile.html").read_text(encoding="utf-8")
+
+    assert '<script type="text/javascript">' in html
+    assert "card.dataset.findingRule !== select.value" in html
+    assert "row.dataset.tier !== tier" in html
+    assert "row.hidden = Boolean((select.value" in html
+    assert "aria-pressed" in html
+    assert ".findings td::before{content:attr(data-label)" in html
+    assert ".findings table,.findings tbody,.findings tr,.findings td{display:block" in html
+    assert "tier-filters" in html
+    assert '<script src=' not in html and '<link ' not in html

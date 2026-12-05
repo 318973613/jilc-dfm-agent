@@ -99,7 +99,18 @@ def _agent_text(board, source, profile, edge):
         )
 
 
+def _source_link(source, label):
+    source = str(source or "")
+    if source.startswith(("https://", "http://")):
+        return f'<a href="{_e(source)}" rel="noreferrer">{_e(label)} ↗</a>'
+    return _e(source or "未收录来源")
+
+
 def _violations_html(report):
+    from dfm_agent.rules.engine import load_rules
+
+    _, rules = load_rules(profile=report["profile"], edge=report["edge"], process=report["process"])
+    definitions = {rule["id"]: rule for rule in rules}
     violations = report["violations"]
     options = "".join(
         f'<option value="{_e(rule)}">{_e(RULE_NAMES.get(rule, rule))}</option>'
@@ -108,6 +119,10 @@ def _violations_html(report):
     controls = (
         '<div class="filter-bar"><label>按规则筛选 <select data-rule-filter>'
         '<option value="">全部规则</option>' + options + '</select></label>'
+        '<div class="tier-filters" role="group" aria-label="按阈值等级筛选">'
+        '<button type="button" data-tier-filter="" aria-pressed="true">全部</button>'
+        '<button type="button" data-tier-filter="below_limit" aria-pressed="false">仅极限</button>'
+        '<button type="button" data-tier-filter="below_recommended" aria-pressed="false">仅推荐</button></div>'
         f'<span class="filter-count" role="status" aria-live="polite">共 {len(violations)} 项</span></div>'
         '<noscript><p class="note">未启用 JavaScript，以下展示全部违规。</p></noscript>'
     )
@@ -122,14 +137,34 @@ def _violations_html(report):
             approximation = item.get("approximation")
             detail = f"<small>{_e(approximation)}</small>" if approximation else ""
             tier = item.get("tier", "below_recommended")
-            label = "低于极限" if tier == "below_limit" else "低于推荐"
-            detail += f"<small>{label} ({_e(tier)})：{_e(item.get('consequence', ''))}</small>"
+            label = "低于加工极限" if tier == "below_limit" else "低于推荐"
+            consequence = item.get("consequence", "未收录后果说明")
+            quote = definitions.get(rule, {}).get("limit_note", "")
+            # The engine omits capability consequences that do not apply (e.g. recommended silk width).
+            quote_html = (
+                f'<small>官方原话：<q>{_e(quote)}</q></small>'
+                if quote and quote in consequence
+                else '<small>官方后果原话：未收录适用于本条的原话，请核对来源。</small>'
+            )
+            evidence = (
+                f'<div>{_e(consequence)}</div>{quote_html}'
+                f'<div>{_source_link(item.get("source"), "推荐值来源")}</div>'
+                + (
+                    f'<div>{_source_link(item["limit_source_url"], "加工极限来源")}</div>'
+                    if item.get("limit_source_url") else '<small>无独立加工极限来源</small>'
+                )
+            )
             rows.append(
-                f'<tr id="finding-{number}"><td><a href="#violation-{number}">#{number}</a></td>'
-                f"<td>{_e(RULE_NAMES.get(rule, rule))}{detail}</td><td>{_e(item.get('object', '—'))}</td>"
-                f"<td>{_e(_mm(item.get('measured_mm')))} / {_e(_mm(item.get('threshold_mm')))}</td>"
-                f"<td>{_e(_mm(item.get('limit')))}</td>"
-                f"<td>{_e(_position(item.get('location')))}</td></tr>"
+                f'<tr id="finding-{number}" data-tier="{_e(tier)}">'
+                f'<td data-label="编号"><a href="#violation-{number}">#{number}</a></td>'
+                f'<td data-label="规则">{_e(RULE_NAMES.get(rule, rule))}{detail}</td>'
+                f'<td data-label="等级"><span class="badge tier {_e(tier)}">{label}</span></td>'
+                f'<td data-label="对象">{_e(item.get("object", "—"))}</td>'
+                f'<td data-label="测量值">{_e(_mm(item.get("measured_mm")))}</td>'
+                f'<td data-label="推荐值">{_e(_mm(item.get("threshold_mm")))}</td>'
+                f'<td data-label="加工极限">{_e(_mm(item.get("limit")))}</td>'
+                f'<td data-label="后果与来源" class="finding-evidence">{evidence}</td>'
+                f'<td data-label="位置">{_e(_position(item.get("location")))}</td></tr>'
             )
         label, icon = {"error": ("错误", "×"), "warning": ("警告", "!"), "info": ("提示", "i")}.get(
             severity, (severity, "i")
@@ -138,11 +173,11 @@ def _violations_html(report):
             f'<article class="rule-card" data-finding-rule="{_e(rule)}"><div class="rule-heading">'
             f'<span class="badge {_e(severity)}"><span aria-hidden="true">{icon}</span> {_e(label)}</span>'
             f'<h3>{_e(RULE_NAMES.get(rule, rule))}</h3><span class="rule-total">{len(rows)} 项</span></div>'
-            '<div class="table-wrap"><table><thead><tr><th>编号</th><th>规则</th><th>对象</th>'
-            '<th>测量值 / 推荐值</th><th>加工极限</th><th>位置</th></tr></thead><tbody>'
+            '<div class="table-wrap"><table><thead><tr><th>编号</th><th>规则</th><th>等级</th><th>对象</th>'
+            '<th>测量值</th><th>推荐值</th><th>加工极限</th><th>后果与来源</th><th>位置</th></tr></thead><tbody>'
             + "".join(rows) + '</tbody></table></div></article>'
         )
-    counts = Counter(v.get("tier") for v in violations)
+    counts = Counter(v.get("tier", "below_recommended") for v in violations)
     summary = f"<p>低于极限 {counts['below_limit']} 条 / 低于推荐 {counts['below_recommended']} 条</p>"
     return summary + controls + ("".join(groups) if groups else '<p class="ok">✓ 未发现违规。</p>')
 
@@ -413,7 +448,16 @@ def create_report(
     # This is a remediation metric, not an invented manufacturing yield.
     pass_rate = max(0, round((count - after_count) / count * 100)) if count else 100
     mode = "写回副本复检" if fixed_board is not None else "内存试算 · 未写回工程"
-    hero = (
+    tiers = Counter(v.get("tier", "below_recommended") for v in report["violations"])
+    tier_metrics = (
+        '<div class="tier-metrics" aria-label="原板阈值等级统计">'
+        f'<div class="tier-metric below_limit" data-tier-count="below_limit">'
+        f'<span>低于加工极限</span> <strong>{tiers["below_limit"]}</strong><small>红色 · 优先处理</small></div>'
+        f'<div class="tier-metric below_recommended" data-tier-count="below_recommended">'
+        f'<span>低于推荐</span> <strong>{tiers["below_recommended"]}</strong>'
+        '<small>黄色 · 未低于极限或极限未收录</small></div></div>'
+    )
+    hero = tier_metrics + (
         '<div class="hero-metrics"><div class="metric"><span>修复前违规</span>'
         f'<strong>{count:02d}</strong><small>{error_count} 项错误需要优先处理</small></div>'
         '<span class="metric-arrow" aria-hidden="true">→</span><div class="metric">'
@@ -436,7 +480,10 @@ def create_report(
 *{{box-sizing:border-box}}body{{margin:0;background:var(--canvas);color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}}main{{max-width:1280px;margin:auto;padding:28px 36px}}header,section{{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px;margin-bottom:20px}}header{{border-top:3px solid var(--accent)}}h1{{font-size:30px;letter-spacing:-.8px;line-height:1.3;margin:0 0 10px}}h2{{font-size:18px;margin:0 0 16px;letter-spacing:-.3px}}h3{{font-size:14px;margin:0}}.muted,.note,small{{color:var(--muted)}}p{{max-width:85ch}}a{{color:var(--blue);text-underline-offset:3px}}a:hover{{text-decoration-thickness:2px}}:focus-visible{{outline:3px solid var(--blue);outline-offset:4px}}dl{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:24px 0 0;border-top:1px solid var(--line);padding-top:20px}}dt{{font-size:12px;color:var(--muted)}}dd{{margin:4px 0 0;font-weight:600;font-size:13px}}.hero-metrics{{display:flex;align-items:center;gap:40px;padding:26px 0 10px}}.metric{{display:grid;gap:2px}}.metric>span{{color:var(--muted)}}.metric strong{{font-size:64px;font-weight:650;line-height:1.2;letter-spacing:-3px;font-variant-numeric:tabular-nums}}.metric:nth-of-type(2) strong{{color:var(--accent)}}.metric-arrow{{color:var(--muted);font-size:28px}}.ring{{width:134px;height:134px;margin-left:auto;border-radius:50%;background:conic-gradient(var(--accent) var(--progress),var(--line) 0);padding:9px;flex-shrink:0}}.ring>div{{border-radius:50%;background:var(--surface);height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}}.ring strong{{font-size:30px;line-height:1.3}}.ring span,.rate-note{{font-size:11px;color:var(--muted)}}.rate-note{{margin:8px 0 0}}.drawing{{overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff;background-image:radial-gradient(#cbd4dd 0.65px,transparent 0.65px);background-size:16px 16px;padding:20px}}.drawing svg{{display:block;width:100%;height:auto;max-height:470px;min-width:320px}}.comparison-drawings{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}}.comparison-drawings figure{{margin:0;min-width:0}}.comparison-drawings figcaption{{font-weight:600;margin-bottom:8px}}.comparison-drawings svg{{min-width:0}}.changed-object{{filter:drop-shadow(0 0 2px #ff8c00) drop-shadow(0 0 2px #ff8c00)}}.comparison-counts,.written-actions{{min-width:360px}}.filter-bar{{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding:0 0 20px;margin-bottom:20px}}.filter-bar label{{font-weight:600}}select{{font:inherit;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:6px;margin-left:10px;padding:8px 30px 8px 12px}}.filter-count,.rule-total{{font-size:12px;color:var(--muted)}}.rule-card{{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:14px 0}}.rule-heading{{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--soft)}}.rule-total{{margin-left:auto}}.badge{{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:5px;padding:2px 8px;color:var(--blue);background:color-mix(in srgb,var(--blue) 9%,var(--surface))}}.badge.error{{color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--surface))}}.badge.warning{{color:var(--warn);background:color-mix(in srgb,var(--warn) 9%,var(--surface))}}.badge span{{font-weight:800}}.table-wrap{{overflow-x:auto}}table{{border-collapse:collapse;width:100%;min-width:700px;font-size:13px}}th,td{{text-align:left;vertical-align:top;padding:12px 16px;border-bottom:1px solid var(--line)}}th{{background:var(--soft);font-weight:500;color:var(--muted);white-space:nowrap}}td small{{display:block;font-size:11px}}.rule-card tr:last-child td{{border-bottom:0}}.ok{{color:var(--accent);font-weight:600}}pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);padding:18px;border-radius:8px;font:inherit}}.note{{font-size:12px}}.manual-suggestions{{margin-top:24px;border-left:3px solid var(--warn);padding:16px 20px;background:var(--soft)}}.manual-suggestions li{{padding:5px 0}}summary{{cursor:pointer;font-size:16px;font-weight:600}}summary span{{font-size:12px;font-weight:400;margin-left:16px}}.sources table{{margin-top:20px}}.trial-comparison{{display:flex;gap:36px;align-items:center}}.trial-comparison b{{font-size:30px}}.recheck-result{{padding:14px 16px;border-left:3px solid var(--accent);background:var(--soft)}}footer{{color:var(--muted);font-size:12px;padding:8px 0 24px}}.pcb-report{{padding:20px}}.pcb-report>h2{{margin-bottom:24px}}[hidden]{{display:none!important}}
 @media(prefers-color-scheme:dark){{:root{{--ink:#e2e7ef;--muted:#a3adba;--line:#343d49;--accent:#6ed6b6;--soft:#222a35;--surface:#1b222c;--canvas:#141a22;--warn:#f2bd67;--bad:#ff9099;--blue:#9db8ff}}.drawing{{background-color:#fff;color:#20252e}}}}
 @media(max-width:700px){{main{{padding:12px}}header,section{{padding:20px 16px}}h1{{font-size:24px}}dl{{grid-template-columns:repeat(2,minmax(0,1fr))}}.hero-metrics{{gap:18px;flex-wrap:wrap}}.metric strong{{font-size:48px}}.metric small{{max-width:125px}}.ring{{width:110px;height:110px;margin-left:0}}.ring strong{{font-size:24px}}.comparison-drawings{{grid-template-columns:1fr}}.filter-bar{{align-items:flex-start;flex-direction:column}}summary span{{display:block;margin-left:18px}}.rule-heading{{gap:8px;padding:12px}}.drawing{{padding:8px}}}}
-@media print{{:root{{color-scheme:light;--ink:#000;--muted:#444;--line:#ccc;--accent:#176b57;--soft:#f6f8fa;--surface:#fff;--canvas:#fff;--blue:#234f9e;--warn:#805000;--bad:#a12222}}body{{background:#fff;font-size:10pt}}main{{max-width:none;padding:0}}header,section{{box-shadow:none;padding:16px;border-radius:0}}.filter-bar,noscript{{display:none}}.rule-card,figure,tr{{break-inside:avoid}}.rule-card[hidden]{{display:block!important}}.table-wrap,.drawing{{overflow:visible}}table{{min-width:0}}th,td{{padding:6px;overflow-wrap:anywhere}}.drawing svg{{min-width:0;max-height:300px}}details:not([open])>*:not(summary){{display:block}}a{{color:inherit}}.ring{{print-color-adjust:exact}}.comparison-drawings{{grid-template-columns:1fr 1fr}}}}
+
+.tier-metrics{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:24px}}.tier-metric{{border:1px solid currentColor;border-radius:8px;padding:14px 18px;background:var(--soft)}}.tier-metric strong{{font-size:32px;font-variant-numeric:tabular-nums}}.tier-metric small{{display:block;color:inherit}}.below_limit{{color:var(--bad)}}.below_recommended{{color:var(--warn)}}.tier-filters{{display:flex;flex-wrap:wrap;gap:8px}}.tier-filters button{{min-height:44px;padding:8px 14px;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;cursor:pointer}}.tier-filters button[aria-pressed="true"]{{background:var(--ink);color:var(--surface)}}.filter-bar{{flex-wrap:wrap}}.badge.below_limit{{color:var(--bad);background:color-mix(in srgb,var(--bad) 9%,var(--surface))}}.badge.below_recommended{{color:var(--warn);background:color-mix(in srgb,var(--warn) 9%,var(--surface))}}.findings td{{overflow-wrap:anywhere}}.finding-evidence{{min-width:220px}}.findings tr:target{{outline:2px solid var(--blue);outline-offset:-2px}}
+@media(max-width:700px){{.tier-metrics{{gap:10px}}.tier-metric{{padding:12px}}.tier-metric strong{{display:block}}.findings table,.findings tbody,.findings tr,.findings td{{display:block;min-width:0;width:100%}}.findings thead{{display:none}}.findings tr{{padding:10px 0;border-bottom:1px solid var(--line)}}.findings td{{display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;padding:6px 12px;border:0}}.findings td::before{{content:attr(data-label);color:var(--muted)}}.finding-evidence>div,.finding-evidence>small,.findings td>small{{grid-column:2}}.findings .badge{{justify-self:start}}.rule-heading{{flex-wrap:wrap}}.filter-bar select{{max-width:100%;margin-left:0}}.pcb-report{{padding:12px}}}}
+@media print{{:root{{color-scheme:light;--ink:#000;--muted:#444;--line:#ccc;--accent:#176b57;--soft:#f6f8fa;--surface:#fff;--canvas:#fff;--blue:#234f9e;--warn:#805000;--bad:#a12222}}body{{background:#fff;font-size:10pt}}main{{max-width:none;padding:0}}header,section{{box-shadow:none;padding:16px;border-radius:0}}.filter-bar,noscript{{display:none}}.rule-card,figure,tr{{break-inside:avoid}}.rule-card[hidden]{{display:block!important}}.findings tr[hidden]{{display:table-row!important}}.table-wrap,.drawing{{overflow:visible}}table{{min-width:0}}th,td{{padding:6px;overflow-wrap:anywhere}}.drawing svg{{min-width:0;max-height:300px}}details:not([open])>*:not(summary){{display:block}}a{{color:inherit}}.ring{{print-color-adjust:exact}}.comparison-drawings{{grid-template-columns:1fr 1fr}}}}
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{hero}{overview}</header>
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section class="findings"><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
@@ -445,15 +492,34 @@ def create_report(
 {comparison}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}{_sources_html(report)}
 <footer>由 dfm-agent 本地生成。检查结论受输入几何与规则覆盖范围限制，不等同于原生 DRC 或制造验收。</footer></main><script type="text/javascript">
-document.querySelectorAll('[data-rule-filter]').forEach(function(select) {{
-  select.addEventListener('change', function() {{
-    var section = select.closest('.findings');
+document.querySelectorAll('.findings').forEach(function(section) {{
+  var select = section.querySelector('[data-rule-filter]');
+  var buttons = section.querySelectorAll('[data-tier-filter]');
+  var tier = '';
+  function update() {{
     var count = 0;
     section.querySelectorAll('[data-finding-rule]').forEach(function(card) {{
-      card.hidden = Boolean(select.value && card.dataset.findingRule !== select.value);
-      if (!card.hidden) count += card.querySelectorAll('tbody tr').length;
+      var visible = 0;
+      card.querySelectorAll('tbody tr[data-tier]').forEach(function(row) {{
+        row.hidden = Boolean((select.value && card.dataset.findingRule !== select.value) ||
+          (tier && row.dataset.tier !== tier));
+        if (!row.hidden) visible++;
+      }});
+      card.hidden = visible === 0;
+      card.querySelector('.rule-total').textContent = visible + ' 项';
+      count += visible;
     }});
     section.querySelector('.filter-count').textContent = '显示 ' + count + ' 项';
+  }}
+  select.addEventListener('change', update);
+  buttons.forEach(function(button) {{
+    button.addEventListener('click', function() {{
+      tier = button.dataset.tierFilter;
+      buttons.forEach(function(other) {{
+        other.setAttribute('aria-pressed', String(other === button));
+      }});
+      update();
+    }});
   }});
 }});
 </script></body></html>"""
