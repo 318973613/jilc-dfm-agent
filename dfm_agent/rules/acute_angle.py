@@ -1,0 +1,101 @@
+"""Heuristic screening for acute angles between connected traces."""
+
+import math
+
+
+def _settings(params):
+    if isinstance(params, (int, float)):
+        return {"threshold_degrees": params}
+    if params is None:
+        return {}
+    if not isinstance(params, dict):
+        raise TypeError("params must be a mapping, a number, or None")
+    nested = params.get("acute_angle")
+    if isinstance(nested, dict):
+        return nested
+    return params
+
+
+def _endpoint_ray(points, endpoint_index):
+    """Return the first non-zero ray from an endpoint into its trace."""
+    vertex = points[endpoint_index]
+    neighbor_indices = range(1, len(points)) if endpoint_index == 0 else range(len(points) - 2, -1, -1)
+    for index in neighbor_indices:
+        neighbor = points[index]
+        ray = (neighbor[0] - vertex[0], neighbor[1] - vertex[1])
+        if ray != (0, 0):
+            return ray
+    return None
+
+
+def check_acute_angles(board, params=None):
+    """Report acute angles where two known same-net traces meet at endpoints.
+
+    ``params`` may contain ``threshold_degrees`` (default 90), or the legacy
+    rule configuration key ``threshold_mm``. Numeric params are also accepted
+    as a threshold in degrees.
+    """
+    options = _settings(params)
+    threshold = float(options.get("threshold_degrees", options.get("threshold_deg", options.get("threshold_mm", 90))))
+    if not math.isfinite(threshold) or not 0 < threshold <= 180:
+        raise ValueError("acute-angle threshold must be greater than 0 and at most 180 degrees")
+
+    rule_id = options.get("id", "acute_trace_angle")
+    severity = options.get("severity", "warning")
+    source = options.get("source_url", options.get("source", "unverified"))
+    message = options.get("note", "Heuristic acute-angle screening; not a manufacturing limit")
+    tracks = board.tracks
+    findings = []
+    seen = set()
+
+    for first_index, first in enumerate(tracks):
+        if not first.net or len(first.points) < 2:
+            continue
+        for second_index in range(first_index + 1, len(tracks)):
+            second = tracks[second_index]
+            if not second.net or first.net != second.net or first.layer != second.layer or len(second.points) < 2:
+                continue
+
+            for first_end in (0, -1):
+                first_vertex = first.points[first_end]
+                first_ray = _endpoint_ray(first.points, 0 if first_end == 0 else len(first.points) - 1)
+                if first_ray is None:
+                    continue
+                for second_end in (0, -1):
+                    second_vertex = second.points[second_end]
+                    if math.dist(first_vertex, second_vertex) > 1e-6:
+                        continue
+                    second_ray = _endpoint_ray(second.points, 0 if second_end == 0 else len(second.points) - 1)
+                    if second_ray is None:
+                        continue
+
+                    vertex_key = (first_index, second_index, first_vertex)
+                    if vertex_key in seen:
+                        continue
+                    seen.add(vertex_key)
+                    dot = first_ray[0] * second_ray[0] + first_ray[1] * second_ray[1]
+                    magnitude = math.hypot(*first_ray) * math.hypot(*second_ray)
+                    cosine = max(-1.0, min(1.0, dot / magnitude))
+                    angle = math.degrees(math.acos(cosine))
+                    if angle >= threshold:
+                        continue
+
+                    first_id, second_id = f"track:{first_index}", f"track:{second_index}"
+                    findings.append(
+                        {
+                            "rule_id": rule_id,
+                            "severity": severity,
+                            "object": f"{first_id}/{second_id}",
+                            "object_id": f"{first_id}/{second_id}",
+                            "track_ids": [first_id, second_id],
+                            "location": tuple(first_vertex),
+                            "vertex": tuple(first_vertex),
+                            "angle_degrees": round(angle, 6),
+                            "measured_degrees": round(angle, 6),
+                            "threshold_degrees": threshold,
+                            "source": source,
+                            "message": message,
+                            "approximation": "endpoint connectivity and straight trace segments are assumed",
+                        }
+                    )
+    return findings
