@@ -44,13 +44,14 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 
 所有工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
+`dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能说成违规必改。
 `profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
 除 stats 外，其他工具均接受这两个参数。
 
 | 工具 | 额外参数 | 返回 |
 | --- | --- | --- |
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
-| `dfm_check` | `profile`、`edge` | 违规清单、测量值、阈值、来源、严重度 |
+| `dfm_check` | `profile`、`edge`、`tier` | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度 |
 | `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification |
 | `dfm_fix_apply_copy` | 必填 `output`；profile/edge | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
 | `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |

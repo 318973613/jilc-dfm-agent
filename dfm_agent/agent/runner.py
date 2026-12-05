@@ -12,6 +12,7 @@ from dfm_agent.rules.engine import check, load_rules
 SYSTEM = (
     "人工项必须转述 fix_dry_run.plan.manual_suggestions 建议文本，仅供用户人工处理，禁止自动移动。"
     "你是DFM报告助手。规则引擎结论为准，LLM只能规划与解释，不得改判。用中文Markdown报告。"
+    "优先处理 below_limit。below_recommended 表示可生产但非常规/可能加费，应说明风险并建议评估，不能称为违规必改。"
     "对 drill_to_board_edge 违规，需用中文说明孔边距不足可能导致板边材料不足、钻孔或分板时崩边并影响制造良率；"
     "建议人工移动孔位或评估调整板框，安全闸门标为人工处理，禁止自动移动孔位或修改板框。"
 )
@@ -43,6 +44,10 @@ def run(board, request, project, client=None, output_dir="reports", profile=None
     started = datetime.now(timezone.utc).isoformat()
     layers, selected = load_rules(profile=profile, edge=edge)
     report = check(board, profile=profile, edge=edge)
+    report["tier_counts"] = {
+        tier: sum(v.get("tier") == tier for v in report["violations"])
+        for tier in ("below_limit", "below_recommended")
+    }
     # Resolve overrides once so all fix tools use the same thresholds as check.
     with TemporaryDirectory(prefix="dfm-agent-rules-") as temp:
         path = Path(temp) / "rules.json"
@@ -156,11 +161,13 @@ def run(board, request, project, client=None, output_dir="reports", profile=None
             "离线模板（模型未返回正文）。\n\n" if client.key else "离线模板（未调用模型；当前未配置 API 密钥）。\n\n"
         )
         count = len(report["violations"])
+        tier_counts = report["tier_counts"]
         actions = fix["actions"]
         summary = "；".join(a.get("reason", "需人工复核") for a in actions) or "当前无修复动作。"
         text = prefix + (
             f"# DFM 检查报告\n\n项目：`{project}`\n\n需求："
-            f"{request}\n\n规则引擎发现 **{count} 条违规**。"
+            f"{request}\n\n规则引擎发现 **{count} 条违规/检查项**"
+            f"（低于极限 {tier_counts['below_limit']} 条，低于推荐 {tier_counts['below_recommended']} 条）。"
             f"\n\n修复计划摘要：{summary}\n\n规则引擎结果为准，所有修复仅为 "
             f"dry-run。"
         ) + _offline_drill_findings(report, fix)

@@ -127,3 +127,16 @@ def test_check_cli_json_text_and_sarif_tiers(tmp_path):
     results = json.loads(sarif.stdout)['runs'][0]['results']
     assert [r['level'] for r in results] == ['error', 'warning']
     assert [r['properties']['tier'] for r in results] == ['below_limit', 'below_recommended']
+
+
+@pytest.mark.parametrize("output_format", ["json", "text", "sarif"])
+def test_check_tier_limit_filters_outputs(tmp_path, output_format):
+    from dfm_agent.models import Board, Track
+
+    project = tmp_path / "tiers.json"
+    Board(tracks=[Track(.09, 1, 'N', [(0, 0), (2, 0)]), Track(.11, 1, 'N', [(0, 5), (2, 5)])]).to_json(project)
+    result = invoke("check", str(project), "--format", output_format, "--tier", "limit")
+    output = result.stdout
+    assert "below_recommended" not in output
+    if output_format == "json":
+        assert all(v["tier"] == "below_limit" for v in json.loads(output)["violations"])

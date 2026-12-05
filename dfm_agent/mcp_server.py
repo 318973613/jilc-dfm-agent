@@ -48,6 +48,8 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
             profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
             edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"},
         )
+    if name == "dfm_check":
+        properties["tier"] = {"type": "string", "enum": ["all", "limit"], "default": "all"}
     required = ["project"]
     if output:
         properties["output"] = {
@@ -289,6 +291,13 @@ class Server:
                 data = stats(board)
             elif name == "dfm_check":
                 data = check(board, **options)
+                counts = {
+                    tier: sum(v.get("tier") == tier for v in data["violations"])
+                    for tier in ("below_limit", "below_recommended")
+                }
+                data["tier_counts"] = counts
+                if args.get("tier", "all") == "limit":
+                    data["violations"] = [v for v in data["violations"] if v.get("tier") == "below_limit"]
             elif name == "dfm_fix_plan":
                 fix_plan = plan(board, **options)
                 _, verification = apply_plan(board, fix_plan, **options)

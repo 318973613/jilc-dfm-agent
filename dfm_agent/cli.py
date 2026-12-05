@@ -141,6 +141,8 @@ def _check_board(board, args):
         process=args.process,
         heuristics=args.heuristics,
     )
+    if args.tier == "limit":
+        result["violations"] = [v for v in result["violations"] if v.get("tier") == "below_limit"]
     return result
 
 
@@ -354,6 +356,7 @@ def _main():
     p_check.add_argument("project")
     p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check.add_argument("--rules")
+    p_check.add_argument("--tier", choices=["all", "limit"], default="all", help="筛选档位；limit 仅显示低于加工极限项")
     p_check.add_argument("--layers", type=int, default=2)
     p_check.add_argument("--copper", default="1oz")
     p_check.add_argument("--heuristics", action="store_true", help="启用锐角等启发式警告，不计入违规数")

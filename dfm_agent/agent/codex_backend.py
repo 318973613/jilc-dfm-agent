@@ -61,6 +61,7 @@ def run(board, request, project, output_dir="reports", profile=None, edge="cnc",
         ]
         prompt = (
             "你是 DFM 检查与修复助手，使用 dfm MCP 工具，按以下顺序执行。"
+            "优先处理 below_limit；below_recommended 表示可生产但非常规/可能加费，应解释并评估，不能称为违规必改。"
             "先 dfm_check 检查原工程；对可修复项调用 dfm_fix_apply_copy 写入全新副本，"
             "再以工具返回的副本绝对路径调用 dfm_check 复检。"
             "禁止修改原工程，禁止自动移动孔位或修改板框；不支持的 JSON 工程只检查并列为人工处理。"

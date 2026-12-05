@@ -2,6 +2,8 @@
 
 Agent 通过兼容 OpenAI 的 Chat Completions 或 Responses 接口调用模型，用本地工具生成事实依据。模型只规划和解释，确定性规则引擎结论为准，不执行板文件修改。
 
+Agent 检查结果按 `below_limit`（低于加工极限）与 `below_recommended`（低于推荐）分别计数。处理顺序先看 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能表述为违规必改。
+
 四家预设使用 `chat.completions`（内部 wire 名为 `chat`），不使用 Responses。厂商名为 `deepseek`、`dashscope`、`glm`、`kimi`。真实服务均待验证；预设与本地 mock 通过不代表账户权限或模型能力已验证。
 
 以下逐项核对日期均为 **2026-12-04**。联网检索后直接读取官方页面正文与代码示例；这是文档核对，不是带密钥的服务实测。

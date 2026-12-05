@@ -144,8 +144,13 @@ def plan(
     old = {v["object"]: v["measured_mm"] for v in report["violations"] if v["rule_id"] == "min_clearance"}
     actions = []
     attempted = deferred = 0
+    tier_rank = {"below_limit": 0, "below_recommended": 1}
+    violations.sort(key=lambda v: tier_rank.get(v.get("tier", "below_recommended"), 1))
     for v in violations:
-        item = {"target": v["object"], "before": v["measured_mm"], "after": None, "reason": ""}
+        item = {
+            "target": v["object"], "before": v["measured_mm"], "after": None, "reason": "",
+            "tier": v.get("tier", "below_recommended"),
+        }
         if v["rule_id"] in AUTO_RULES:
             if max_auto_actions is not None and attempted >= max_auto_actions:
                 item.update(action="manual_review", reason=LIMIT_REASON)
