@@ -9,8 +9,10 @@ GitHub Pages can publish the directory as-is.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
+from html import escape
 from pathlib import Path
 
 from dfm_agent.parser import parse
@@ -27,7 +29,34 @@ def _write_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _page_html(summary: dict) -> str:
+def _field_fix_card(report: Path) -> str:
+    """Render only a complete, consistent opening summary; never invent counts."""
+    try:
+        opening = report.read_text(encoding="utf-8").split("\n## ", 1)[0]
+    except (OSError, UnicodeError):
+        return ""
+    totals = re.search(r"本次\s*(\d+)\s*个工程违规总数：修前\s*(\d+)\s*→\s*修后\s*(\d+)。", opening)
+    written = re.search(r"成功写回并经副本复检确认消除目标违规的动作共\s*(\d+)\s*项。", opening)
+    hashes = re.search(r"原文件 SHA-256 不变：\s*(\d+)\s*/\s*(\d+)，原文件全部不变。", opening)
+    remaining = re.search(r"^主要剩余人工类别：(.+)。\s*$", opening, re.MULTILINE)
+    if not all((totals, written, hashes, remaining)):
+        return ""
+    projects, before, after = map(int, totals.groups())
+    applied = int(written[1])
+    unchanged, checked = map(int, hashes.groups())
+    if not (projects > 0 and unchanged == checked == projects and before >= after and before - after == applied):
+        return ""
+    categories = escape(remaining[1])
+    return f"""<section class="card" id="field-fix"><h2>真实板端到端离线结果</h2>
+    <p>{projects} 个公开开源工程：离线检查 <strong>{before} → {after}</strong> 条违规；
+      <strong>{applied}</strong> 项自动修复写回副本，并经副本复检确认消除目标违规；原文件 SHA-256 <strong>{unchanged}/{checked}</strong> 不变。</p>
+    <p class="muted">主要剩余人工类别：{categories}。间距类需重新布线或移动焊盘并复核网络，其他未通过安全闸门的动作保留人工处理。</p>
+    <p><strong>离线已验证，桌面DRC待验证</strong>；离线复检不等同于原生 DRC 或制造验收。无安全可写动作且未生成副本时，修后计数沿用原工程检查结果。</p>
+    <div class="links"><a class="button" href="docs/field-fix.md">逐工程结果与原文件散列</a><a class="button" href="docs/fix.md">修复安全闸门与写回边界</a></div>
+  </section>"""
+
+
+def _page_html(summary: dict, field_fix_card: str = "") -> str:
     before = summary["violations_before"]
     after = summary["violations_after"]
     return f"""<!doctype html>
@@ -88,6 +117,8 @@ def _page_html(summary: dict) -> str:
     </div>
   </header>
 
+  {field_fix_card}
+
   <section class="card"><h2>一眼看懂 4 → 2</h2><p class="muted">板图由现有解析器与 PCB 主题渲染器生成；橙色标记对应检查结果。</p>
     <div class="boards">
       <figure><figcaption>修复前 · {before} 项</figcaption><img src="board_before.svg" alt="修复前 PCB 板图"></figure>
@@ -139,11 +170,13 @@ def build_site(destination: Path = SITE) -> Path:
                 shutil.copy2(source_file, destination / name)
         (destination / "docs").mkdir()
         shutil.copy2(ROOT / "README.md", destination / "README.md")
-        for name in ("judging.md", "mcp.md"):
-            shutil.copy2(ROOT / "docs" / name, destination / "docs" / name)
+        for name in ("judging.md", "mcp.md", "field-fix.md", "fix.md"):
+            source_doc = ROOT / "docs" / name
+            if source_doc.is_file():
+                shutil.copy2(source_doc, destination / "docs" / name)
         _write_json(destination / "results.json", {"summary": summary, "before": before, "after": after})
         _write_json(destination / "results.sarif", to_sarif(before, Path("demo.eprj3")))
-        (destination / "index.html").write_text(_page_html(summary), encoding="utf-8")
+        (destination / "index.html").write_text(_page_html(summary, _field_fix_card(ROOT / "docs" / "field-fix.md")), encoding="utf-8")
     return destination
 
 
