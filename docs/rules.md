@@ -48,7 +48,7 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 | solder_mask_bridge | 1oz 0.10 / 2oz 0.13 | 同左 | 绿油等彩油常规桥宽；同层不同已知网络SMD铜边距筛查，warning，非实际开窗桥宽 |
 | silk_outside_board | 0 | 0 | 丝印文字估算包围盒越过闭合板框，warning，几何判断 |
 | silk_on_board_edge | 0.20 | 0.20 | **经验值**，估算包围盒距板边不足阈值，warning |
-| acute_trace_angle | 90° | 90° | `source_url=unverified`，几何启发式，非官方工艺要求；历史字段 threshold_mm 在该规则中实际为度 |
+| acute_trace_angle | 90° | 90° | 默认关闭，--heuristics 启用；`source_url=unverified`，几何启发式，非官方工艺要求；历史字段 threshold_mm 在该规则中实际为度 |
 | isolated_short_trace | 1.0 | 1.0 | `source_url=unverified`，局部连接启发式，非官方工艺要求 |
 
 `outside_board` 为运行时板框几何错误（source=`board_outline`），无独立厂家阈值。板框可拼接开放路径、处理多个板岛；线宽跨边或走线完全在板外会报错。圆弧离散步长至多1°，存在弦误差。板边规则目前没有覆盖所有焊盘及实际铺铜。
@@ -108,4 +108,6 @@ quickstart、彩色丝印、FPC补强的 `check.json` 于2026-12-04 按默认 au
 
 ## 走线锐角筛查
 
-`acute_trace_angle` 是启发式，默认未启用。显式调用 `check_acute_angles(board, params)` 时，检查同一非空网络、同一层且在端点相接的两条走线；夹角小于可配置阈值（默认90°）时输出 warning。证据包含公共端点坐标、角度及两条走线 ID。该筛查只使用模型中的折线端点和线段方向，不是制造限值，也不代表完整的酸角 / acid trap 检测。
+`acute_trace_angle` 默认关闭，使用 `check --heuristics` 启用，也可显式调用 `check_acute_angles(board, params)`。旧引擎将 45° 折线误报为锐角的判定已移除；可选启发式检查同一非空网络、同一层且在端点相接的两条走线，夹角小于可配置阈值（默认90°）时输出 warning。CLI 将结果单列在 `heuristics`，不计入 `violations` 或违规总数。证据包含公共端点坐标、角度及两条走线 ID。该筛查只使用模型中的折线端点和线段方向，不是制造限值，也不代表完整的酸角 / acid trap 检测。
+
+[实地测试记录](field-test.md#新规则实测2026-12-05)中，8 个工程（10 块 PCB）共命中 211 条锐角启发式警告；抽查确认存在浮点角度比较导致的直角误报，不能将命中数视为已证实的制造缺陷，仍需人工复核。

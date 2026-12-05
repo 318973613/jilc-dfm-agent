@@ -1,6 +1,7 @@
 """Heuristic screening for acute angles between connected traces."""
 
 import math
+from collections import defaultdict
 
 
 def _settings(params):
@@ -28,23 +29,61 @@ def _endpoint_ray(points, endpoint_index):
     return None
 
 
+def _endpoint_connections(tracks):
+    """Count distinct same-net/layer traces, including short branches."""
+    tolerance = 1e-6
+    buckets = defaultdict(list)
+    endpoints = {}
+    for index, track in enumerate(tracks):
+        if not track.net or len(track.points) < 2:
+            continue
+        for end in (0, -1):
+            vertex = track.points[end]
+            cell = tuple(math.floor(value / tolerance) for value in vertex)
+            key = (track.net, track.layer, *cell)
+            buckets[key].append((index, vertex))
+            endpoints[index, end] = (key, vertex)
+
+    connections = {}
+    for endpoint, (key, vertex) in endpoints.items():
+        net, layer, x, y = key
+        connections[endpoint] = {
+            index
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            for index, other in buckets.get((net, layer, x + dx, y + dy), ())
+            if math.dist(vertex, other) <= tolerance
+        }
+    return connections
+
+
 def check_acute_angles(board, params=None):
-    """Report acute angles where two known same-net traces meet at endpoints.
+    """Report acute angles at endpoints connecting exactly two same-net/layer traces.
 
     ``params`` may contain ``threshold_degrees`` (default 90), or the legacy
     rule configuration key ``threshold_mm``. Numeric params are also accepted
-    as a threshold in degrees.
+    as a threshold in degrees. ``min_length_width_ratio`` (default 2) excludes
+    endpoint segments shorter than this multiple of their own trace width;
+    zero disables this filter. ``angle_tolerance_degrees`` (default 1e-6)
+    excludes angles within that distance below the threshold.
     """
     options = _settings(params)
     threshold = float(options.get("threshold_degrees", options.get("threshold_deg", options.get("threshold_mm", 90))))
     if not math.isfinite(threshold) or not 0 < threshold <= 180:
         raise ValueError("acute-angle threshold must be greater than 0 and at most 180 degrees")
+    min_ratio = float(options.get("min_length_width_ratio", 2))
+    angle_tolerance = float(options.get("angle_tolerance_degrees", 1e-6))
+    if not math.isfinite(min_ratio) or min_ratio < 0:
+        raise ValueError("min_length_width_ratio must be finite and non-negative")
+    if not math.isfinite(angle_tolerance) or angle_tolerance < 0:
+        raise ValueError("angle_tolerance_degrees must be finite and non-negative")
 
     rule_id = options.get("id", "acute_trace_angle")
     severity = options.get("severity", "warning")
     source = options.get("source_url", options.get("source", "unverified"))
     message = options.get("note", "Heuristic acute-angle screening; not a manufacturing limit")
     tracks = board.tracks
+    connections = _endpoint_connections(tracks)
     findings = []
     seen = set()
 
@@ -57,16 +96,20 @@ def check_acute_angles(board, params=None):
                 continue
 
             for first_end in (0, -1):
+                if len(connections[first_index, first_end]) != 2:
+                    continue
                 first_vertex = first.points[first_end]
                 first_ray = _endpoint_ray(first.points, 0 if first_end == 0 else len(first.points) - 1)
-                if first_ray is None:
+                if first_ray is None or math.hypot(*first_ray) < first.width * min_ratio:
                     continue
                 for second_end in (0, -1):
+                    if len(connections[second_index, second_end]) != 2:
+                        continue
                     second_vertex = second.points[second_end]
                     if math.dist(first_vertex, second_vertex) > 1e-6:
                         continue
                     second_ray = _endpoint_ray(second.points, 0 if second_end == 0 else len(second.points) - 1)
-                    if second_ray is None:
+                    if second_ray is None or math.hypot(*second_ray) < second.width * min_ratio:
                         continue
 
                     vertex_key = (first_index, second_index, first_vertex)
@@ -77,7 +120,7 @@ def check_acute_angles(board, params=None):
                     magnitude = math.hypot(*first_ray) * math.hypot(*second_ray)
                     cosine = max(-1.0, min(1.0, dot / magnitude))
                     angle = math.degrees(math.acos(cosine))
-                    if angle >= threshold:
+                    if angle >= threshold - angle_tolerance:
                         continue
 
                     first_id, second_id = f"track:{first_index}", f"track:{second_index}"

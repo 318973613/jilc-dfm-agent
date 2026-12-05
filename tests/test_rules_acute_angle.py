@@ -61,3 +61,83 @@ def test_unknown_networks_and_non_endpoint_crossings_do_not_report():
 def test_threshold_validation():
     with pytest.raises(ValueError):
         check_acute_angles(angle_board(45), {"threshold_degrees": 0})
+
+
+@pytest.mark.parametrize("branches", [1, 3])
+def test_t_and_star_junctions_do_not_report(branches):
+    board = angle_board(45)
+    # Even a short third branch must count toward endpoint connectivity.
+    board.tracks.extend(Track(0.2, 1, "N", [(0, 0), (-0.01, -i)]) for i in range(branches))
+
+    assert check_acute_angles(board) == []
+    assert check_acute_angles(board, {"min_length_width_ratio": 0}) == []
+
+
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("length", [0.1, 0.3, 0.399999])
+def test_short_segments_on_either_trace_do_not_report(index, length):
+    board = angle_board(45)
+    x, y = board.tracks[index].points[-1]
+    board.tracks[index].points[-1] = (x * length, y * length)
+
+    assert check_acute_angles(board) == []
+    assert len(check_acute_angles(board, {"min_length_width_ratio": 0})) == 1
+
+
+def test_length_filter_uses_each_trace_width_and_is_configurable():
+    board = angle_board(45)
+    board.tracks[1].width = 0.6
+
+    assert check_acute_angles(board) == []
+    assert len(check_acute_angles(board, {"acute_angle": {"min_length_width_ratio": 1}})) == 1
+
+
+def test_segment_exactly_twice_width_still_reports_real_acute_angle():
+    board = angle_board(45)
+    board.tracks[0].points[-1] = (0.4, 0)
+
+    assert len(check_acute_angles(board)) == 1
+
+
+def test_short_endpoint_segment_in_long_polyline_does_not_report():
+    board = angle_board(45)
+    board.tracks[0].points = [(0, 0), (0, 0), (0.1, 0), (10, 0)]
+
+    assert check_acute_angles(board) == []
+
+
+@pytest.mark.parametrize("net,layer", [("OTHER", 1), ("N", 2)])
+def test_other_net_or_layer_does_not_change_connection_count(net, layer):
+    board = angle_board(45)
+    board.tracks.append(Track(0.2, layer, net, [(0, 0), (-1, 0)]))
+
+    assert len(check_acute_angles(board)) == 1
+
+
+def test_nearby_branch_within_endpoint_tolerance_suppresses_junction():
+    board = angle_board(45)
+    # Straddles spatial index cells; endpoint matching must keep its tolerance.
+    board.tracks.append(Track(0.2, 1, "N", [(-0.5e-6, 0), (-1, 0)]))
+
+    assert check_acute_angles(board) == []
+
+
+def test_fieldtest_floating_point_right_angle_does_not_report():
+    vertex = (31.850330, 5.194554)
+    board = Board(tracks=[
+        Track(0.1524, 2, "+2.5V", [vertex, (31.723330, 5.321554)]),
+        Track(0.381, 2, "+2.5V", [vertex, (32.485330, 5.829554)]),
+    ])
+
+    # Disable the length filter to isolate the numerical regression.
+    assert check_acute_angles(board, {"min_length_width_ratio": 0}) == []
+    assert len(check_acute_angles(board, {
+        "min_length_width_ratio": 0, "angle_tolerance_degrees": 0,
+    })) == 1
+
+
+@pytest.mark.parametrize("option", ["min_length_width_ratio", "angle_tolerance_degrees"])
+@pytest.mark.parametrize("value", [-1, math.inf, math.nan])
+def test_filter_settings_must_be_finite_and_non_negative(option, value):
+    with pytest.raises(ValueError):
+        check_acute_angles(angle_board(45), {option: value})

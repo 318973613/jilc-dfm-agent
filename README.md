@@ -136,6 +136,8 @@ python -m pytest -q -rs
 
 `check`、`fix`、`agent`、`report` 支持 `--profile auto|2layer|4layer|6layer`（默认 `auto`）和 `--edge cnc|vcut`（默认 cnc）。自动模式合并工程层设置与实际铜对象使用的铜层，逐板选档：≤2 层用 `2layer`，3–4 层用 `4layer`，≥5 层用 `6layer`；超过 6 层需按实际叠层复核，无法识别层数时使用双层档。显式指定档位优先于自动检测；旧 `--layers` 默认值不会强制自动模式使用双层档。检查与 CLI 修复试算共用所选阈值，JSON 记录 `profile`、`profile_source` 和 `detected_copper_layer_count`。详见[规则说明](docs/rules.md)。
 
+默认规则文件 [jlc_default.json](dfm_agent/rules/jlc_default.json) 共 20 条配置：19 条参与默认检查，另 1 条 `acute_trace_angle` 默认关闭，通过 `dfm-agent check <工程路径> --heuristics` 启用。运行时板框几何错误 `outside_board` 不在这 20 条配置中。旧引擎把 45° 折线误报为锐角的判定已移除；可选锐角筛查结果单列在 `heuristics`，不计入 `violations` 或违规总数。[实测 8 个工程、10 块 PCB 命中 211 条](docs/field-test.md#新规则实测2026-12-05)，抽查有误报，须人工复核，不能视为已确认的制造缺陷。
+
 `keepout_violation` 默认启用，在所有工艺档位均为 error：按 REGION 明确的禁止类型，检查同层或多层对象是否侵入禁止区域，边界接触也报错。覆盖走线、过孔、铜填充、实际覆铜缓存等；未填充的 POUR 边框不视为铜，禁止覆铜也不等于禁止走线。输出含 `object_id`、`region_id`、`object_type`、`source`；元件仅按放置原点近似判断，封装外形仍需编辑器复核。详见[禁止区域规则与局限](docs/rules.md#keepout_violation禁止区域)。
 
 钻孔规则以 [docs/rules.md](docs/rules.md#钻孔孔壁检查2026-12-05) 的阈值来源与近似说明为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm。两者按中心距减两个孔半径，同网也检查，每对仅报一次；新增 `objects` 证据含对象索引、孔中心及孔径。
@@ -277,7 +279,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 | 稀疏合成 2000 / 10000 条走线检查中位数 | 0.054433 / 0.282096 s |
 | 密集合成 2000 / 10000 条走线检查中位数 | 0.440490 / 2.801530 s |
 
-这是**变异基准**，不是全板准确率、真实工程缺陷分布或制造验收。未标注交互告警单列，不计入上述 P/R/F1；修复率分母含全部可修复注入缺陷，分子要求通过内存安全闸门、目标告警消失且全板无新增或恶化告警，不代表全板零告警或原生 DRC 通过。其他七类规则不支持自动修复。
+这是**变异基准**，不是全板准确率、真实工程缺陷分布或制造验收。上述十类是存档基准覆盖范围，不是当前默认规则配置总数。未标注交互告警单列，不计入上述 P/R/F1；修复率分母含全部可修复注入缺陷，分子要求通过内存安全闸门、目标告警消失且全板无新增或恶化告警，不代表全板零告警或原生 DRC 通过。该基准中其余七类规则不支持自动修复。
 
 性能记录环境为 Linux aarch64 / Python 3.12.16，预热后取 5 次中位数，仅计完整 `check`，不含解析、修复和导出。合成板无焊盘、过孔或铺铜，不能据此宣称复杂板“检查+导出≤5分钟”已验收。方法、逐板结果、闸门原因与局限见 [变异基准文档](docs/benchmark.md)。复现需本机官方示例；以下把结果写到临时目录，避免覆盖仓库基准记录：
 
