@@ -60,7 +60,13 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
     report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
     baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
     failures = {}
-    from dfm_agent.fix.accept_moves import edge_reason, topology
+    from dfm_agent.fix.accept_moves import (
+        CLEARANCE_MOVE_RULES,
+        clearance_anchor_reason,
+        clearance_move_reason,
+        edge_reason,
+        topology,
+    )
 
     move_actions = [a for a in actions if a["action"] == "move"]
     if move_actions:
@@ -68,6 +74,14 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         _, selected = load_rules(rules, layers, copper, resolved, edge, process)
         for action in move_actions:
             reason = edge_reason(after, action["after"], selected)
+            if action.get("rule_id") in CLEARANCE_MOVE_RULES:
+                reason = reason or clearance_move_reason(
+                    before, after,
+                    {"object": action.get("source_object", ""), "rule_id": action["rule_id"]}, selected,
+                )
+                if not reason:
+                    index = int(action["target"].split(":")[1])
+                    reason = clearance_anchor_reason(before, index) or clearance_anchor_reason(after, index)
             if topology(before) != topology(after):
                 reason = "连通性闸门：写回后拓扑改变"
             for target, points in action["after"].items():
@@ -87,7 +101,9 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
 
     added = new_violations(baseline["violations"], report["violations"])
     for finding in added:
-        involved = [a for a in actions if a["target"] in finding["object"].split("/")]
+        involved = [a for a in actions
+                    if set(a["after"] if a["action"] == "move" else [a["target"]])
+                    .intersection(finding["object"].split("/"))]
         if not involved:
             # A remote finding cannot safely be assigned to an arbitrary action.
             raise ValueError(gate_reason([finding]))
@@ -131,7 +147,9 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         expected = action.get("rule_id") if action["action"] == "move" else rule_for_action[action["action"]]
         remaining = next(
             (v for v in report["violations"]
-             if v["rule_id"] == expected and action["target"] in v["object"].split("/")),
+             if v["rule_id"] == expected and (
+                 v["object"] == action.get("source_object", action["target"])
+                 or action["target"] in v["object"].split("/"))),
             None,
         )
         if remaining is not None:

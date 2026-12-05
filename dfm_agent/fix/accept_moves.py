@@ -4,10 +4,21 @@ import math
 from copy import deepcopy
 from itertools import combinations
 
-from dfm_agent.rules.engine import _inside, _outline_rings, _pad_distance, _point_segment, _ring_segments
+from dfm_agent.rules.engine import (
+    _inside,
+    _layers_overlap,
+    _outline_rings,
+    _pad_distance,
+    _point_segment,
+    _ring_segments,
+    _segment_distance,
+    _segment_polygon_distance,
+)
+from dfm_agent.rules.manufacturing import _pad_core
 
-from .quantization import coordinate_mm
+from .quantization import CLEARANCE_MARGIN_MM, coordinate_mm
 
+CLEARANCE_MOVE_RULES = {"min_clearance", "pad_track_clearance"}
 EDGE_RULES = {'copper_to_board_edge', 'drill_to_board_edge'}
 
 
@@ -66,6 +77,205 @@ def moved_board(board, updates):
     return candidate
 
 
+def _indexed(objects, raw):
+    if not raw.isdecimal() or int(raw) >= len(objects):
+        raise ValueError("间距参考对象不存在")
+    return objects[int(raw)]
+
+
+def _convex_ring(ring):
+    points = list(ring)
+    if len(points) > 1 and points[0] == points[-1]:
+        points.pop()
+    if len(set(points)) < 3:
+        return False
+    if not all(math.isfinite(v) for p in points for v in p):
+        return False
+    crosses = [
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        for a, b in zip(points, points[1:] + points[:1], strict=True) for p in points
+    ]
+    return any(abs(v) > 1e-12 for v in crosses) and (
+        all(v >= -1e-12 for v in crosses) or all(v <= 1e-12 for v in crosses)
+    )
+
+
+def _clearance_pair(board, violation):
+    """Return the movable track index and fixed copper descriptor for a pair."""
+    parts = violation["object"].split("/")
+    if len(parts) != 2:
+        raise ValueError("间距对象不是可证明的两对象组合")
+    tracks = [part for part in parts if part.startswith("track:")]
+    if len(tracks) == 2 and parts[0].startswith("track:") and parts[1].startswith("track:"):
+        target = parts[0]
+    elif len(tracks) == 1:
+        target = tracks[0]
+    else:
+        raise ValueError("仅支持走线段与一个固定异网铜对象的间距建议")
+    index = int(target.split(":")[1])
+    if index < 0 or index >= len(board.tracks):
+        raise ValueError("间距走线目标不存在")
+    reference = parts[1] if parts[0] == target else parts[0]
+    kind, raw = reference.split(":", 1)
+    if kind == "track":
+        obj = _indexed(board.tracks, raw)
+        if int(raw) == index:
+            raise ValueError("间距对象不能是同一走线")
+    elif kind == "pad":
+        obj = _indexed(board.pads, raw)
+    elif kind == "via":
+        obj = _indexed(board.vias, raw)
+    else:
+        matches = [
+            (i, poly) for i, poly in enumerate(board.copper_polygons)
+            if reference in {f"{poly.kind}:{poly.source_id}", f"{poly.kind}:{i}"}
+        ]
+        if len(matches) != 1:
+            raise ValueError("铜多边形对象无法唯一定位")
+        _i, obj = matches[0]
+    if kind == "track" and len(obj.points) != 2:
+        raise ValueError("固定参考走线为折线，无法证明最短垂直平移")
+    if kind not in {"track", "pad", "via"} and (
+        len(obj.rings) != 1 or not _convex_ring(obj.rings[0])
+    ):
+        raise ValueError("固定铜轮廓非单个凸多边形，无法证明最短垂直平移")
+    if kind == "pad" and obj.polygon and not _convex_ring(obj.polygon):
+        raise ValueError("焊盘轮廓非凸多边形，无法证明最短垂直平移")
+    track = board.tracks[index]
+    if len(track.points) != 2 or math.dist(*track.points) <= 1e-12:
+        raise ValueError("仅支持非零长度的两端点直线段；折线请人工处理")
+    if not track.net or not getattr(obj, "net", None) or track.net == obj.net:
+        raise ValueError("缺少不同网络，无法证明目标为异网铜间距")
+    if kind == "track" and not _layers_overlap(track.layer, obj.layer):
+        raise ValueError("走线层不重叠，不适用该间距模型")
+    if kind == "pad" and not (obj.layer == track.layer or obj.layer == 12):
+        raise ValueError("焊盘层与走线层不重叠")
+    if kind == "via" and obj.layer is not None and not _layers_overlap(track.layer, obj.layer):
+        raise ValueError("过孔层与走线层不重叠")
+    if kind not in {"track", "pad", "via"} and not _layers_overlap(track.layer, obj.layer):
+        raise ValueError("铜多边形层与走线层不重叠")
+    return index, reference, obj
+
+
+def _track_reference_gap(track, reference, obj):
+    a, b = track.points
+    kind = reference.split(":", 1)[0]
+    if kind == "track":
+        return min(
+            (_segment_distance(a, b, c, d) for c, d in zip(obj.points, obj.points[1:], strict=False)),
+            default=float("inf"),
+        ) - (track.width + obj.width) / 2
+    if kind == "via":
+        return min(_point_segment(obj.xy, a, b) for a, b in zip(track.points, track.points[1:], strict=False)) \
+            - (track.width + obj.diameter) / 2
+    if kind == "pad":
+        core = _pad_core(obj)
+        if core is None:
+            raise ValueError("焊盘形状缺少可靠铜轮廓，无法证明最小间距")
+        points, radius = core
+        if len(points) > 2:
+            distance = _segment_polygon_distance(a, b, [points])
+        else:
+            distance = min(_segment_distance(a, b, p, q) for p, q in zip(points, points[1:], strict=False))
+        return distance - radius - track.width / 2
+    rings = [list(ring) for ring in obj.rings]
+    if not rings:
+        raise ValueError("铜多边形没有可用轮廓")
+    return min(_segment_polygon_distance(a, b, rings) for a, b in zip(track.points, track.points[1:], strict=False)) \
+        - track.width / 2
+
+
+def clearance_move_reason(board, candidate, suggestion, selected):
+    """Independently enforce the advised pair's clearance plus writeback margin."""
+    if suggestion.get("rule_id") not in CLEARANCE_MOVE_RULES:
+        return None
+    try:
+        index, reference, _ = _clearance_pair(board, {"object": suggestion["object"]})
+        after = candidate.tracks[index]
+        if len(after.points) != 2:
+            return "间距闸门：写回候选不再是两端点直线段"
+        required_rule = next((r for r in selected if r["id"] == suggestion["rule_id"]), None)
+        if required_rule is None:
+            return "间距闸门：当前规则配置缺少目标阈值"
+        _i, _reference, obj = _clearance_pair(candidate, {"object": suggestion["object"]})
+        gap = _track_reference_gap(after, reference, obj)
+        if not math.isfinite(gap) or gap < required_rule["threshold_mm"] + CLEARANCE_MARGIN_MM - 1e-9:
+            return "间距闸门：目标铜间距未达到推荐阈值及 0.001 mm 量化余量"
+        return None
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        return f"间距闸门：{exc}"
+
+
+def clearance_anchor_reason(board, index):
+    """Return a reason when either endpoint is electrically attached to fixed copper."""
+    track = board.tracks[index]
+    if len(track.points) != 2:
+        return "连通性闸门：仅支持两端点直线段"
+    for endpoint in track.points:
+        for pad in board.pads:
+            if (track.net and track.net == pad.net and (pad.layer == track.layer or pad.layer == 12)
+                    and _pad_distance(endpoint, pad) <= track.width / 2 + 1e-6):
+                return "连通性闸门：端点连接固定焊盘，不能平移该段"
+        for via in board.vias:
+            if (track.net and track.net == via.net and (via.layer is None or _layers_overlap(track.layer, via.layer))
+                    and math.dist(endpoint, via.xy) <= (track.width + via.diameter) / 2 + 1e-6):
+                return "连通性闸门：端点连接固定过孔，不能平移该段"
+        for ti, other in enumerate(board.tracks):
+            if ti == index or not track.net or track.net != other.net or not _layers_overlap(track.layer, other.layer):
+                continue
+            if any(_point_segment(endpoint, a, b) <= (track.width + other.width) / 2 + 1e-6
+                   for a, b in zip(other.points, other.points[1:], strict=False)):
+                return "连通性闸门：端点连接其他同网走线，无法单独平移该段"
+        for poly in board.copper_polygons:
+            if (track.net and track.net == poly.net and _layers_overlap(track.layer, poly.layer)
+                    and poly.rings and min(_segment_polygon_distance(endpoint, endpoint, [ring])
+                                           for ring in poly.rings) <= track.width / 2 + 1e-6):
+                return "连通性闸门：端点连接固定同网铜多边形，无法平移该段"
+    # Endpoint coincidence alone cannot prove contacts through segment interiors.
+    references = [
+        (f"track:{i}", obj) for i, obj in enumerate(board.tracks) if i != index
+        and _layers_overlap(track.layer, obj.layer)
+    ] + [
+        (f"pad:{i}", obj) for i, obj in enumerate(board.pads) if obj.layer in (track.layer, 12)
+    ] + [
+        (f"via:{i}", obj) for i, obj in enumerate(board.vias)
+        if obj.layer is None or _layers_overlap(track.layer, obj.layer)
+    ] + [
+        (f"{obj.kind}:{i}", obj) for i, obj in enumerate(board.copper_polygons)
+        if _layers_overlap(track.layer, obj.layer)
+    ]
+    for reference, obj in references:
+        if not track.net or track.net != obj.net:
+            continue
+        try:
+            gap = _track_reference_gap(track, reference, obj)
+        except ValueError:
+            return "连通性闸门：固定同网铜轮廓未知，无法证明独立平移"
+        if not math.isfinite(gap) or gap <= 1e-6:
+            return "连通性闸门：线段内部连接固定同网铜对象，无法独立平移"
+    return None
+
+
+def _propose_clearance_track(board, suggestion, target, index, delta):
+    """Move one unanchored straight segment; never translate pads or vias."""
+    if suggestion.get("move", {}).get("mode") != "clearance_track":
+        raise ValueError("间距闸门：建议缺少受限走线位移标记")
+    reason = clearance_anchor_reason(board, index)
+    if reason:
+        raise ValueError(reason)
+    track = board.tracks[index]
+    if any(not math.isfinite(v) for v in delta):
+        raise ValueError("间距闸门：位移向量无效")
+    points = [tuple(coordinate_mm(p[i] + delta[i]) for i in range(2)) for p in track.points]
+    candidate = moved_board(board, {target: points})
+    if topology(board) != topology(candidate):
+        raise ValueError("连通性闸门：位移改变端点拓扑")
+    reason = clearance_anchor_reason(candidate, index)
+    if reason:
+        raise ValueError("连通性闸门：移动后连接固定同网铜对象")
+    return candidate, {target: points}
+
+
 def propose(board, suggestion):
     target = suggestion['move']['target']
     kind, raw = target.split(':')
@@ -79,6 +289,15 @@ def propose(board, suggestion):
     delta = suggestion['move']['delta_mm']
     if len(delta) != 2 or not all(math.isfinite(v) for v in delta):
         raise ValueError('位移向量无效')
+    if suggestion.get("rule_id") in CLEARANCE_MOVE_RULES:
+        if kind != "track":
+            raise ValueError("间距闸门：焊盘和过孔固定，不允许移动")
+        index, pair_reference, _ = _clearance_pair(board, {"object": suggestion["object"]})
+        if target != f"track:{index}" or suggestion["move"].get("reference_object") != pair_reference:
+            raise ValueError("间距闸门：移动目标与原始违规对象不一致")
+        if abs(delta[0]) > 1e-12 or abs(delta[1]) <= 1e-12:
+            raise ValueError("间距闸门：只允许非零垂直平移")
+        return _propose_clearance_track(board, suggestion, target, index, delta)
     ns = nodes(board)
     moving = {key for key in ns if key[:2] == (kind, index)}
     while True:

@@ -65,7 +65,15 @@ def apply_plan(
     tier=None,
     accept_moves=None,
 ):
-    from .accept_moves import EDGE_RULES, edge_reason, propose, selection, topology
+    from .accept_moves import (
+        CLEARANCE_MOVE_RULES,
+        EDGE_RULES,
+        clearance_move_reason,
+        edge_reason,
+        propose,
+        selection,
+        topology,
+    )
 
     accepted = selection(accept_moves)
     tier = resolve_tier(tier)
@@ -230,8 +238,9 @@ def apply_plan(
     if accepted is None or accepted:
         for suggestion in fix_plan.get("manual_suggestions", []):
             target = suggestion.get("object")
-            if (suggestion.get("status") != "computed" or suggestion.get("rule_id") not in EDGE_RULES
-                    or (accepted is not None and target not in accepted)):
+            if (suggestion.get("status") != "computed"
+                    or suggestion.get("rule_id") not in EDGE_RULES | CLEARANCE_MOVE_RULES
+                    or (accepted is not None and suggestion["move"]["target"] not in accepted)):
                 continue
             result = next((r for r in results if r["target"] == target
                            and r.get("rule_id") == suggestion["rule_id"]), None)
@@ -242,7 +251,8 @@ def apply_plan(
                     raise ValueError(LIMIT_REASON)
                 attempted += 1
                 candidate, updates = propose(working, suggestion)
-                reason = edge_reason(candidate, updates, selected)
+                reason = (edge_reason(candidate, updates, selected)
+                          or clearance_move_reason(working, candidate, suggestion, selected))
                 if reason:
                     raise ValueError(reason)
                 after = verifier.recheck_moves(candidate)
@@ -251,6 +261,8 @@ def apply_plan(
                     raise ValueError(gate_reason(added_moves))
                 if any(v["object"] == target and v["rule_id"] == suggestion["rule_id"] for v in after):
                     raise ValueError("位移未消除目标违规")
+                if suggestion["rule_id"] in CLEARANCE_MOVE_RULES:
+                    result.update(source_object=target, target=suggestion["move"]["target"])
                 result.update(action="move", status="applied", after=updates,
                               reason="用户已确认建议位移；连通性、板框及复检闸门通过")
                 working, current = candidate, after
@@ -292,7 +304,13 @@ def apply_plan(
                                   working, result["target"], silk_margin,
                                   next((r["threshold_mm"] for r in selected if r["id"] == "silk_pad_overlap"), .15)))),
                              None)
-    if added or final_via_reason or final_hole_reason or final_neck_reason or final_silk_reason:
+    final_move_reason = next((reason for result in results
+                              if result["status"] == "applied" and result["action"] == "move"
+                              if (reason := clearance_move_reason(
+                                  board, working,
+                                  {"object": result.get("source_object", result["target"]),
+                                   "rule_id": result["rule_id"]}, selected))), None)
+    if added or final_via_reason or final_hole_reason or final_neck_reason or final_silk_reason or final_move_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)
         final = initial
@@ -300,7 +318,7 @@ def apply_plan(
             if result["status"] == "applied":
                 result.update(
                     status="manual_review",
-                    reason=(final_silk_reason or final_neck_reason or final_hole_reason
+                    reason=(final_move_reason or final_silk_reason or final_neck_reason or final_hole_reason
                             or final_via_reason or gate_reason(added))
                 )
     action_rules = {

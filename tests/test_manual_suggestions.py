@@ -85,12 +85,13 @@ def test_hole_spacing_shortest_translation():
 def test_parallel_track_spacing_and_pad_movement():
     board = Board(tracks=[Track(.2, 1, 'A', [(0, 0), (3, 0)]), Track(.2, 1, 'B', [(0, .25), (3, .25)])])
     s = _suggestion(board, 'min_clearance', 'track:0/track:1')
-    assert s['move']['delta_mm'] == pytest.approx([0, -.077])
+    assert s['move']['delta_mm'] == pytest.approx([0, -.078])
     _apply_and_check(board, s)
     board = Board(pads=[Pad('P', 1, (1, .55), 'RECT', 1, 1)],
                   tracks=[Track(.2, 1, 'T', [(0, 0), (3, 0)])])
     s = _suggestion(board, 'pad_track_clearance', 'pad:0/track:0')
-    assert s['move']['delta_mm'][1] > 0
+    assert s['move']['target'] == 'track:0'
+    assert s['move']['delta_mm'][1] < 0
     _apply_and_check(board, s)
 
 

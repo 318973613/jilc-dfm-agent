@@ -3,10 +3,23 @@
 import math
 from itertools import product
 
-from dfm_agent.rules.engine import _inside, _outline_rings, _point_segment, _ring_segments, load_rules, resolve_profile
+from dfm_agent.rules.engine import (
+    _inside,
+    _outline_rings,
+    _point_segment,
+    _ring_segments,
+    load_rules,
+    resolve_profile,
+)
 
-from .accept_moves import edge_margin
-from .quantization import CLEARANCE_MARGIN_MM
+from .accept_moves import (
+    CLEARANCE_MOVE_RULES,
+    _clearance_pair,
+    _track_reference_gap,
+    clearance_anchor_reason,
+    edge_margin,
+)
+from .quantization import CLEARANCE_MARGIN_MM, coordinate_mm
 
 MIL_MM = 0.0254
 
@@ -188,6 +201,59 @@ def _spacing_move(board, violation):
     raise ValueError("该对象组合缺少可证明最小平移的几何模型，需移动元件并重布线")
 
 
+def _clearance_track_move(board, violation, threshold):
+    index, reference, copper = _clearance_pair(board, violation)
+    track = board.tracks[index]
+    anchor_reason = clearance_anchor_reason(board, index)
+    if anchor_reason:
+        raise ValueError(anchor_reason)
+    required = threshold + CLEARANCE_MARGIN_MM
+
+    def gap(points):
+        probe = type(track)(track.width, track.layer, track.net, [tuple(p) for p in points])
+        return _track_reference_gap(probe, reference, copper)
+
+    initial_gap = gap(track.points)
+    if initial_gap >= required:
+        raise ValueError("当前间距已含量化余量，无需建议位移")
+
+    def nearest(sign):
+        low, high = 0.0, 1e-6
+        for _ in range(80):
+            points = [(x, y + sign * high) for x, y in track.points]
+            if gap(points) >= required:
+                break
+            high *= 2
+            if high > 100_000:
+                raise ValueError("沿垂直方向无法找到满足间距的安全位置")
+        else:
+            raise ValueError("无法界定垂直平移的安全边界")
+        for _ in range(64):
+            middle = (low + high) / 2
+            points = [(x, y + sign * middle) for x, y in track.points]
+            if gap(points) >= required:
+                high = middle
+            else:
+                low = middle
+        return sign * high
+
+    choices = sorted((nearest(-1), nearest(1)), key=lambda value: (abs(value), value))
+    failure = None
+    for dy in choices:
+        def valid(points):
+            return (gap(points) >= required - 1e-10
+                    and gap([tuple(coordinate_mm(v) for v in p) for p in points]) >= required - 1e-10)
+
+        try:
+            move = _move(f"track:{index}", track, (0.0, dy), valid)
+            move["mode"] = "clearance_track"
+            move["reference_object"] = reference
+            return move, reference
+        except ValueError as exc:
+            failure = exc
+    raise ValueError(str(failure or "安全量化后无法满足推荐间距"))
+
+
 def manual_suggestions(board, violations, actions, selected=None):
     if selected is None:
         _, selected = load_rules(profile=resolve_profile(board, None, 2)[0])
@@ -202,7 +268,11 @@ def manual_suggestions(board, violations, actions, selected=None):
             if rule in {"outside_board", "copper_to_board_edge", "drill_to_board_edge"}:
                 move = _edge_move(board, violation, thresholds)
                 reference = "board_outline"
-            elif "/" in violation["object"] and ("spacing" in rule or "clearance" in rule):
+            elif rule in CLEARANCE_MOVE_RULES and "/" in violation["object"]:
+                move, reference = _clearance_track_move(
+                    board, violation, thresholds.get(rule, violation["threshold_mm"])
+                )
+            elif "/" in violation["object"] and "spacing" in rule:
                 move, reference = _spacing_move(board, violation)
             else:
                 raise ValueError(action["reason"] + "；该规则暂无可证明的最小移动模型")
@@ -211,6 +281,8 @@ def manual_suggestions(board, violations, actions, selected=None):
                 raise ValueError("几何包含非有限数值")
             proof = ("同时满足孔壁与过孔铜盘板边阈值，并保留量化余量"
                      if violation['object'].startswith('via:') and reference == 'board_outline'
+                     else f"目标间距达到阈值并增加 {CLEARANCE_MARGIN_MM:.3f} mm mil 量化余量"
+                     if rule in CLEARANCE_MOVE_RULES
                      else "仅消除本条约束")
             item.update(status="computed", move=move, fixed_reference=reference,
                         reason=f"基于当前解析几何的最短平移，按六位小数安全取整；{proof}，移动后需复核网络、其他间距及元件关联")
