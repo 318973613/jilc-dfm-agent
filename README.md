@@ -2,7 +2,21 @@
 
 > **在线体验（已上线）：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)
 
-<p align="center">面向嘉立创 EDA 专业版的离线 DFM 检查与安全修复副本工具，由 AI Agent 协助交互与解释。</p>
+面向嘉立创 EDA 专业版 PCB 的离线 DFM 检查与安全修复副本工具；AI Agent 协助交互与解释，确定性规则负责判定。
+
+**一条命令试用**（仓库根目录，Python 3.10+，无需安装、EDA 客户端或 API key）：
+
+```bash
+bash scripts/judge_demo.sh
+```
+
+脚本在仓库外生成演示工程、修复副本和报告，打开输出路径中的 `report.html` 即可查看。[Windows 与详细步骤](docs/quickstart.md)
+
+- **演示板 4→2**：原创合成工程完成检查、修复副本及复检，剩余项人工复核；[演示证据](docs/judging.md#3-分钟体验路径)。
+- **两级阈值**：推荐值与加工极限分开；实板 10 块 PCB 共 1393 条，低于极限 217 条、仅低于推荐或无独立极限依据 1176 条；[分级记录](docs/field-test.md#两级阈值实板复跑2026-12-05)。
+- **受控基准**：12 条规则、900 个样本，FP=0、FN=0；这是受控样本的条件准确度，不代表生产板准确率或制造良率；[基准存档](docs/accuracy.md)。
+
+离线结果不替代制造验收；桌面保存、原生 DRC 与 Gerber 闭环仍待验证。[评审证据](docs/judging.md) · [目标验收表](#目标验收表)
 
 <p align="center">
   <a href="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml"><img src="https://github.com/318973613/jilc-dfm-agent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -14,6 +28,9 @@
 <p align="center">
   <a href="docs/judging.md">评审速览：要求、证据与 3 分钟体验</a> · <a href="#快速开始">快速开始</a> · <a href="#功能列表">功能与证据</a> · <a href="#目标验收表">目标验收表</a>
 </p>
+
+<details>
+<summary>板图、报告预览与真实终端演示</summary>
 
 <p align="center">
   <a href="docs/img/board_preview.png"><img src="docs/img/board_preview.png" width="960" alt="原创 USB 控制板：离线解析与 DFM 检查预览"></a>
@@ -31,6 +48,8 @@
 </p>
 
 真实运行 `python -m dfm_agent try --format eprj3`：生成原创演示工程、检查、修复副本并复检，逐行展示命令输出。
+
+</details>
 
 ## 特性一览
 
@@ -66,89 +85,22 @@
 
 ## 功能列表
 
-以下于 2026-12-05 核对仓库文档，并保留截至 `60c96b0` 的此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
+| 能力 | 状态与边界 |
+| --- | --- |
+| 多格式离线检查 | 支持已解析图元；[格式范围](docs/parser.md)、[两级阈值与近似](docs/rules.md#推荐值与加工极限分级2026-12-05) |
+| 安全修复副本 | 线宽、焊环、丝印候选经安全闸门与副本复检；[写回边界](docs/fix.md) |
+| Agent / MCP / SARIF | 中文解释、工具调用与 CI 输出；[逐项证据](docs/judging.md#功能列表) |
+| 桌面保存、原生 DRC、Gerber | 待桌面验证；[当前记录](docs/desktop-verify.md) |
 
-| 功能 | 状态 | 仓库证据与边界 |
-| --- | --- | --- |
-| 在线体验页 | 已验证 | [已上线页面](https://318973613.github.io/jilc-dfm-agent/)、[页面生成脚本](scripts/build_site.py)；浏览报告与修复对比，运行自己的工程请使用本地 CLI |
-| 独立合成几何准确度基准 | 已验证 | [准确度记录](docs/accuracy.md)、[脚本](scripts/accuracy_bench.py)；900 个受控样本，FP=0、FN=0；这是受控样本的条件准确度，不代表生产板准确率或制造良率 |
-| 丝印尺寸与出板自动修复候选 | 已验证 | [修复说明](docs/fix.md)、[丝印回归](tests/test_fix_silk.py)；新增 `min_silk_width`、`min_silk_height`、`silk_outside_board`，通过 gate 后才可写入副本，桌面仍待复核 |
-| 真实板系统性误报排查 | 已验证 | [定向核查记录](docs/field-test.md#系统性误报排查)；消除两条 mil 坐标量化边界误报，不据此推算总体误报率 |
-| MIT 开源授权 | 已验证 | [LICENSE](LICENSE)；第三方参考资料遵循各自许可证 |
-| 多格式离线解析、多 PCB、FPC 档位 | 已验证 | [解析测试](tests/test_parser.py)、[多板 CLI 测试](tests/test_cli_multi.py)、[FPC 测试](tests/test_rules_fpc.py)；仅覆盖支持的图元 |
-| 现代 `.eprj3` 索引与命名字段记录解析（`f5290e9`） | 部分验证 | [解析器](dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py)；读取 `profile.pcbs` 与 `pcb/*.epcb2`，生成夹具通过，非真实工程全面兼容 |
-| `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
-| 规则检查与局部修复安全闸门 | 已验证 | [规则测试](tests/test_rules.py)、[禁止区域测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)、[增量复检测试](tests/test_fix_incremental.py)；新增阻焊桥按焊盘铜边距近似、板外丝印按包围盒近似 |
-| 可选锐角启发式与报告小节（`677ec5e`、`25c7581`、`5dde051`） | 已验证 | [锐角测试](tests/test_rules_acute_angle.py)、[报告测试](tests/test_report_heuristics.py)、[逐条复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；过滤 T 型汇合、极短端段、角度残差与重叠铜带，本机只读重跑 8 工程 10 PCB 命中 211→5；HTML 单列启发式、SVG 标顶点，不计违规总数，非制造验收 |
-| 钻孔孔壁间距与孔到板边（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[阈值与近似说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔对补充结构化证据，孔边 warning 借用铜边阈值，非官方钻孔制造限值 |
-| `.eprj2` 与 V3 `.epro2` 副本写回 | 已验证 | [SQLite 写回测试](tests/test_writer_eprj2.py)、[V3 写回测试](tests/test_writer_epro2.py)；仅支持可映射动作，非桌面验证 |
-| 一键体验与报告修复前后对比（`ef4eca7`、`ec0b4c9`） | 已验证 | [一键体验测试](tests/test_quickstart_cmd.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)、[演示说明](docs/demo.md)；草稿 111.4 秒，含桌面占位卡 |
-| EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)；本机运行 `try --format eprj3` 为 4→2，限原创合成工程，非真实工程全面兼容 |
-| 中文解说稿与本地配音混音（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)支持 `--voiceover-dir`；本次未生成配音成片，桌面实录与发布仍待完成 |
-| 十类变异基准与静态检查（`c315d12`、`b291406`） | 已验证 | [基准结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)、[ruff 配置](pyproject.toml)；标注范围内指标不代表真实全板准确率 |
-| MCP 六工具与官方格式 skill 联用说明（`21d6cdd`、`5dde051`） | 部分验证 | [MCP 测试](tests/test_mcp_server.py)、[真实 Codex + gpt-6.1-sol 写副本](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[联用说明](docs/mcp.md)；`dfm_fix_apply_copy` 4→2 与离线一致，完整桌面链路未验证 |
-| `dfm-agent rules` 规则目录与中文帮助（`d1ce84b`） | 已验证 | [规则 CLI 测试](tests/test_cli_rules.py)、[命令实现](dfm_agent/cli.py)、[规则说明](docs/rules.md)；列出阈值、来源、核实状态及修复能力 |
-| `check --format sarif` 输出（`1d38711`） | 已验证 | [SARIF 测试](tests/test_sarif.py)、[序列化实现](dfm_agent/sarif.py)、[CI 接入说明](docs/ci-integration.md)；输出 SARIF 2.1.0 |
-| 本仓库 DFM SARIF 上传 Code Scanning（`46137b7`） | 已验证 | [工作流](.github/workflows/dfm-sarif.yml)、[提交 46137b7 的成功运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)；运行名 `DFM SARIF demo`，结论 success |
-| 本地覆盖率报告 82.72%（`5fca81f`） | 已验证 | [覆盖率实测与限制](docs/testing.md)；为本地全量样例结果，不代表 CI 环境覆盖率 |
-| README EPRJ3 体验 GIF（`5fca81f`） | 已验证 | [README 演示图](docs/img/try.gif)、[生成脚本](scripts/demo/make_try_gif.py)；展示 `try --format eprj3` 真实终端输出 |
-| `agent --backend codex-cli`（`60c96b0`） | 部分验证 | [后端测试](tests/test_agent_codex_backend.py)、[实现](dfm_agent/agent/codex_backend.py)、[使用说明](docs/agent.md)；真实运行记录：待真实运行记录 |
-| 贡献指南与 Issue 模板（`60c96b0`） | 已验证 | [贡献指南](CONTRIBUTING.md)、[缺陷模板](.github/ISSUE_TEMPLATE/bug_report.md)、[规则需求模板](.github/ISSUE_TEMPLATE/rule_request.md) |
-| Windows 保存、原生 DRC、Gerber | 待桌面验证 | [桌面入口](scripts/desktop/run_windows.ps1)、[验证记录](docs/desktop-verify.md)；mock 不代表实机成功 |
-| 多厂商模型真实兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[模型说明](docs/agent.md)；Codex / gpt-6.1-sol 记录属同一模型厂商，不算多厂商兼容；四家预设与 mock 不计真实兼容厂商 |
+完整功能状态、历史提交与测试入口见[评审证据](docs/judging.md#功能列表)，目标逐项验收见[下表](#目标验收表)。
 
 ## 体验说明与证据
 
-环境自检：`dfm-agent doctor`（默认表格），或 `dfm-agent doctor --format json`；有 fail 退出 1，否则 0；可选项缺失为 warn，密钥仅显示 set/unset。
+[评审一分钟脚本及 Windows 命令](docs/judging.md#评审一分钟体验)会将产物写到仓库外全新目录；[演示几何与人工复核项](docs/quickstart.md)说明两种格式的 4→2 结果。
+环境自检：`dfm-agent doctor` 或 `dfm-agent doctor --format json`；可选项缺失仅 warn，密钥只显示 set/unset。历史终端输出、配音步骤见[存档](docs/judging.md#体验说明与证据)。
 
-原创演示板包含 80×60 mm 圆角板框、LQFP-48 MCU、0603 阻容、USB、4 个安装孔和顶底层 45° 走线。两种格式均为 4→2；[当前检查样例](samples/try_demo/README.md)与[具体坐标及故意板外孔说明](docs/quickstart.md)。
-
-默认不传 `--format` 时生成 EPRJ2；EPRJ3 生成最小文件夹工程。2026-12-05（UTC）本机实际执行以下等价模块命令：
-
-```bash
-python -m dfm_agent try --format eprj3 -o /tmp/x
-```
-
-实际输出最后两行原样摘录（退出码 0）：
-
-```text
-完成：违规 4 → 2 条；原工程未改动，剩余项需人工复核。
-请打开 /tmp/x/report.html
-```
-
-演示配音解说见 [demo/narration.json](demo/narration.json)：11 项 `[开始秒, 时长上限, 中文解说]`。按顺序准备 `s00.mp3`–`s10.mp3`，放在 `demo/out/` 外的自有目录，再从仓库根目录运行：
-
-```bash
-python scripts/demo/make_demo.py --voiceover-dir /path/to/voiceovers
-```
-
-生成器依赖与示例工程准备见[演示说明](docs/demo.md)。脚本保留 `demo/out/demo_draft.mp4`，另生成 `demo/out/demo_voiced.mp4`；按 JSON 时间延迟混音，超长片段截断，缺段报错，不调用 TTS 服务。本次未运行混音或验收配音成片；稿中桌面 DRC、Gerber 等目标描述须在发布前用真实证据核实，当前仍有桌面占位卡。
-
-### 评审一分钟体验
-
-准备好 Python 3.10+ 后，在仓库根目录运行（无需安装依赖、API key、EDA 客户端或联网）：
-
-```bash
-bash scripts/judge_demo.sh
-# 可选：指定仓库外的全新输出目录（支持空格）
-bash scripts/judge_demo.sh /tmp/my-dfm-review
-```
-
-Windows PowerShell：
-
-```powershell
-powershell -File scripts/judge_demo.ps1
-# 可选：指定仓库外的全新目录
-powershell -File scripts/judge_demo.ps1 -OutputDir "$env:TEMP/dfm-review"
-```
-
-默认在 `$TMPDIR` 下创建唯一目录；未设置时使用系统临时目录（Windows 通常为 `%TEMP%`）。
-可用 `PYTHON` 环境变量选择 Python 可执行文件。已有输出目录或仓库内路径会被拒绝，所有生成文件均在输出目录内。
-脚本依次运行环境自检（失败仅提示）、`try --format eprj3` 合成演示、检查（文本 / JSON / SARIF）、
-修复试算、写入副本、独立复检和 HTML 报告；`try` 自身也会执行一次完整演示，保存在 `try/` 子目录。
-最后的汇总表给出修复前后违规数和各输出路径，打开其中的 `report.html` 即可评审。
-合成 EPRJ3 预期 **4 → 2**，剩余项需人工复核；此结果不代表原生 DRC 或制造验收。
-PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
+<details>
+<summary>架构与双路径：离线检查及待验证桌面路线</summary>
 
 ## 架构与双路径
 ![当前代码中文架构图](docs/img/architecture.svg)
@@ -176,6 +128,8 @@ flowchart TD
 
 实现与目标设计需区分阅读：[方案设计](docs/design.md)包含后续目标，[环境记录](docs/env-setup.md)记录本机验证，[调研](docs/research.md)登记来源。`network_unchanged` 只比较现有模型中的网络名与走线/过孔坐标，不等于原生网表或电气连通性证明。
 
+</details>
+
 ## 安装
 
 要求 Python 3.10+；CI 已配置 3.10、3.11、3.12 矩阵，远端结果待核验。运行时仅使用 Python 标准库，无第三方运行依赖；构建后端为 setuptools，开发依赖为 pytest 和 ruff。
@@ -195,15 +149,9 @@ Windows 可用 `.venv\Scripts\Activate.ps1` 激活环境。安装后 `dfm-agent`
 
 ## MCP 服务器与 skill/
 
-安装后可用 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动标准库 stdio 服务器，无需桌面客户端或模型密钥。提供五个工具：`dfm_stats`、`dfm_check`、`dfm_fix_plan`、`dfm_render_svg`、`dfm_report_html`；修复仅在内存中试算，报告只新增文件，拒绝覆盖工程或已有输出。协议固定兼容 MCP `2025-11-25`，客户端须支持该版本。
+安装后以 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动 stdio 服务器。六工具包括检查、规划、渲染、报告及 `dfm_fix_apply_copy`；默认试算，写回须显式调用副本工具。
 
-以下每个客户端各一行配置；将 `/absolute/...` 换成实际绝对路径，脚本须已安装在指定虚拟环境中：
-
-- Codex：`codex mcp add jlc_dfm -- /absolute/dfm-agent/.venv/bin/dfm-agent-mcp --root /absolute/board-inputs --output-dir /absolute/dfm-results`
-- Claude Code：`claude mcp add --transport stdio --scope user jlc-dfm -- /absolute/dfm-agent/.venv/bin/dfm-agent-mcp --root /absolute/board-inputs --output-dir /absolute/dfm-results`
-- Cursor：在项目 `.cursor/mcp.json` 写入 `{"mcpServers":{"jlc-dfm":{"type":"stdio","command":"/absolute/dfm-agent/.venv/bin/dfm-agent-mcp","args":["--root","/absolute/board-inputs","--output-dir","/absolute/dfm-results"]}}}`。
-
-独立技能 [`skill/SKILL.md`](skill/SKILL.md) 名为 `jlc-dfm-check`，包含 MCP 优先、CLI 备用、结果解释及桌面复核流程。将 `skill/` 内容复制到宿主支持的技能目录下的 `jlc-dfm-check/`（例如 Claude Code 的 `~/.claude/skills/jlc-dfm-check/`），保留仓库供桌面脚本使用；技能安装与 MCP 配置相互独立。Windows 脚本路径、权限边界、完整配置与排错见 [MCP 接入文档](docs/mcp.md)。子进程协议集成测试已通过，Codex / Claude Code / Cursor 的真实客户端接入仍待本机验证。
+[接入文档](docs/mcp.md)提供 Codex / Claude Code / Cursor 配置、路径权限和排错；[独立技能](skill/SKILL.md)提供交互流程。历史配置与验证边界保存在[评审存档](docs/judging.md#mcp-服务器与-skill)。
 
 ## 更多命令
 
@@ -275,18 +223,7 @@ BOM 快照 `data/jlc_parts_snapshot.csv` 是 10 行手工演示数据，`is_samp
 
 ## 至少 3 个可运行测试
 
-在仓库根目录安装并运行（Python 3.10+，无需桌面或模型密钥）：
-
-```bash
-python -m pip install -e '.[dev]'
-python -m pytest -q -rs
-```
-
-历史记录（2026-12-05，UTC）：本机执行 `bash scripts/ci_local.sh`，输出为 **610 passed, 23 skipped, 1 warning in 39.47s**，退出码 0。23 项因脚本隐藏外部样例而跳过，不计通过；1 条警告为未注册的 `slow` 标记，耗时随环境变化。
-
-[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
-
-以下五例均由 [tests/test_cli_smoke.py](tests/test_cli_smoke.py) 使用 subprocess 实际运行，每例分别覆盖模块入口和安装后的 `dfm-agent`；该文件还覆盖中文摘要、vendor 离线降级、SVG 等行为。表内命令均预期退出码 0。
+Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后运行。以下案例由 [CLI 冒烟测试](tests/test_cli_smoke.py)覆盖，无需桌面或模型密钥：
 
 | 用例 | 命令 | 输入 | 预期输出与断言 |
 | --- | --- | --- | --- |
@@ -296,69 +233,20 @@ python -m pytest -q -rs
 | BOM 检查 | `dfm-agent bom tests/fixtures/bom_bad.json --snapshot data/jlc_parts_snapshot.csv --output /tmp/dfm-bom.json` | BOM JSON + 手工库存 CSV | `is_sample=true`；R1 缺编号、C1 零库存、U1 封装不符；`--output` 文件保存导入 BOM，标准输出为检查报告 |
 | Agent 离线降级 | `OPENAI_API_KEY='' dfm-agent agent tests/fixtures/bad_board.json '总结违规并提出修复顺序'` | PCB 夹具 + 中文请求，无密钥 | 输出“报告已写入”；Markdown 含原始需求、违规摘要、修复计划及 `dry-run` 说明 |
 
-前三例也已单独运行；下列为真实输出摘录，复现时预期得到这些关键字段或行（违规数仅对应当前夹具与规则版本）：
+输出摘录、官方样例逐项结果及历史测试数量见[评审存档](docs/judging.md#至少-3-个可运行测试)。缺少外部样例的跳过项不计通过。
 
-```bash
-dfm-agent stats tests/fixtures/bad_board.json
-```
+## 两级阈值与实板结果
 
-```text
-  "counts": {
-    "tracks": 3,
-    "vias": 1,
-    "pads": 0,
-    "texts": 1,
-    "board_outline": 1
-  },
-  "min_track_width_mm": 0.08,
-  "min_via_hole_mm": 0.3,
-```
+推荐值来自[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)，加工极限来自[嘉立创工艺能力页](https://www.jlc.com/portal/vtechnology.html)。命中仍按推荐值收录，修复目标及总数口径不变：
 
-```bash
-dfm-agent check tests/fixtures/bad_board.json --format text
-```
-
-```text
-DFM 检查摘要（auto(检测到2层) → 2layer）
-规则配置：2layer / cnc；单位：mm
-发现违规：6 条（离线规则结果）
-- track:0：min_track_width
-  测量 0.0800 mm；阈值 0.1270 mm
-```
-
-```bash
-dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
-```
-
-```text
-修复试算摘要（dry-run，未写回工程）（auto(检测到2层) → 2layer）
-违规：6 → 5 条
-试算通过：1；人工复核：5；已回滚：0
-网络连接保持不变：是
-```
-
-冒烟测试在临时目录运行，显式清空密钥；BOM 路径为绝对路径，不依赖桌面或外部网络。GitHub Actions 已配置 Python 3.10/3.11/3.12 的完整 pytest 矩阵，本次未核验远端运行结果。真实 EDA 示例工程不随仓库提供；相关测试发现本机路径不存在时 `skip`，不会把缺样本视为通过验证。用 `-rs` 查看跳过原因。
-
-2026-12-04 重新核对本机五个官方示例：三块含 PCB 的工程实际检查所得 `violations` 与 `samples/*/check.json` 一致，基线为 `2layer + cnc`；FPC 存档另含工艺范围说明。另两块工程解析报错，未执行 PCB 检查：
-
-| 样例 | 当前结果 | 边界 |
+| 分级 | 严重性 | 含义 |
 | --- | --- | --- |
-| [quickstart](samples/quickstart/check.json) | 20 条：6 条 `min_pth_annular_ring`、14 条 `silk_outside_board` | 焊环为建议值 warning；新增板外丝印来自教程注释文字，按包围盒近似，需编辑器复核 |
-| [FPC 补强](samples/fpc-reinforcement/check.json) | 0 条 | 只表示当前规则未检出问题 |
-| [彩色丝印](samples/color-silkscreen/check.json) | 0 条 | 同上 |
-| [3D 外壳](samples/3d-shell/check.json)、[面板打印](samples/panel-print/check.json) | 保存的 violations 均为 0 条 | 两者均无 PCB 文档，解析报错；未执行 PCB 检查，不能算通过 |
+| `below_limit` | `error` | 测量值低于有依据的加工极限（沿用比较容差），无法常规生产 |
+| `below_recommended` | `warning` | 达到极限但低于推荐值，或没有独立极限依据；需复核，不能据此断言无法制造 |
 
-插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
+等于极限不计入低于极限；无独立极限时 `limit_mm=null`。[规则说明](docs/rules.md#推荐值与加工极限分级2026-12-05)列出适用层数、铜厚、FPC 及几何近似。
 
-历史本地检查记录（2026-12-05，UTC，非本次文档同步重跑）：`python -m pytest -q` 为 **596 passed, 19 warnings in 66.28s (0:01:06)**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **573 passed, 23 skipped in 33.73s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
-
-## 真实工程实测与近期修复
-
-[实地测试记录](docs/field-test.md)列出 8 个公开工程包（2 个旧版 `.epro`、6 个 V3 `.epro2`）及其中 6 个 `.epru` 的来源、散列和逐样本结果。按记录中的命令逐项运行未发生进程崩溃；不支持的 V3 工程会给出格式错误提示，尚未支持的图元会被警告并排除于检查之外，这些都不能记作完整兼容或零违规。
-
-实测发现并修复了 V3 `ATTR` 字号与笔画宽字段对调：真实板的丝印焊盘重叠近似告警由 65 条降至 7 条；剩余结果仍需字体轮廓或编辑器 DRC 核验。真实 C08B 板完整检查从 36.152 秒降至 3.309 秒，优化前后均为 389 条违规且内容逐项相同。修复安全闸门使用增量邻域复检后，01 号双板报告耗时从 36.5 秒降至 19.9 秒；候选复检仍与全板检查逐项对照，应用结束另做全板审计。详情、适用边界与复核命令见[现场记录](docs/field-test.md)和[修复说明](docs/fix.md)。
-
-[系统性误报排查](docs/field-test.md#系统性误报排查)对 8 个原始工程、10 块 PCB 逐板核查：走线间距的 mil 坐标量化造成两条边界误报，仅走线对走线比较容差调整为 1e-5 mm，工艺阈值不变；`min_clearance` 296→294，总告警 1395→1393。640 条过孔焊环告警均相对仓库工艺阈值命中并保留，不证明厂家必定拒板。抽样按工程及输出顺序定向选取，不能推算总体误报率；实际订单工艺仍待桌面 DRC 对照。
+[实板分级复跑](docs/field-test.md#两级阈值实板复跑2026-12-05)：8 个工程、10 块 PCB，按 auto / standard / 1oz / cnc 共 **1393 条 = 217 条低于极限 + 1176 条低于推荐或无独立极限依据**。其中 640 条过孔焊环告警归为 `below_recommended`（warning），未当作无法常规生产。历史误报排查和性能数据见[逐项证据](docs/judging.md#真实工程实测与近期修复)；定向抽样不能推算总体误报率，实际订单工艺仍待桌面 DRC 对照。
 
 ## 受控几何准确度基准
 
@@ -374,59 +262,13 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 ## 变异基准：准确性、修复率与性能
 
-以下数字引用 [docs/benchmark.md](docs/benchmark.md)与 [benchmarks/results.json](benchmarks/results.json)，属于存档实测而非本次重跑。固定种子 `20261204`，三块官方示例基底、十类规则，每板每类注入 3 个缺陷与 3 个合格对照；新增禁止区域、阻焊桥、板外丝印三类。
-
-| 变异基准指标 | 已记录结果 |
-| --- | --- |
-| 标注范围内检测准确性 | 十类规则各 TP=9、FP=0、FN=0、TN=9；各类 Precision / Recall / F1 均为 100.0% |
-| 线宽、过孔焊环自动修复复检通过率 | 各 9/9（100.0%） |
-| 插件孔焊环自动修复复检通过率 | 3/9（33.3%）；其余由保守邻铜闸门转人工复核 |
-| 三块变异板检查中位数（各 5 次） | quickstart 0.066232 s；彩色丝印 0.157322 s；FPC 0.018422 s |
-| 稀疏合成 2000 / 10000 条走线检查中位数 | 0.054433 / 0.282096 s |
-| 密集合成 2000 / 10000 条走线检查中位数 | 0.440490 / 2.801530 s |
-
-这是**变异基准**，不是全板准确率、真实工程缺陷分布或制造验收。上述十类是存档基准覆盖范围，不是当前默认规则配置总数。未标注交互告警单列，不计入上述 P/R/F1；修复率分母含全部可修复注入缺陷，分子要求通过内存安全闸门、目标告警消失且全板无新增或恶化告警，不代表全板零告警或原生 DRC 通过。该存档基准运行时其余七类规则不支持自动修复；当前新增丝印候选见[修复说明](docs/fix.md)，存档指标未因此重算。
-
-性能记录环境为 Linux aarch64 / Python 3.12.16，预热后取 5 次中位数，仅计完整 `check`，不含解析、修复和导出。合成板无焊盘、过孔或铺铜，不能据此宣称复杂板“检查+导出≤5分钟”已验收。方法、逐板结果、闸门原因与局限见 [变异基准文档](docs/benchmark.md)。复现需本机官方示例；以下把结果写到临时目录，避免覆盖仓库基准记录：
-
-```bash
-python -m benchmarks.run --seed 20261204 --n 3 --repeats 5 --output /tmp/dfm-benchmark-results.json --doc /tmp/dfm-benchmark.md
-```
-
-缺样本可加 `--examples-root /absolute/example-projects`；基准命令缺文件会报错，相应 pytest 用例则跳过。
+[十类变异基准](docs/benchmark.md)及[结果数据](benchmarks/results.json)记录标注范围内 P/R/F1、修复复检通过率与性能；逐项数字、运行环境及复现命令见[评审存档](docs/judging.md#变异基准准确性修复率与性能)。这些指标不代表全板准确率或制造验收。
 
 ## 模型兼容
 
-当前开发中转仅允许指定编程客户端，独立 Agent 请求返回 HTTP 403 `client_not_allowed`。最新 `samples/bad_board/agent_report.md` 和 `samples/quickstart/agent_report.md` 均为 **offline**，HTTP 请求各 1 次、工具调用 0 次，不能作为模型成功证据。旧中转成功记录不代表当前链路可用，不通过伪装客户端绕过限制。
+已存档 Codex CLI + gpt-6.1-sol 的 MCP 试算与合成 EPRJ3 副本写回结果，见[模型证据](docs/judging.md#模型复现与证据边界)。同一模型厂商不计多厂商兼容；四家官方端点预设与 mock 不计带密钥实测。
 
-Agent 真实模型调用待接入 DeepSeek、通义千问、智谱或 Kimi 的官方 OpenAI 兼容端点。客户端 vendor 预设和 `DFM_VENDOR` 已可用；`agent` 与 `report --agent` 均支持 `--vendor {openai,deepseek,dashscope,glm,kimi}`，优先于 `DFM_VENDOR`。四家预设均使用 POST `/chat/completions`（`--api chat`），发送嵌套 `function` 工具定义，按 `tool_calls[].id` 回传 `role=tool`、`tool_call_id` 和 JSON 字符串结果。已验证：离线模板、Chat Completions 多轮/多工具本地 HTTP mock、Responses 协议 Fake 测试；**四家均未做带密钥的真实服务验证，也未完成两家模型实测兼容验收**。
-
-| vendor（`DFM_VENDOR`） | 官方 base_url | 默认模型 | 密钥环境变量 | 来源 |
-| --- | --- | --- | --- | --- |
-| `deepseek` | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_API_KEY` | [DeepSeek 官方文档](https://api-docs.deepseek.com/) |
-| `dashscope` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen4-max` | `DASHSCOPE_API_KEY` | [百炼官方文档](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) |
-| `glm` | `https://open.bigmodel.cn/api/paas/v4` | `glm-5.3-flash` | `ZHIPU_API_KEY` | [智谱 OpenAI 兼容文档](https://docs.bigmodel.cn/cn/guide/develop/openai/introduction) |
-| `kimi` | `https://api.moonshot.cn/v1` | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | [Moonshot 官方文档](https://platform.kimi.com/docs/get-api-key) |
-
-```bash
-# 密钥在环境中注入；示例不包含实际密钥
-export DEEPSEEK_API_KEY='替换为自己的密钥'
-dfm-agent agent tests/fixtures/bad_board.json '总结违规并提出修复顺序' --vendor deepseek --profile 2layer --edge cnc
-# HTML 的可选 Agent 解读同样支持 --vendor
-dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp/report.html
-```
-
-2026-12-04 联网逐项读取官方文档，四个模型 ID 均有明确示例，予以保留。百炼官方说明公共域名仍可使用，默认无需 Workspace ID；设置 `DASHSCOPE_WORKSPACE_ID` 可切换北京工作空间域名，并须使用同地域密钥。逐项出处与核对记录见 [Agent 文档](docs/agent.md)。
-
-`DFM_MODEL` 可覆盖默认模型，`DFM_API_KEY_ENV` 指定密钥变量名；选择四家厂商后不继承通用 `OPENAI_BASE_URL/OPENAI_API_KEY`，避免误发到旧中转。不选 vendor 或指定 `--vendor openai` 时支持原有通用配置和 `--api responses`。默认模型只是配置预设，可用性、地域与工具能力以控制台为准。缺密钥或调用失败会标注离线降级。完整优先级、地域配置和验证记录见 [Agent 文档](docs/agent.md)。
-
-另可通过 `agent --backend codex-cli` 使用本机已安装并登录的 Codex CLI，经 MCP 检查并写入独立修复副本后复检：
-
-```bash
-dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理项' --backend codex-cli --profile 2layer --edge cnc
-```
-
-后端回归测试使用假 Codex；该后端的真实运行记录：待真实运行记录。参数、写回边界和失败回退见 [Agent 文档](docs/agent.md)。
+`agent --backend codex-cli`、vendor 配置、离线降级与历史链路限制见[Agent 文档](docs/agent.md)及[历史说明](docs/judging.md#模型兼容)。至少两家模型实测仍待外部 key，桌面原生 DRC 仍待验证。
 
 ## 目标验收表
 
@@ -449,7 +291,7 @@ dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理
 | 禁止区域、阻焊桥、板外丝印 | 已验证 | [keepout 测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)；阻焊桥未计实际开窗扩展，丝印为包围盒近似 |
 | 锐角启发式改进与报告启发式小节 | 已验证 | [锐角测试](tests/test_rules_acute_angle.py)、[报告测试](tests/test_report_heuristics.py)、[实测复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；本机重跑 211→5，报告单列角度/阈值并标顶点，不计违规总数，非制造限值 |
 | 钻孔孔对证据与孔壁到板边筛查（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[规则说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔边阈值借用铜边，warning，官方专用限值待核实 |
-| EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)、本页快速开始实跑 4→2；仅合成文件夹工程 |
+| EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)、[历史实跑 4→2](docs/judging.md#3-分钟体验路径)；仅合成文件夹工程 |
 | 配音解说稿与 `--voiceover-dir`（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)；本次未运行混音，桌面实录、内容核实与发布待完成 |
 | 局部线宽/过孔及插件孔焊环修复规划 | 已验证 | [修复测试](tests/test_fix.py)；内存试算、安全闸门、人工复核 |
 | `.eprj2` 离线写回新副本 | 已验证 | [写回测试](tests/test_writer_eprj2.py)；仅可映射的原生图元，封装内焊盘需人工处理 |

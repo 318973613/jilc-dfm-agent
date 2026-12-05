@@ -1,6 +1,20 @@
-# 三行命令上手
+# 快速上手
 
 免安装查看报告与修复对比：[在线体验页（已上线）](https://318973613.github.io/jilc-dfm-agent/)。在自己的工程上运行检查与修复请使用以下本地命令。
+
+## 一条命令体验
+
+在仓库根目录、Python 3.10+ 下执行，无需安装依赖：
+
+```sh
+bash scripts/judge_demo.sh
+```
+
+脚本在仓库外创建全新目录，输出报告路径；合成 EPRJ3 演示预期 **4→2**。Windows PowerShell 使用 `powershell -File scripts/judge_demo.ps1`；流程、输出清单及平台验证边界见[评审体验说明](judging.md#评审一分钟体验)。
+
+## 安装后逐步运行
+
+以下默认生成 EPRJ2；改用 `dfm-agent try --format eprj3 -o out/` 可生成 EPRJ3 文件夹工程。输出目录须为全新路径。
 
 ```sh
 python -m pip install .
@@ -42,6 +56,15 @@ USB 接口、调试接口、4 个 3.2 mm 安装孔、28 段铜走线（含顶底
 python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md
 ```
 
-[真实板系统性误报排查](field-test.md#系统性误报排查)逐板核查 8 个原始工程、10 块 PCB，修正两条 mil 坐标量化边界误报（仅走线对走线容差调整为 1e-5 mm，工艺阈值不变），总告警 1395→1393。过孔焊环告警相对仓库阈值命中仍保留，实际订单工艺待桌面 DRC 对照；顺序定向抽样不能推算总体误报率。
+[真实板系统性误报排查](field-test.md#系统性误报排查)逐板核查 8 个原始工程、10 块 PCB，修正两条 mil 坐标量化边界误报（仅走线对走线容差调整为 1e-5 mm，工艺阈值不变），总告警 1395→1393。最新分级见下节；实际订单工艺待桌面 DRC 对照；顺序定向抽样不能推算总体误报率。
+
+## 如何读两级阈值
+
+推荐值来自[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)，加工极限来自[嘉立创工艺能力页](https://www.jlc.com/portal/vtechnology.html)。报告仍按推荐值收录命中、设置修复目标，总数口径不变：
+
+- `below_limit` / `error`：低于有依据的加工极限（沿用比较容差）；等于极限不归入此级。
+- `below_recommended` / `warning`：达到极限但低于推荐值，或无独立极限依据（`limit_mm=null`）；需人工复核，不能据此断言无法制造。
+
+[实板末节记录](field-test.md#两级阈值实板复跑2026-12-05)为 8 个工程、10 块 PCB，在 auto / standard / 1oz / cnc 下共 **1393 条：低于极限 217 条，低于推荐或无独立极限依据 1176 条**。其中 640 条过孔焊环告警归为推荐级 warning，未判为无法常规生产。层数、铜厚、FPC 与几何近似边界见[规则末节](rules.md#推荐值与加工极限分级2026-12-05)；分级不替代实际订单工艺及原生 DRC 复核。
 
 项目采用 [MIT 许可证](../LICENSE)。更多验证命令与状态见 [README 目标验收表](../README.md#目标验收表)。上述基准与真实板数字均引用仓库记录，本次文档同步未重跑。
