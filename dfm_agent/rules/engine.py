@@ -4,6 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from dfm_agent.models import point_polygon_distance
+from dfm_agent.rules.profile_hint import fpc_hint
 
 
 def _point_segment(p, a, b):
@@ -902,4 +903,5 @@ def check(
             _classify(item, {})
     if profile_source != "user" and detected_count > 6:
         result["layer_notice"] = f"检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
+    result.update(fpc_hint(board, process))
     return result

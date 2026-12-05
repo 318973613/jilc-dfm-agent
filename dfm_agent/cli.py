@@ -7,6 +7,7 @@ from dfm_agent.models import Board
 from dfm_agent.parser import parse as _parse_project
 from dfm_agent.parser import parse_all as _parse_project_all
 from dfm_agent.rules.engine import check, load_rules, resolve_profile
+from dfm_agent.rules.profile_hint import fpc_hint
 
 _RULE_NAMES = {
     "solder_mask_bridge": "阻焊桥宽度",
@@ -143,6 +144,7 @@ def _check_board(board, args):
     )
     if args.tier == "limit":
         result["violations"] = [v for v in result["violations"] if v.get("tier") == "below_limit"]
+    result.update(fpc_hint(board, args.process, args.project))
     return result
 
 
@@ -179,6 +181,7 @@ def _fix_board(board, args):
     }
     if source != "user" and count > 6:
         result["layer_notice"] = f"检测到{count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
+    result.update(fpc_hint(board, args.process, args.project))
     return result
 
 
@@ -309,6 +312,11 @@ def _text_summary(command, result):
             ]
         if len(screening) > limit:
             lines.append(f"另有 {len(screening) - limit} 条启发式警告；完整明细请使用 --format json。")
+    if result.get("process_notice"):
+        lines[1:1] = [result["process_notice"]] + [
+            f"  依据：{item['source']}={item['value']}（关键字 {item['keyword']}）"
+            for item in result["process_evidence"]
+        ]
     return "\n".join(lines)
 
 

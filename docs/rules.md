@@ -232,3 +232,72 @@ PCB多层1oz插件孔焊环：能力摘录建议0.20、极限0.15；当前推荐
 `drill_to_board_edge` 目录阈值仍为历史近似C 0.30 / V 0.40，运行时优先借用已解析铜边规则；
 因此FPC实际使用0.30，极限仍为null。新规则 `via_track_clearance` 仅随FPC加载，
 现有 `rules` CLI只列standard/1oz目录，FPC与2oz的完整解析结果以本矩阵及 `load_rules` 为准。
+
+## 疑似 FPC 提示与实板复查（2026-12-05）
+
+`--profile auto` 仍只按铜层数选择 2/4/6layer，`--process` 默认仍为 `standard`。
+新增识别只作提示，**不自动切换工艺、不改变违规、分级或修复计划**。`check` / `fix`
+的中文输出提示“疑似软板，建议 --process fpc 复查”并逐项列出依据；JSON 新增
+`process_notice` 和 `process_evidence`（每项包含 `source`、原始 `value`、命中 `keyword`）。
+提示不计入违规数，`--tier limit` 过滤后仍保留。多 PCB 工程按板输出；显式选择 profile
+不屏蔽工艺提示。已指定 `--process fpc` 时不再提示复查。
+
+本次实际核实、采用或排除的信号如下：
+
+| 信号 | 文件中实际可得的依据 | 本次用途 |
+| --- | --- | --- |
+| PCB 名 | 02 的 PCB `META.title` 为 `Strap FPC A - PCB`、`Strap FPC B - PCB`；06 为 `fpc-f04`，解析为 `board.pcb_name` | 命中 `FPC`，作为逐板提示依据 `pcb_name` |
+| 工程文件名 | `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2`；`06-F04-八通道软板-原理图+PCB.epro2` | CLI 取输入路径最后一级名称，分别命中 `FPC` / `软板`，作为 `project_name` 依据；不扫描父目录 |
+| 命名通用规则 | `FPC` / `flex` 大小写不敏感，英文关键字两侧不得紧邻英文字母（下划线、数字、空格等可作分隔）；`软板` 按中文子串匹配 | 支持 `Strap_FPC_A5`、`fpc-f04`、`Flex board`；不将 `reflex` 或元件/连接器名称当作板工艺证据 |
+| 铜层数 | 两份文件中的全部三块 PCB 均检测到铜层 1、2 | 仅选择 `2layer`；双面本身不能说明是否软板 |
+| 叠层材料 | 原始 PCB `LAYER_PHYS` 既有空/缺失材料，也有 `FR4`；02 有空对象记录，06 的 FR4 项 `thickness=0` 且 `isKeepIsland=false` | 不作为可靠软板或硬板判据；不能推翻板名提示 |
+| 叠层厚度 | 02 原始厚度字段含 `1.063`、`0.472`、`0.984` 及零/缺失；06 含 `1.379`、`1.378`、`0.394` 及零；当前 Board 未保留物理叠层/成品板厚 | 不把原始值直接解释为 mm 成品厚度，不求和、不引入“薄板即软板”的未核实阈值 |
+
+规则层 API `check(board)` 可以使用保留的 PCB 名；CLI 额外提供工程路径末级名称。
+Board JSON 当前不保留原生 PCB 名/物理叠层，因此 CLI 检查该格式时可用其文件名提示。
+无匹配名称则不加字段；提示属于命名启发式，仍需人工确认实际订板工艺。
+
+以下数字来自本次对现场原文件实际运行 `check` 的 JSON 输出，而非旧报告或估算。
+现场没有名为 `/workspace/work/fieldtest/02`、`06` 的目录，实际输入为上述两个前缀文件。
+复现命令如下，第一条省略 `--process` 即默认 standard：
+
+```bash
+python -m dfm_agent check /workspace/work/fieldtest/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2
+python -m dfm_agent check /workspace/work/fieldtest/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2 --process fpc
+python -m dfm_agent check '/workspace/work/fieldtest/06-F04-八通道软板-原理图+PCB.epro2'
+python -m dfm_agent check '/workspace/work/fieldtest/06-F04-八通道软板-原理图+PCB.epro2' --process fpc
+```
+
+全部沿用默认 auto / 1oz / cnc，未启用 heuristics 或 tier 过滤，全部选择 `2layer`。
+
+| 实板 / PCB | standard 总数 | standard 低于极限 / 低于推荐 | fpc 总数 | fpc 低于极限 / 低于推荐 |
+| --- | ---: | ---: | ---: | ---: |
+| 02 / Strap FPC A - PCB | 71 | 14 / 57 | 135 | 18 / 117 |
+| 02 / Strap FPC B - PCB | 93 | 0 / 93 | 177 | 9 / 168 |
+| 02 合计 | 164 | 14 / 150 | 312 | 27 / 285 |
+| 06 / fpc-f04 | 253 | 28 / 225 | 101 | 0 / 101 |
+
+| 实板 / PCB | 规则 ID | standard | fpc |
+| --- | --- | ---: | ---: |
+| 02 / A | `min_via_hole` | 42 | 42 |
+| 02 / A | `min_via_annular_ring` | 0 | 64 |
+| 02 / A | `copper_to_board_edge` | 2 | 2 |
+| 02 / A | `drill_to_board_edge` | 12 | 12 |
+| 02 / A | `via_board_edge` | 15 | 15 |
+| 02 / B | `min_via_hole` | 84 | 84 |
+| 02 / B | `min_via_annular_ring` | 0 | 84 |
+| 02 / B | `copper_to_board_edge` | 7 | 7 |
+| 02 / B | `via_board_edge` | 2 | 2 |
+| 06 | `min_clearance` | 252 | 100 |
+| 06 | `silk_on_board_edge` | 1 | 1 |
+
+其余规则本次均为零。06 切换后减少 152 条线距命中，但仍有 100 条；FPC 1oz
+线距独立极限未知，因此不能从 `below_limit=0` 推断全部可制造。
+02 的孔径均为 0.25mm，仍低于两工艺的推荐值 0.30mm；42/84 条全部为
+`below_recommended`。双面孔径极限由 standard 的 0.15mm 改为 FPC 的 0.10mm，
+这批孔在两者下均未低于极限。FPC 推荐外径/焊环要求还产生 64/84 条额外命中，
+所以不能将选择 FPC 等同于消除告警。
+
+FPC 阈值、未知极限及官方来源全部沿用 `dfm_agent/rules/fpc.json` 已标注的
+[嘉立创能力页](https://www.jlc.com/portal/vtechnology.html) 和已有规则加载逻辑，
+本次未修改配置或新增任何制造阈值。
