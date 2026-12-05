@@ -182,7 +182,10 @@ def _outline_rings(paths):
 def _pad_distance(point, pad):
     """Distance to pad copper; missing dimensions use the legacy approximation."""
     w, h = pad.width or 0.5, pad.height or 0.5
-    x, y = abs(point[0] - pad.xy[0]), abs(point[1] - pad.xy[1])
+    dx, dy = point[0] - pad.xy[0], point[1] - pad.xy[1]
+    angle = math.radians(getattr(pad, "rotation_degrees", 0))
+    x = abs(dx * math.cos(angle) + dy * math.sin(angle))
+    y = abs(-dx * math.sin(angle) + dy * math.cos(angle))
     if pad.shape in ("RECT", "RECTANGLE"):
         return math.hypot(max(0, x - w / 2), max(0, y - h / 2))
     if pad.shape in ("OVAL", "OBLONG", "ROUND"):
@@ -609,7 +612,7 @@ def check(
                     j != ti
                     and other.layer == t.layer
                     and _same_net(t.net, other.net)
-                    and any(_point_segment(point, a, b) <= other.width / 2 + 1e-6 for a, b in tracks[j])
+                    and any(_point_segment(point, a, b) <= (t.width + other.width) / 2 + 1e-6 for a, b in tracks[j])
                 ):
                     return True
             if any(
@@ -617,14 +620,14 @@ def check(
                 and _same_net(t.net, p.net)
                 and p.width
                 and p.height
-                and _pad_distance(point, p) <= 1e-6
+                and _pad_distance(point, p) <= t.width / 2 + 1e-6
                 for p in board.pads
             ):
                 return True
             if any(
                 v.layer in (None, 12, t.layer)
                 and _same_net(t.net, v.net)
-                and math.dist(point, v.xy) <= v.diameter / 2 + 1e-6
+                and math.dist(point, v.xy) <= (v.diameter + t.width) / 2 + 1e-6
                 for v in board.vias
             ):
                 return True

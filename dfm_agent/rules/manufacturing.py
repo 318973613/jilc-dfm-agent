@@ -1,10 +1,23 @@
 """Mask bridge and estimated text envelope screening (all dimensions in mm)."""
 
+import math
+
 from .engine import _box_distance, _inside, _outline_rings, _ring_segments, _segment_distance
 
 
 def _pad_core(pad):
-    """Represent axis-aligned rectangles/capsules as a core plus radius."""
+    """Represent rectangles/capsules as a rotated core plus radius."""
+    core = _unrotated_pad_core(pad)
+    if core is None:
+        return None
+    points, radius = core
+    angle = math.radians(getattr(pad, "rotation_degrees", 0))
+    c, s = math.cos(angle), math.sin(angle)
+    x, y = pad.xy
+    return [(x + (px - x) * c - (py - y) * s, y + (px - x) * s + (py - y) * c) for px, py in points], radius
+
+
+def _unrotated_pad_core(pad):
     x, y = pad.xy
     w, h = pad.width, pad.height
     shape = (pad.shape or "").upper()
@@ -121,10 +134,13 @@ def violations(board, rules):
             and p.height > 0
             and _pad_core(p) is not None
         ]
-        boxes = {
-            i: (p.xy[0] - p.width / 2, p.xy[1] - p.height / 2, p.xy[0] + p.width / 2, p.xy[1] + p.height / 2)
-            for i, p in pads
-        }
+        boxes = {}
+        for i, p in pads:
+            core, radius = _pad_core(p)
+            boxes[i] = (
+                min(x for x, y in core) - radius, min(y for x, y in core) - radius,
+                max(x for x, y in core) + radius, max(y for x, y in core) + radius,
+            )
         for pos, (i, a) in enumerate(pads):
             for j, b in pads[:pos]:
                 if a.layer != b.layer or not a.net or not b.net or a.net == b.net:
@@ -138,7 +154,7 @@ def violations(board, rules):
                         f"pad:{j}/pad:{i}",
                         gap,
                         a.xy,
-                        "axis-aligned pad copper gap; rotation/custom shapes and actual mask openings unavailable",
+                        "pad copper gap; custom shapes and actual mask openings unavailable",
                     )
 
     rings = _outline_rings(board.board_outline)

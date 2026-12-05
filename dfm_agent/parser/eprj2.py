@@ -158,11 +158,13 @@ def _pad(r, component=None, net=None):
         w = h = number(shape[1]) * SCALE_MM
     else:
         w, h = number(shape[1]) * SCALE_MM, number(shape[2]) * SCALE_MM
-    # Board's Pad has no angle field: preserve shape dimensions, rotating the
-    # axes for quarter turns; arbitrary rotations remain an explicit limitation.
-    angle = number(r[8]) + (number(component[6]) if component else 0)
+    # Keep the historical width/height convention for quarter turns. Preserve
+    # other rotations as parser geometry metadata, including bottom mirroring.
+    angle = number(r[8]) * (-1 if component is not None and int(component[3]) == 2 else 1)
+    angle += number(component[6]) if component else 0
     if w is not None and abs(angle % 180 - 90) < 1e-6:
         w, h = h, w
+        angle = 0
     layer = int(r[4])
     if component is not None and int(component[3]) == 2 and layer in (1, 2):
         layer = 3 - layer
@@ -176,6 +178,7 @@ def _pad(r, component=None, net=None):
         min(number(hole[1]), number(hole[2])) * SCALE_MM if hole else None,
         str(component[1]) if component else None,
     )
+    pad.rotation_degrees = angle % 180
     # V3 PAD objects explicitly carry ``plated``. The private marker is added
     # only by the V3 adapter; older arrays do not encode a reliable value.
     if len(r) > 11 and isinstance(r[11], dict) and "__v3_plated__" in r[11]:

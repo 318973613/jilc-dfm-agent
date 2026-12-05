@@ -208,6 +208,11 @@ def _array_record(head, value):
             parts = []
         if len(parts) >= 3:
             return ["PAD_NET", str(parts[1]), str(parts[2]), str(value.get("padNet") or "")]
+    if kind == "ARC" and all(key in value for key in ("startX", "startY", "endX", "endY", "angle", "width")):
+        return [
+            "ARC", ident, 0, net, layer, value["startX"], value["startY"],
+            value["endX"], value["endY"], value["angle"], value["width"],
+        ]
     if kind in ("ARC", "CIRCLE"):
         # Older common records support circular arcs but V3 field variants are
         # not yet established; retain them as unsupported instead of guessing.
@@ -316,6 +321,9 @@ def decode_text(text, source="<epru>", pcb=None):
                 normalized.append(row)
         if not uid:
             raise ProjectError(f"{source} 的 PCB 文档没有 UUID；请重新导出工程")
+        # Append newly supported arcs so existing straight-track indices remain
+        # stable for consumers comparing reports from older parser versions.
+        normalized = [r for r in normalized if r[0] != "ARC"] + [r for r in normalized if r[0] == "ARC"]
         rows.append((uid, title, title, "\n".join(json.dumps(r, ensure_ascii=False) for r in normalized)))
     # Reuse legacy board selection and geometry transforms for components and
     # their local footprint pads. The cache is restricted to each PCB UUID.
