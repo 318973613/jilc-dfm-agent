@@ -6,11 +6,13 @@ small Board view; unaffected findings are retained from the last accepted board.
 
 import json
 import math
-from copy import copy
+from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from dfm_agent.rules.engine import _is_distance_rule, check, load_rules
+
+from .silk_move import apply_translation
 
 
 def connectivity(board):
@@ -30,13 +32,18 @@ def resized(board, action):
         "increase_pad_size": ("pad", "pads"),
         "increase_silk_width": ("text", "texts"),
         "increase_silk_height": ("text", "texts"),
+        "translate_silk": (None, None),
     }
     typ, collection = kinds[action["action"]]
     target_type, number = action["target"].split(":")
     index = int(number)
-    if target_type != typ or index < 0:
+    if (typ is not None and target_type != typ) or index < 0:
         raise ValueError("invalid action target")
     candidate = copy(board)
+    if action["action"] == "translate_silk":
+        candidate = deepcopy(board)
+        apply_translation(candidate, action["target"], action["after"])
+        return candidate
     objects = list(getattr(board, collection))
     obj = copy(objects[index])
     objects[index] = obj

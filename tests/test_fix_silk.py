@@ -8,7 +8,7 @@ from copy import deepcopy
 import pytest
 
 from dfm_agent.fix import apply_plan, plan
-from dfm_agent.models import Board, Text
+from dfm_agent.models import Board, Pad, Text, Track
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.engine import check
 from dfm_agent.writer import write_applied_actions
@@ -136,3 +136,116 @@ def test_independent_final_audit_rolls_back_missed_new_findings(monkeypatch, dim
     assert "新增违规" in result["actions"][0]["reason"]
     assert fixed == before == board
     assert result["remaining_violations"] == check(board)["violations"]
+
+
+def test_silk_outside_board_text_moves_by_shortest_safe_vector():
+    board = Board(
+        texts=[Text(3, (-0.2, 1.0), "R", 0.15, 1.0)],
+        board_outline=[[(0, 0), (4, 0), (4, 4), (0, 4), (0, 0)]],
+    )
+    before = deepcopy(board)
+    proposed = plan(board)
+    move = next(a for a in proposed["actions"] if a["action"] == "translate_silk")
+    assert move["after"][1] == 0
+    fixed, result = apply_plan(board, proposed)
+    assert next(a for a in result["actions"] if a["action"] == "translate_silk")["status"] == "applied"
+    assert fixed.texts[0].xy[0] > before.texts[0].xy[0]
+    assert fixed.texts[0].xy[1] == before.texts[0].xy[1]
+    assert check(fixed)["violations"] == []
+    assert board == before
+
+
+def test_silk_outside_board_line_segment_moves_inside_with_margin():
+    board = Board(
+        tracks=[Track(0.2, 3, "", [(-0.1, 2), (1.0, 2)])],
+        board_outline=[[(0, 0), (4, 0), (4, 4), (0, 4), (0, 0)]],
+    )
+    proposed = plan(board)
+    move = next(a for a in proposed["actions"] if a["action"] == "translate_silk")
+    assert move["target"] == "track:0"
+    fixed, result = apply_plan(board, proposed)
+    assert next(a for a in result["actions"] if a["action"] == "translate_silk")["status"] == "applied"
+    assert fixed.tracks[0].points[0][0] >= 0.25
+
+
+def test_silk_move_that_adds_pad_overlap_falls_back_to_manual():
+    board = Board(
+        texts=[Text(3, (-0.2, 1.0), "R", 0.15, 1.0)],
+        pads=[Pad("GND", 1, (0.4, 1.15), "RECT", 0.2, 0.2)],
+        board_outline=[[(0, 0), (4, 0), (4, 4), (0, 4), (0, 0)]],
+    )
+    before = deepcopy(board)
+    proposed = plan(board)
+    item = next(a for a in proposed["actions"] if a["target"] == "text:0")
+    assert item["action"] == "manual_review"
+    assert "silk_pad_overlap" in item["reason"]
+    fixed, result = apply_plan(board, {"actions": [{
+        "action": "translate_silk", "target": "text:0", "after": [0.42, 0.0]
+    }]})
+    assert result["actions"][0]["status"] == "manual_review"
+    assert "silk_pad_overlap" in result["actions"][0]["reason"]
+    assert fixed == before == board
+
+
+def make_move_source(tmp_path, fmt, object_kind):
+    if fmt == "eprj2":
+        rows = [
+            ["LINE", f"edge-{i}", 0, "", 11, *a, *b, 0]
+            for i, (a, b) in enumerate(
+                [((0, 0), (4000, 0)), ((4000, 0), (4000, 4000)),
+                 ((4000, 4000), (0, 4000)), ((0, 4000), (0, 0))]
+            )
+        ]
+        if object_kind == "text":
+            rows.append(["STRING", "s", 0, 3, -100, 1000, "R", "", 100, 8])
+        else:
+            rows.append(["LINE", "s", 0, "", 3, -100, 1000, 1000, 1000, 10])
+        source = tmp_path / "source.eprj2"
+        with sqlite3.connect(source) as db:
+            db.execute("CREATE TABLE documents (uuid TEXT, docType INTEGER, dataStr TEXT)")
+            db.execute("INSERT INTO documents VALUES ('pcb', 3, ?)", ("\n".join(map(json.dumps, rows)) + "\n",))
+        return source
+
+    records = [record("DOCHEAD", dict(docType="PCB", uuid="pcb"))]
+    for i, (a, b) in enumerate(
+        [((0, 0), (4000, 0)), ((4000, 0), (4000, 4000)),
+         ((4000, 4000), (0, 4000)), ((0, 4000), (0, 0))]
+    ):
+        fields = dict(layerId=11, startX=a[0], startY=a[1], endX=b[0], endY=b[1], width=0)
+        records.append(record("LINE", fields, f"e{i}"))
+    if object_kind == "text":
+        records.append(record("STRING", dict(layerId=3, x=-100, y=1000, text="R", fontSize=100, strokeWidth=8), "s"))
+    else:
+        records.append(record("LINE", dict(layerId=3, startX=-100, startY=1000, endX=1000, endY=1000, width=10), "s"))
+    payload = "".join(records)
+    if fmt == "epro2":
+        source = tmp_path / "source.epro2"
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("project2.json", '{"version":3}')
+            archive.writestr("pcb.epru", payload)
+        return source
+    source = tmp_path / "source"
+    (source / "pcb").mkdir(parents=True)
+    (source / "project.eprj3").write_text("{}")
+    (source / "pcb" / "pcb.epcb2").write_text(payload)
+    return source
+
+
+@pytest.mark.parametrize("fmt", ["eprj2", "epro2", "eprj3"])
+@pytest.mark.parametrize("object_kind", ["text", "line"])
+def test_silk_move_writeback_supported_formats_preserve_source(tmp_path, fmt, object_kind):
+    source = make_move_source(tmp_path, fmt, object_kind)
+    original = snapshot(source)
+    board = parse_all(source)[0]
+    fixed, verification = apply_plan(board, plan(board))
+    assert next(a for a in verification["actions"] if a["action"] == "translate_silk")["status"] == "applied"
+    output = tmp_path / ("fixed." + fmt)
+    write_applied_actions(source, output, [(board, {"verification": verification})])
+    assert snapshot(source) == original
+    reparsed = parse_all(output)[0]
+    if object_kind == "text":
+        assert reparsed.texts[0].xy[0] > board.texts[0].xy[0]
+        assert not check(reparsed)["violations"]
+    else:
+        assert reparsed.tracks[-1].points[0][0] > board.tracks[-1].points[0][0]
+    assert fixed != board

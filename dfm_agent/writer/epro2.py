@@ -192,9 +192,23 @@ def write_applied_actions(
                     "increase_via_diameter": ("via", "viaDiameter"),
                     "increase_silk_width": ("text", "strokeWidth"),
                     "increase_silk_height": ("text", "fontSize"),
+                    "translate_silk": (category, ""),
                 }[
                     action["action"]
                 ]
+                if action["action"] == "translate_silk":
+                    if category not in ("track", "text") or len(action["after"]) != 2:
+                        raise ValueError("丝印平移目标或向量无效")
+                    line_index = docs[key][category][int(index)]
+                    dx, dy = (float(v) / _SCALE_MM for v in action["after"])
+                    names = ("startX", "startY", "endX", "endY") if category == "track" else ("x", "y")
+                    deltas = (dx, dy, dx, dy) if category == "track" else (dx, dy)
+                    for name, delta in zip(names, deltas, strict=True):
+                        payload = lines[line_index].split("||", 1)[1]
+                        value = json.loads(payload.rstrip("| \r\n\t") or "{}")
+                        lines[line_index] = _patch_property(lines[line_index], name, float(value[name]) + delta)
+                    mapped[key].append(action)
+                    continue
                 if category != field[0] or int(index) < 0:
                     raise ValueError("图元类别不匹配")
                 line_index = docs[key][category][int(index)]

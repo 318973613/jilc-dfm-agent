@@ -4,12 +4,16 @@ from copy import deepcopy
 from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .incremental import IncrementalCheck, connectivity, resized
+from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
 
 # None means unlimited; explicit budgets count rejected trials too.
 MAX_AUTO_ACTIONS = None
 SILK_ACTIONS = {"min_silk_width": "increase_silk_width", "min_silk_height": "increase_silk_height"}
-AUTO_RULES = {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"} | SILK_ACTIONS.keys()
+AUTO_RULES = (
+    {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring", "silk_outside_board"}
+    | SILK_ACTIONS.keys()
+)
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
 
@@ -115,12 +119,32 @@ def plan(
         if _report is not None
         else check(board, rules_path, layers, copper, profile=profile, edge=edge, process=process)
     )
+    violations = list(report["violations"])
+    # Silk LINE primitives are represented as tracks, but the rule engine's
+    # outside-board estimate currently covers text envelopes only.
+    for index, track in enumerate(board.tracks):
+        if track.layer in (3, 4):
+            target = f"track:{index}"
+            try:
+                if needs_silk_move(board, target):
+                    violations.append({
+                        "rule_id": "silk_outside_board",
+                        "object": target,
+                        "measured_mm": None,
+                        "threshold_mm": 0.0,
+                    })
+            except (IndexError, ValueError, TypeError):
+                # Leave malformed/unsupported geometry for manual review only
+                # when the regular checker already reports an actionable item.
+                continue
     verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
+    _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
+    silk_margin = next((r["threshold_mm"] for r in selected if r["id"] == "silk_on_board_edge"), 0.1)
     network = connectivity(board)
     old = {v["object"]: v["measured_mm"] for v in report["violations"] if v["rule_id"] == "min_clearance"}
     actions = []
     attempted = deferred = 0
-    for v in report["violations"]:
+    for v in violations:
         item = {"target": v["object"], "before": v["measured_mm"], "after": None, "reason": ""}
         if v["rule_id"] in AUTO_RULES:
             if max_auto_actions is not None and attempted >= max_auto_actions:
@@ -129,7 +153,29 @@ def plan(
                 deferred += 1
                 continue
             attempted += 1
-        if v["rule_id"] in SILK_ACTIONS:
+        if v["rule_id"] == "silk_outside_board":
+            try:
+                delta = silk_translation(board, v["object"], silk_margin)
+                candidate = resized(board, {"action": "translate_silk", "target": v["object"], "after": delta})
+                # This is an independent whole-board check: moving one mark can
+                # create a silk/pad overlap or another unrelated DFM finding.
+                after = check(candidate, rules_path, layers, copper, profile=profile, edge=edge, process=process)[
+                    "violations"
+                ]
+                added = new_violations(report["violations"], after)
+                remains = not silk_move_is_valid(candidate, v["object"], silk_margin)
+                if added or remains:
+                    reason = gate_reason(added) if added else "平移后仍未达到丝印板边距"
+                    item.update(action="manual_review", reason=reason)
+                else:
+                    item.update(
+                        action="translate_silk",
+                        after=delta,
+                        reason="最短向量移入板框并留足丝印板边距；整板复检通过",
+                    )
+            except (IndexError, ValueError, TypeError) as exc:
+                item.update(action="manual_review", reason=f"无法安全自动平移：{exc}")
+        elif v["rule_id"] in SILK_ACTIONS:
             kind = SILK_ACTIONS[v["rule_id"]]
             candidate = resized(board, dict(action=kind, target=v["object"], after=v["threshold_mm"]))
             after = verifier.recheck(board, candidate, report["violations"], v["object"])

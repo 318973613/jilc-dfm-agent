@@ -42,6 +42,7 @@ def test_rules_json(profile, width, hole, ring, edge, distance):
             "min_pth_annular_ring",
             "min_silk_width",
             "min_silk_height",
+            "silk_outside_board",
         })
     assert rows["min_track_width"]["threshold"] == width
     assert rows["min_via_hole"]["threshold"] == hole

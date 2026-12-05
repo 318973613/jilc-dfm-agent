@@ -1,6 +1,6 @@
 # 修复规划与安全闸门
 
-`dfm-agent fix` 和报告中的修复计划只对内存中的 `Board` 副本试算，不写回工程。规划器可为线宽不足、过孔焊环不足、插件孔焊环不足、丝印线宽不足和丝印字高不足生成自动候选；候选必须通过安全闸门，其他规则保留人工复核项。
+`dfm-agent fix` 和报告中的修复计划只对内存中的 `Board` 副本试算，不写回工程。规划器可为线宽不足、过孔焊环不足、插件孔焊环不足、丝印线宽不足、丝印字高不足和丝印超出板框生成自动候选；候选必须通过安全闸门，其他规则保留人工复核项。
 
 
 ## 自动规则覆盖（本次扩展）
@@ -12,36 +12,43 @@
 |---|---|---|
 | `min_silk_width` | 丝印笔画宽度放大至所选规则阈值 | 每个候选整板复检 |
 | `min_silk_height` | 丝印字高放大至所选规则阈值 | 每个候选整板复检 |
+| `silk_outside_board` | 文字或丝印 LINE 线段沿最短平移向量移入板框 | 留出 `silk_on_board_edge` 规则边距后整板复检 |
 
 默认常规档位阈值分别为 0.15 mm、1.0 mm；实际使用当前规则/工艺档位的
-`threshold_mm`。只改变尺寸，保持文字内容、锚点、层和铜网络不变。
-新增板边、出板、丝印焊盘等任何违规都会拒绝候选、保留原尺寸，返回
+`threshold_mm`。尺寸修复只改变尺寸，保持文字内容、锚点、层和铜网络不变。
+出板修复仅平移几何，不改变文字内容、笔画/字高、层或线段长度。边距取当前
+配置的 `silk_on_board_edge.threshold_mm`（默认 0.2 mm），因此对象完全位于板框内，
+并与板边保留该规则要求的距离；若用户规则没有此项，则使用工具自设的 0.1 mm
+余量。当前按凸单轮廓板框和估算文字包围盒证明最短向量；凹板框、挖孔/多轮廓、
+缺尺寸或无法证明的几何转人工处理。文字包络仍不包含真实字体、对齐和旋转信息。
+新增板边、出板、丝印焊盘等任何违规都会拒绝候选、保留原几何，返回
 `manual_review`，原因包含新增规则 ID 和对象。规划阶段和应用阶段都检查；
 应用阶段以累计已接受几何为基线，最后再做独立整板审计。
 不能仅凭违规总数减少判定安全，例如消除字高不足同时新增出板也必须拒绝。
 
-仍为人工处理的内置规则：`solder_mask_bridge`、`silk_outside_board`、
-`silk_on_board_edge`、`keepout_violation`、`min_clearance`、`min_via_hole`、
+仍为人工处理的内置规则：`solder_mask_bridge`、`silk_on_board_edge`、
+`keepout_violation`、`min_clearance`、`min_via_hole`、
 `copper_to_board_edge`、`via_hole_spacing`、`pth_hole_spacing`、
 `pad_track_clearance`、`silk_pad_overlap`、`drill_to_board_edge`、`via_board_edge`、
 `acute_trace_angle`、`isolated_short_trace`，以及几何检查产生的 `outside_board`。
 自动规则中无法证明安全、尺寸缺失或超出预算的对象也保留人工处理。
-本次不支持自动移动丝印。
 
 丝印写回支持 EPRJ2 的原生 `STRING`（字段 9/8）、可见 `ATTR`（字段 13/12），
-以及 EPRO2/EPRJ3 对应的 `strokeWidth` / `fontSize` 数值 token，单位均转换为 mil。
+以及 EPRO2/EPRJ3 对应的 `strokeWidth` / `fontSize` 数值 token，单位均转换为 mil；
+文字平移只改 x/y 锚点，线段平移只改 LINE 的起终点坐标。三种格式均支持此副本写回。
 只发布新副本；原工程、非目标 token 和其他文件内容保持不变。
 副本重解析后整板复检，目标必须消失、对象数必须一致、不得新增违规，否则取消输出。
 丝印检查仍受现有文本包络估算限制（缺字体、对齐、旋转信息），通过 gate
 代表通过当前规则检查，实际生产前仍需编辑器复核。
 
-`tests/test_fix_silk.py` 对每条新规则覆盖成功、因新增出板违规而退回人工、
-三种工程格式两种文字图元写入后原工程字节不变；也覆盖外部计划绕过规划器
+`tests/test_fix_silk.py` 对丝印尺寸规则覆盖成功、因新增出板违规而退回人工，
+并覆盖文字/线段出板平移、因新增丝印焊盘违规退回人工，以及三种工程格式的文字和
+线段副本写回后原工程内容不变；也覆盖外部计划绕过规划器
 时应用阶段仍会拒绝，以及拒绝覆盖输入工程、增量检查漏报时最终整板审计仍撤销动作。
 
 本次实跑 `python -m dfm_agent try` 修改前为 **4→2**；修改后使用
 `python -m dfm_agent try -o /tmp/dfm-fix-silk-after-20261205`，仍为 **4→2**，
-两次均输出“原工程未改动”。新增丝印测试为 **18 passed**。
+两次均输出“原工程未改动”。`tests/test_fix_silk.py` 新增移动与写回回归。
 
 ## 插件孔焊环
 

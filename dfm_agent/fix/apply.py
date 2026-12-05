@@ -10,9 +10,10 @@ from dfm_agent.fix.planner import (
     validate_limit,
 )
 from dfm_agent.models import Track, Via
-from dfm_agent.rules.engine import check
+from dfm_agent.rules.engine import check, load_rules
 
 from .incremental import IncrementalCheck, connectivity, resized
+from .silk_move import silk_move_is_valid
 
 
 def _copy_board(board):
@@ -64,6 +65,8 @@ def apply_plan(
         "violations"
     ]
     verifier = IncrementalCheck(board, rules_path, layers, copper, profile, edge, process)
+    _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
+    silk_margin = next((r["threshold_mm"] for r in selected if r["id"] == "silk_on_board_edge"), 0.1)
     network = connectivity(board)
     current = initial
     results = []
@@ -86,7 +89,11 @@ def apply_plan(
             idx = int(number)
             candidate = resized(working, action)
             before = current
-            after = verifier.recheck(working, candidate, current, target)
+            after = (
+                check(candidate, rules_path, layers, copper, profile=profile, edge=edge, process=process)["violations"]
+                if kind == "translate_silk"
+                else verifier.recheck(working, candidate, current, target)
+            )
             baseline = {v["object"]: v["measured_mm"] for v in before if v["rule_id"] == "min_clearance"}
             new_clearance = [
                 v
@@ -101,12 +108,13 @@ def apply_plan(
                 **{action: rule for rule, action in SILK_ACTIONS.items()},
             }
             remaining_target = any(v["rule_id"] == remaining_rules.get(kind) and v["object"] == target for v in after)
+            silk_gate = kind != "translate_silk" or silk_move_is_valid(candidate, target, silk_margin)
             pad_gate = True
             if kind == "increase_pad_size":
                 # Use the selected clearance rule even when no violation was reported.
-                from dfm_agent.rules.engine import load_rules
+                from dfm_agent.rules.engine import load_rules as _load_rules
 
-                _, selected = load_rules(rules_path, layers, copper, profile, edge, process)
+                _, selected = _load_rules(rules_path, layers, copper, profile, edge, process)
                 pad_gate = _pad_resize_has_clearance(
                     working,
                     idx,
@@ -120,7 +128,8 @@ def apply_plan(
                 and not new_clearance
                 and not remaining_target
                 and pad_gate
-                and connectivity(candidate) == network
+                and silk_gate
+                and (kind == "translate_silk" or connectivity(candidate) == network)
             ):
                 verifier.accept(candidate, target)
                 current = after
@@ -128,8 +137,10 @@ def apply_plan(
                 result["status"] = "applied"
             else:
                 result["status"] = "rolled_back"
-                result["reason"] = gate_reason(added) if added else "验证闸门失败：目标未消除或间距/连通性安全无法证明"
-                if kind in SILK_ACTIONS.values():
+                result["reason"] = gate_reason(added) if added else (
+                    "验证闸门失败：目标未消除或间距/连通性安全无法证明"
+                )
+                if kind in SILK_ACTIONS.values() or kind == "translate_silk":
                     result["status"] = "manual_review"
         except (IndexError, ValueError, KeyError, TypeError):
             result["status"] = "rolled_back"

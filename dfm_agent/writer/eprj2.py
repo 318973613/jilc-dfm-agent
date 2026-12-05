@@ -19,6 +19,7 @@ _RULE_FOR_ACTION = {
     "increase_pad_size": "min_pth_annular_ring",
     "increase_silk_width": "min_silk_width",
     "increase_silk_height": "min_silk_height",
+    "translate_silk": "silk_outside_board",
 }
 _PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
 
@@ -126,6 +127,34 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
                 8 if primitive == "STRING" else 12
             )
             pending.setdefault(line_index, []).append(((field,), float(action["after"]) / _SCALE_MM))
+        elif kind == "translate_silk" and category in ("track", "text"):
+            delta = action["after"]
+            if not isinstance(delta, (list, tuple)) or len(delta) != 2:
+                raise ValueError("丝印平移向量无效")
+            dx, dy = float(delta[0]) / _SCALE_MM, float(delta[1]) / _SCALE_MM
+            if category == "track" and 0 <= index < len(tracks):
+                line_index, primitive = tracks[index]
+                if primitive != "LINE":
+                    raise ValueError("当前只支持平移原生 LINE 丝印线段")
+                paths = [(5, float(dx)), (6, float(dy)), (7, float(dx)), (8, float(dy))]
+            elif category == "text" and 0 <= index < len(texts):
+                line_index, primitive = texts[index]
+                paths = [(4, float(dx)), (5, float(dy))] if primitive == "STRING" else (
+                    [(5, float(dx)), (6, float(dy))]
+                )
+            else:
+                raise ValueError("丝印平移目标序号无效")
+            record = json.loads(lines[line_index])
+            updates = []
+            for field, delta_value in paths:
+                if (
+                    field >= len(record)
+                    or isinstance(record[field], bool)
+                    or not isinstance(record[field], (int, float))
+                ):
+                    raise ValueError("丝印坐标字段无效")
+                updates.append(((field,), record[field] + delta_value))
+            lines[line_index] = _patch_line(lines[line_index], updates)
         elif kind == "increase_pad_size" and category == "pad" and 0 <= index < len(pads):
             line_index, _ = pads[index]
             record = json.loads(lines[line_index])

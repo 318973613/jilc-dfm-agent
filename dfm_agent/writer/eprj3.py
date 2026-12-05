@@ -165,14 +165,26 @@ def write_applied_actions(
                     "increase_via_diameter": ("via", "viaDiameter"),
                     "increase_silk_width": ("text", "strokeWidth"),
                     "increase_silk_height": ("text", "fontSize"),
+                    "translate_silk": (category, ""),
                 }[kind]
                 indexes = entry["targets"][category]
                 if category != field_category or index < 0 or index >= len(indexes):
                     raise ValueError("图元类别或序号不匹配")
                 line_index = indexes[index]
-                lines[line_index] = _patch_property(
-                    lines[line_index], field, float(action["after"]) / _SCALE_MM
-                )
+                if kind == "translate_silk":
+                    if category not in ("track", "text") or len(action["after"]) != 2:
+                        raise ValueError("丝印平移目标或向量无效")
+                    dx, dy = (float(v) / _SCALE_MM for v in action["after"])
+                    names = ("startX", "startY", "endX", "endY") if category == "track" else ("x", "y")
+                    deltas = (dx, dy, dx, dy) if category == "track" else (dx, dy)
+                    for name, delta in zip(names, deltas, strict=True):
+                        head_text, payload = lines[line_index].split("||", 1)
+                        value = json.loads(payload.rstrip("| \r\n\t") or "{}")
+                        lines[line_index] = _patch_property(lines[line_index], name, float(value[name]) + delta)
+                else:
+                    lines[line_index] = _patch_property(
+                        lines[line_index], field, float(action["after"]) / _SCALE_MM
+                    )
                 mapped[key].append(action)
             except (ValueError, KeyError, IndexError, TypeError) as exc:
                 skipped[key].append(
