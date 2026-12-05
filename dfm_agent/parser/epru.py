@@ -101,6 +101,15 @@ def _pad_row(head, value):
 def _array_record(head, value):
     """Map one documented V3 property object to an equivalent legacy record."""
     kind = head["type"]
+    # Validate before falsey containers lose their type through ``or 0/{}``.
+    if "layerId" in value and (
+        isinstance(value["layerId"], bool) or not isinstance(value["layerId"], (int, float, str))
+    ):
+        raise ProjectError(f"V3 图元 {kind} 的 layerId 字段类型错误；请重新保存工程")
+    if kind == "PAD":
+        for key in ("hole", "defaultPad"):
+            if key in value and value[key] is not None and not isinstance(value[key], dict):
+                raise ProjectError(f"V3 焊盘 {key} 字段必须是对象；请重新保存工程")
     ident = _record_id(head)
     net = str(value.get("netName") or "")
     layer = int(value.get("layerId", 0) or 0)
@@ -312,6 +321,16 @@ def _copper_cache(docs, pcb_uuid):
 
 
 def decode_text(text, source="<epru>", pcb=None):
+    """Translate malformed V3 fields consistently for logs, folders and ZIPs."""
+    try:
+        return _decode_text(text, source, pcb)
+    except ProjectError:
+        raise
+    except (ValueError, TypeError, AttributeError, IndexError, KeyError, OverflowError, RecursionError) as exc:
+        raise ProjectError(f"V3 工程日志“{source}”字段类型或数值无效；请检查图元并在编辑器中重新保存") from exc
+
+
+def _decode_text(text, source, pcb=None):
     docs = _doc_records(text, source)
     pcb_docs = [doc for doc in docs if doc["head"].get("docType") == "PCB"]
     if not pcb_docs:

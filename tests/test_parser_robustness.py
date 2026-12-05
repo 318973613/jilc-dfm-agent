@@ -4,6 +4,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -276,3 +277,212 @@ def test_headerless_legacy_folder_remains_compatible(tmp_path):
     root.mkdir()
     (root / "pcb.json").write_text(json.dumps(line()), encoding="utf-8")
     assert len(parse_all(root)[0].tracks) == 1
+
+
+# Exercise the public API and the real CLI with the same generated input.
+# Keep helpers here independent of other test modules: archive tests import invoke.
+FORMATS = ("sqlite", "json-folder", "v3-folder", "v3-index", "epro", "epro2", "epru")
+
+
+def v3_record(kind, value, ident="item"):
+    return json.dumps({"type": kind, "id": ident}) + "||" + json.dumps(value) + "|"
+
+
+def v3_document(*rows):
+    return "\n".join([v3_record("DOCHEAD", {"docType": "PCB", "uuid": "board"}), *rows])
+
+
+def generated_project(tmp_path, format_name, legacy, modern):
+    """Use the existing tiny SQLite fixture and equivalent redistributable records."""
+    if format_name == "sqlite":
+        source = make_project(tmp_path / "工程.eprj2", [("PCB", legacy if isinstance(legacy, str) else "")])
+        if isinstance(legacy, bytes):
+            with sqlite3.connect(source) as db:
+                db.execute("UPDATE documents SET dataStr=CAST(? AS TEXT)", (legacy,))
+        return source
+    if format_name in ("json-folder", "v3-folder", "v3-index"):
+        root = tmp_path / "工程.eprj3"
+        root.mkdir()
+        if format_name == "json-folder":
+            source, payload = root / "PCB.json", legacy
+        else:
+            index = root / "工程.eprj3"
+            index.write_text('{"format":"folder"}', encoding="utf-8")
+            source, payload = root / "PCB.epcb2", modern
+        source.write_bytes(payload if isinstance(payload, bytes) else payload.encode("utf-8"))
+        return index if format_name == "v3-index" else root
+    source = tmp_path / ("工程." + format_name)
+    if format_name == "epru":
+        source.write_bytes(modern if isinstance(modern, bytes) else modern.encode("utf-8"))
+    else:
+        members = (
+            {"project.json": '{"pcbs":{"board":"PCB"}}', "PCB/board.epcb": legacy}
+            if format_name == "epro"
+            else {"project2.json": "{}", "board.epru": modern}
+        )
+        with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, payload in members.items():
+                archive.writestr(name, payload)
+    return source
+
+
+def assert_safe_failure(source, message=None):
+    for reader in (parse, parse_all):
+        with pytest.raises(ProjectError, match=message) as caught:
+            reader(source)
+        assert any("\u4e00" <= char <= "\u9fff" for char in str(caught.value)), str(caught.value)
+    result = invoke("check", source)
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert "错误：" in result.stderr
+    assert any("\u4e00" <= char <= "\u9fff" for char in result.stderr)
+    assert "Traceback" not in result.stdout + result.stderr
+    assert not result.stdout  # A failed parse must not emit a passing DFM report.
+
+
+@pytest.mark.parametrize("suffix", [".eprj2", ".eprj3", ".epro", ".epro2", ".epru"])
+@pytest.mark.parametrize("payload", [b"", b"\xff\xfe\x80", b'{"truncated":'])
+def test_empty_truncated_and_binary_files_in_all_formats(tmp_path, suffix, payload):
+    source = tmp_path / ("损坏" + suffix)
+    source.write_bytes(payload)
+    assert_safe_failure(source)
+
+
+@pytest.mark.parametrize("format_name", FORMATS)
+@pytest.mark.parametrize("damage", ["truncated", "missing-fields", "non-utf8", "deep-json"])
+def test_malformed_documents_across_formats(tmp_path, format_name, damage):
+    legacy, modern = {
+        "truncated": ('["DOCTYPE","PCB"]\n["LINE",', v3_document('{"type":"LINE"}||{"startX":')),
+        "missing-fields": ('["LINE"]', v3_record("DOCHEAD", {"docType": "PCB"})),
+        "non-utf8": (b"\xff\xfe\x80", b"\xff\xfe\x80"),
+        "deep-json": ("[" * 1200 + "]" * 1200, v3_document('{"type":"LINE"}||' + "[" * 1200 + "]" * 1200)),
+    }[damage]
+    assert_safe_failure(generated_project(tmp_path, format_name, legacy, modern))
+
+
+@pytest.mark.parametrize("format_name", FORMATS)
+@pytest.mark.parametrize("value", [10**500, 1e100, float("inf"), float("nan"), "NaN", True])
+def test_invalid_numeric_geometry_across_formats(tmp_path, format_name, value):
+    row = line()
+    row[5] = value
+    legacy = '["DOCTYPE","PCB"]\n' + json.dumps(row)
+    modern = v3_document(v3_record("LINE", {"layerId": 1, "startX": value, "endX": 100, "width": 10}))
+    assert_safe_failure(generated_project(tmp_path, format_name, legacy, modern), "坐标/尺寸")
+
+
+@pytest.mark.parametrize("format_name", ["epru", "epro2", "v3-folder", "v3-index"])
+@pytest.mark.parametrize(
+    "kind,value,ident",
+    [
+        pytest.param("PAD", {"hole": "round"}, "p", id="hole-object"),
+        pytest.param("PAD", {"defaultPad": [1]}, "p", id="pad-object"),
+        pytest.param("PAD", {"hole": {"width": 10**400, "height": 0.03937}}, "p", id="hole-overflow"),
+        pytest.param("LINE", {"layerId": float("inf")}, "l", id="layer-overflow"),
+        pytest.param("LINE", {"layerId": "copper"}, "l", id="layer-value"),
+        pytest.param("PAD_NET", {}, "null", id="net-null-id"),
+        pytest.param("PAD_NET", {}, '{"a":1,"b":2,"c":3}', id="net-object-id"),
+        pytest.param("POURED", {"pourFill": 42}, "p", id="cache-not-array"),
+        pytest.param("POURED", {}, "42", id="cache-scalar-id"),
+        pytest.param("POURED", {"pourFill": [{"path": [10**400]}]}, "p", id="cache-overflow"),
+        pytest.param("PAD_NET", {}, "[" * 1200 + "]" * 1200, id="nested-id"),
+        pytest.param("LINE", {"layerId": []}, "l", id="falsey-layer"),
+        pytest.param("PAD", {"defaultPad": []}, "p", id="falsey-pad"),
+    ],
+)
+def test_v3_field_failures_are_project_errors(tmp_path, format_name, kind, value, ident):
+    modern = v3_document(v3_record(kind, value, ident))
+    source = generated_project(tmp_path, format_name, "", modern)
+    assert_safe_failure(source)
+    # The shared text entry also needs to normalize errors before file/ZIP wrappers.
+    from dfm_agent.parser.epru import decode_text
+
+    with pytest.raises(ProjectError):
+        decode_text(modern)
+
+
+def test_malformed_sqlite_footprint_is_not_key_error(tmp_path):
+    source = make_project(
+        tmp_path / "封装.eprj2",
+        [("PCB", [["COMPONENT", "c", 0, 1, 0, 0, 0], ["ATTR", "a", 0, "c", 3, 0, 0, "Footprint", "fp", 0, 0]])],
+    )
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE components (uuid TEXT, docType INTEGER, dataStr TEXT)")
+        db.execute(
+            "INSERT INTO components VALUES (?,4,?)",
+            ("fp", json.dumps(["PAD", "p", 0, "", 1, "1", 0, 0, 0, None, {}])),
+        )
+    assert_safe_failure(source, "封装.*损坏.*更新封装")
+
+
+@pytest.mark.parametrize("suffix", [".epro", ".epro2"])
+@pytest.mark.parametrize("damage", ["truncated", "metadata", "missing-pcb", "non-utf8"])
+def test_archive_structure_damage_is_actionable(tmp_path, suffix, damage):
+    source = tmp_path / ("压缩包" + suffix)
+    with zipfile.ZipFile(source, "w") as archive:
+        name = "project2.json" if suffix == ".epro2" else "project.json"
+        payload = {"truncated": "{}", "metadata": "[]", "missing-pcb": '{"pcbs":{"lost":"PCB"}}', "non-utf8": b"\xff"}[
+            damage
+        ]
+        archive.writestr(name, payload)
+    if damage == "truncated":
+        source.write_bytes(source.read_bytes()[:-12])
+    assert_safe_failure(source)
+
+
+@pytest.mark.parametrize("format_name", FORMATS)
+def test_unknown_primitive_warns_and_keeps_valid_geometry(tmp_path, format_name):
+    legacy = "\n".join(map(json.dumps, [["DOCTYPE", "PCB"], line(), ["FUTURE_SHAPE", "future"]]))
+    modern = v3_document(v3_record("LINE", {"layerId": 1, "endX": 100, "width": 10}), v3_record("FUTURE_SHAPE", {}))
+    source = generated_project(tmp_path, format_name, legacy, modern)
+    for reader in (parse, parse_all):
+        with pytest.warns(UserWarning, match="未支持的图元.*FUTURE_SHAPE"):
+            board = reader(source)
+        board = board[0] if isinstance(board, list) else board
+        assert len(board.tracks) == 1
+        assert board.parser_info["unknown_primitives"] == {"FUTURE_SHAPE": 1}
+    result = invoke("check", source)
+    assert result.returncode == 0, result.stderr
+    assert "未纳入几何检查" in result.stderr
+    assert "Traceback" not in result.stdout + result.stderr
+    assert json.loads(result.stdout)["violations"] == []
+
+
+@pytest.mark.parametrize("format_name", ["sqlite", "epro", "epro2"])
+def test_wrong_extension_still_uses_recognized_signature(tmp_path, format_name):
+    legacy = "\n".join(map(json.dumps, [["DOCTYPE", "PCB"], line()]))
+    modern = v3_document(v3_record("LINE", {"layerId": 1, "endX": 100, "width": 10}))
+    source = generated_project(tmp_path, format_name, legacy, modern).rename(tmp_path / "重命名.bin")
+    assert len(parse(source).tracks) == 1
+    assert len(parse_all(source)[0].tracks) == 1
+    result = invoke("check", source)
+    assert result.returncode == 0, result.stderr
+    assert "Traceback" not in result.stdout + result.stderr
+
+
+def test_wrong_extension_for_raw_log_is_actionable(tmp_path):
+    source = tmp_path / "错误.eprj2"
+    source.write_text(v3_document(v3_record("LINE", {"layerId": 1})), encoding="utf-8")
+    assert_safe_failure(source, "勿仅修改扩展名")
+
+
+@pytest.mark.parametrize("format_name", FORMATS)
+@pytest.mark.parametrize("angle", [5e-324, 1e-320, 1e-300])
+def test_arc_underflow_cannot_crash_or_produce_nonfinite_geometry(tmp_path, format_name, angle):
+    legacy = "\n".join(map(json.dumps, [["DOCTYPE", "PCB"], ["ARC", "a", 0, "N", 1, 0, 0, 10, 0, angle, 10]]))
+    modern = v3_document(
+        v3_record("ARC", {"layerId": 1, "startX": 0, "startY": 0, "endX": 10, "endY": 0, "angle": angle, "width": 10})
+    )
+    assert_safe_failure(generated_project(tmp_path, format_name, legacy, modern), "圆弧角度|坐标/尺寸")
+
+
+@pytest.mark.parametrize("index", [b"", b"\xff", b'{"profile":', b"[]", b'{"format":[]}'])
+@pytest.mark.parametrize("entry", ["v3-folder", "v3-index"])
+def test_malformed_index_with_readable_pcb_is_rejected(tmp_path, entry, index):
+    source = generated_project(tmp_path, entry, "", v3_document(v3_record("LINE", {"layerId": 1})))
+    (tmp_path / "工程.eprj3" / "工程.eprj3").write_bytes(index)
+    assert_safe_failure(source, "索引")
+
+
+def test_truncated_sqlite_check_does_not_print_traceback(tmp_path):
+    source = make_project(tmp_path / "截断.eprj2", [("PCB", [line()])])
+    source.write_bytes(source.read_bytes()[:100])
+    assert_safe_failure(source, "数据库损坏")

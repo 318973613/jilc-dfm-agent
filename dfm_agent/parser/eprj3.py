@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dfm_agent.parser.common import ProjectError, legacy_board, select_boards
 from dfm_agent.parser.eprj2 import decode_documents
-from dfm_agent.parser.epru import _doc_records, decode_text
+from dfm_agent.parser.epru import decode_text
 
 
 def _checked_source(source, root):
@@ -56,18 +56,6 @@ def _read_source(source, root):
 
 
 def _decode_container(raw, source, pcb=None):
-    # The shared adapter uses ``value or 0`` for layers and ``value or {}``
-    # for pad shapes. Reject falsey containers before they lose their type.
-    for doc in _doc_records(raw, str(source)):
-        for head, value in doc["records"]:
-            if "layerId" in value and (
-                isinstance(value["layerId"], bool) or not isinstance(value["layerId"], (int, float, str))
-            ):
-                raise ProjectError(f"{source} 图元 {head['type']} 的 layerId 字段类型错误；请重新保存工程")
-            if head["type"] == "PAD":
-                for key in ("hole", "defaultPad"):
-                    if key in value and value[key] is not None and not isinstance(value[key], dict):
-                        raise ProjectError(f"{source} 焊盘 {key} 字段必须是对象；请重新保存工程")
     return decode_text(raw, str(source), pcb)
 
 

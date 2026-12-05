@@ -35,17 +35,25 @@ def arc_points(start, end, angle):
     theta = math.radians(angle)
     if not 0 < abs(angle) < 360 or math.dist(start, end) < 1e-12:
         return [start, end]
+    tangent = math.tan(theta / 2)
+    if tangent == 0:
+        raise ProjectError("圆弧角度过小，无法安全计算坐标；请在编辑器中修复圆弧后重新导出")
     dx, dy = end[0] - start[0], end[1] - start[1]
-    cx = (start[0] + end[0]) / 2 - dy / (2 * math.tan(theta / 2))
-    cy = (start[1] + end[1]) / 2 + dx / (2 * math.tan(theta / 2))
+    cx = (start[0] + end[0]) / 2 - dy / (2 * tangent)
+    cy = (start[1] + end[1]) / 2 + dx / (2 * tangent)
     n = max(2, math.ceil(abs(angle)))
     a = math.atan2(start[1] - cy, start[0] - cx)
     rad = math.dist(start, (cx, cy))
-    return (
+    points = (
         [start]
         + [(cx + rad * math.cos(a + theta * i / n), cy + rad * math.sin(a + theta * i / n)) for i in range(1, n)]
         + [end]
     )
+    # Finite source fields can still overflow/cancel during arc interpolation.
+    for point in points:
+        for coordinate in point:
+            number(coordinate)
+    return points
 
 
 def path_points(path):
@@ -615,7 +623,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                             board.parser_info["silkscreen_images"] += 1
                     elif r[0] not in MIN_FIELDS and r[0] not in METADATA:
                         board.parser_info["unknown_primitives"]["footprint:" + r[0]] += 1
-                except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
+                except (ValueError, TypeError, IndexError, KeyError, OverflowError, RecursionError) as exc:
                     raise ProjectError(f"{context} 元件 {cid} 的封装 {fp} 损坏：{exc}；请更新封装后保存") from exc
         actual_copper_layers = copper_layer_ids(board, configured_copper_layers)
         board.parser_info["copper_layer_count"] = len(actual_copper_layers) or None
