@@ -12,6 +12,10 @@ def write_applied_actions(source, output, board_results, **options):
         from .eprj3 import write_applied_actions as write_eprj3
 
         return write_eprj3(source, output, board_results, **options)
+    if source_path.suffix.lower() == ".epro":
+        from .epro import write_applied_actions as write_epro
+
+        return write_epro(source, output, board_results, **options)
     return _write_other(source, output, board_results, **options)
 
 

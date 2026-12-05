@@ -380,3 +380,70 @@ python -m dfm_agent try -o /tmp/dfm-field-fix-try-20261205
 `tests/test_fix.py tests/test_fix_writeback.py tests/test_fix_via.py tests/test_fix_incremental.py`，
 **81 passed**，包含逐候选增量/整板结果一致性检查。
 本轮未执行 git commit，未修改或还原范围外源文件；已有 rules 性能任务改动保留。
+
+## 任务 B：旧版 `.epro` 离线写回（2026-12-05）
+
+新增 `writer/epro.py`，公共分发仅追加 `.epro` 分支。支持旧版 ZIP 工程的
+VIA 外径（过孔焊环放大）、STRING/可见 ATTR 丝印线宽和字高；包含元件关联的
+PCB ATTR。按 `project.json.pcbs` 的顺序和 ID 定位 PCB，只修改对应 `.epcb`
+中的唯一 `DOCTYPE PCB` 段，内嵌 FOOTPRINT、独立封装库、隐藏属性、非丝印
+文字和未选择 PCB 均不修改。保持 BOM、换行和非目标 token；复用现有 ZIP
+原始成员复制工具，未修改成员的压缩数据及元数据保持不变，多 PCB 可分别写回。
+不解包到文件系统。V3 工程、重名成员、异常文档结构及超限包拒绝写回。
+
+规划/应用沿用现有 gate，尺寸复用 `fix/quantization.py` 的 mil 数值编码，
+只暂存 `status=applied` 的动作。复用 `writer/verification.py`：临时副本重解析、
+对象数检查、整板复检及过孔铜间距证明，逐项剔除失败动作并从原工程重新暂存，
+最多初次尝试加三次重试。未选 PCB 也复检。输出仅在验证成功后原子发布，
+拒绝输入同路径及符号链接别名，已有输出须显式 `--force`。
+全部映射失败时不生成副本，剩余违规计数取原板复检，避免报告内存试算的下降。
+
+无法定位、非数值尺寸、封装焊盘修改、丝印平移等均给出规则 ID、目标及具体
+人工原因。此次没有扩展旧版 EPRO 的焊盘、走线或平移写回范围。
+写回复检失败时，失败项的原因进入 `writeback.manual_actions`，安全项可继续发布；
+全量被拒绝或结构检查失败时已有输出保留，输入始终只读。
+
+### 实板结果
+
+默认自动工艺档位，未降低 gate；输入为 `/workspace/work/fieldtest/` 的 03、08。
+实板文件未加入仓库，输出和报告均在 `/tmp`。
+
+| 实板 | 原违规 → 实际剩余 | 写回结果 |
+|---|---:|---|
+| 03 AFE-30P | **145 → 5** | 140 个过孔扩径；副本独立 `check` 确认 5 条 |
+| 08 STM32 开发板 | **83 → 83** | 无本次支持范围内的安全动作，不生成副本 |
+
+03 剩余为 4 个通孔焊盘焊环和 1 项丝印出板；后者 `text:6` 的平移明确转人工。
+08 的 3 项试算平移 `text:86/87/128` 明确转人工，未以试算 **83→80** 作为
+实际写回结果。其他剩余项保留规划器的具体原因，如异网走线需重新布线、焊盘
+扩大会被邻近铜间距闸门阻挡、丝印需移动并复核可读性。
+03 解析器另报告 3 个未支持的 DIMENSION 图元；离线复检不代表桌面编辑器 DRC。
+
+输入在执行前后分别计算 SHA-256，均完全一致：
+
+| 实板 | 执行前 = 执行后 SHA-256 |
+|---|---|
+| 03 | `fe9ce78ed84804eb232eaaad5aeb9e3dd8800b829f2ffd17be5834a20a98b511` |
+| 08 | `97d5605edb12055476a354a4312c329a89f9bb1115aa0b1863e5a22f37ca4565` |
+
+复现命令与产物：
+
+```bash
+python -m dfm_agent fix /workspace/work/fieldtest/03*.epro --apply -o /tmp/dfm-task-b-03-fixed.epro --force
+python -m dfm_agent fix /workspace/work/fieldtest/08*.epro --apply -o /tmp/dfm-task-b-08-fixed.epro --force
+python -m dfm_agent check /tmp/dfm-task-b-03-fixed.epro
+python -m ruff check .
+python -m pytest -q tests/test_writer_epro.py tests/test_fix_writeback.py
+python -m dfm_agent try -o /tmp/dfm-task-b-final-try
+```
+
+`/tmp/dfm-task-b-field-summary.json` 保存前后计数、输入前后哈希及写回结果；
+`/tmp/dfm-task-b-{03,08}-fix.json` 保存逐项人工原因，
+`/tmp/dfm-task-b-03-check.json` 保存独立复检。08 不产生 fixed.epro。
+
+新增 **21 项合成小样本测试**，覆盖四种压缩方法、BOM/CRLF、嵌入封装隔离、
+元件可见 ATTR、隐藏/非丝印文本隔离、多 PCB、输入/输出保护、目标/间距复检失败
+重试、无法映射项与复检失败并存、全量失败不发布、结构失败、外部计划 gate、
+字高扩大出板被拒绝及全量人工时的实际计数。专项合计 **39 passed**。
+最终全仓 Ruff 通过，`try` 保持 **4→2**，显示“原工程未改动”。
+本任务未执行 git commit；仅新增两文件、追加分发四行及本节，范围外文件未修改或还原。
