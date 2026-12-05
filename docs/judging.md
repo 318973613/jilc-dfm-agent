@@ -2,6 +2,32 @@
 
 核对日期：2026-12-05（UTC），依据 `git log -12` 核对截至 `60c96b0` 的近期变更。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
+## 评审一分钟体验
+
+准备好 Python 3.10+ 后，在仓库根目录运行（无需安装依赖、API key、EDA 客户端或联网）：
+
+```bash
+bash scripts/judge_demo.sh
+# 可选：指定仓库外的全新输出目录（支持空格）
+bash scripts/judge_demo.sh /tmp/my-dfm-review
+```
+
+Windows PowerShell：
+
+```powershell
+powershell -File scripts/judge_demo.ps1
+# 可选：指定仓库外的全新目录
+powershell -File scripts/judge_demo.ps1 -OutputDir "$env:TEMP/dfm-review"
+```
+
+默认在 `$TMPDIR` 下创建唯一目录；未设置时使用系统临时目录（Windows 通常为 `%TEMP%`）。
+可用 `PYTHON` 环境变量选择 Python 可执行文件。已有输出目录或仓库内路径会被拒绝，所有生成文件均在输出目录内。
+脚本依次运行环境自检（失败仅提示）、`try --format eprj3` 合成演示、检查（文本 / JSON / SARIF）、
+修复试算、写入副本、独立复检和 HTML 报告；`try` 自身也会执行一次完整演示，保存在 `try/` 子目录。
+最后的汇总表给出修复前后违规数和各输出路径，打开其中的 `report.html` 即可评审。
+合成 EPRJ3 预期 **4 → 2**，剩余项需人工复核；此结果不代表原生 DRC 或制造验收。
+PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
+
 ## 要求与证据
 
 [赛事页](https://oshwhub.com/activities/ai-hardware-tool-ecosystem)的要求来源于本仓库此前的联网核对，本次仅核对仓库代码与历史，不重新验证赛事规则或远端状态。当前规则以主办方发布为准；“至少两家模型实测兼容”是本项目的进一步目标，不据预设端点推算厂商数或得分。

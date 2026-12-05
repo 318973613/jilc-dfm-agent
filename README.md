@@ -74,6 +74,32 @@ python scripts/demo/make_demo.py --voiceover-dir /path/to/voiceovers
 
 生成器依赖与示例工程准备见[演示说明](docs/demo.md)。脚本保留 `demo/out/demo_draft.mp4`，另生成 `demo/out/demo_voiced.mp4`；按 JSON 时间延迟混音，超长片段截断，缺段报错，不调用 TTS 服务。本次未运行混音或验收配音成片；稿中桌面 DRC、Gerber 等目标描述须在发布前用真实证据核实，当前仍有桌面占位卡。
 
+### 评审一分钟体验
+
+准备好 Python 3.10+ 后，在仓库根目录运行（无需安装依赖、API key、EDA 客户端或联网）：
+
+```bash
+bash scripts/judge_demo.sh
+# 可选：指定仓库外的全新输出目录（支持空格）
+bash scripts/judge_demo.sh /tmp/my-dfm-review
+```
+
+Windows PowerShell：
+
+```powershell
+powershell -File scripts/judge_demo.ps1
+# 可选：指定仓库外的全新目录
+powershell -File scripts/judge_demo.ps1 -OutputDir "$env:TEMP/dfm-review"
+```
+
+默认在 `$TMPDIR` 下创建唯一目录；未设置时使用系统临时目录（Windows 通常为 `%TEMP%`）。
+可用 `PYTHON` 环境变量选择 Python 可执行文件。已有输出目录或仓库内路径会被拒绝，所有生成文件均在输出目录内。
+脚本依次运行环境自检（失败仅提示）、`try --format eprj3` 合成演示、检查（文本 / JSON / SARIF）、
+修复试算、写入副本、独立复检和 HTML 报告；`try` 自身也会执行一次完整演示，保存在 `try/` 子目录。
+最后的汇总表给出修复前后违规数和各输出路径，打开其中的 `report.html` 即可评审。
+合成 EPRJ3 预期 **4 → 2**，剩余项需人工复核；此结果不代表原生 DRC 或制造验收。
+PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
+
 ## 架构与双路径
 ![当前代码中文架构图](docs/img/architecture.svg)
 
