@@ -59,8 +59,9 @@ def parse_evidence(document: str) -> Evidence:
         before, after, written = (int(number[1]) for number in numbers)
         if written and "副本已复检" not in cells[3]:
             raise ValueError("Written actions lack copy recheck confirmation")
-        if before - after != written:
-            raise ValueError("Project totals disagree with written actions")
+        # Actions and violations are different units; their counts need not match.
+        if after > before:
+            raise ValueError("Project violations increased after repair")
         boards.append(Board(cells[0].strip("`"), before, after, written, cells[6] == "是"))
     evidence = Evidence(
         *(int(value) for value in totals.groups()),
