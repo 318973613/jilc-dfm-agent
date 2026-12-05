@@ -1,0 +1,135 @@
+"""Conservative copper and outline proof for a via diameter increase (mm)."""
+
+import math
+
+from dfm_agent.rules.engine import (
+    _copper_rings,
+    _inside,
+    _layers_overlap,
+    _outline_rings,
+    _pad_distance,
+    _point_segment,
+    _ring_segments,
+    _same_net,
+)
+
+
+def via_resize_reason(board, index, diameter, selected, original_diameter=None):
+    """Return the first failed proof, or None; never infer fill from a pour outline."""
+    via = board.vias[index]
+    radius = diameter / 2
+    original_diameter = via.diameter if original_diameter is None else original_diameter
+    thresholds = {r["kind"]: r["threshold_mm"] for r in selected}
+    clearance = thresholds.get("clearance")
+    if clearance is None:
+        return "缺少铜间距规则，无法证明过孔扩径安全"
+
+    def overlap(layer):
+        return layer is None or (
+            layer in (1, 2, 12, *range(15, 47)) and (via.layer is None or _layers_overlap(via.layer, layer))
+        )
+
+    def failure(distance, threshold, label):
+        if distance < threshold - 1e-6:
+            return f"增大后与 {label} 间距 {distance:.6g} < {threshold:.6g} mm"
+        return None
+
+    for i, track in enumerate(board.tracks):
+        if not overlap(track.layer) or _same_net(via.net, track.net):
+            continue
+        distance = min(
+            (_point_segment(via.xy, a, b) for a, b in zip(track.points, track.points[1:], strict=False)),
+            default=float("inf"),
+        )
+        reason = failure(distance - radius - track.width / 2, clearance, f"net {track.net or '未知'} 走线 track:{i}")
+        if reason:
+            return reason
+    unproven = []
+    for i, pad in enumerate(board.pads):
+        if not overlap(pad.layer) or _same_net(via.net, pad.net):
+            continue
+        if not pad.width or not pad.height:
+            unproven.append(f"net {pad.net or '未知'} 焊盘 pad:{i} 尺寸缺失，无法证明扩径间距")
+            continue
+        # Unsupported shapes use an enclosing circle, including their corners.
+        distance = (
+            _pad_distance(via.xy, pad)
+            if pad.shape in ("RECT", "RECTANGLE", "ROUND", "OVAL", "OBLONG")
+            else math.dist(via.xy, pad.xy) - math.hypot(pad.width, pad.height) / 2
+        )
+        reason = failure(distance - radius, clearance, f"net {pad.net or '未知'} 焊盘 pad:{i}")
+        if reason:
+            return reason
+    for i, other in enumerate(board.vias):
+        if i == index or not overlap(other.layer) or _same_net(via.net, other.net):
+            continue
+        reason = failure(
+            math.dist(via.xy, other.xy) - radius - other.diameter / 2,
+            clearance,
+            f"net {other.net or '未知'} 过孔 via:{i}",
+        )
+        if reason:
+            return reason
+
+    def polygon_reason(value, label):
+        rings = _copper_rings(value)
+        if not rings:
+            return f"{label} 填充几何缺失，无法证明扩径间距"
+        distance = (
+            0.0 if _inside(via.xy, rings) else min(_point_segment(via.xy, a, b) for a, b in _ring_segments(rings))
+        )
+        return failure(distance - radius, clearance, label)
+
+    for i, poly in enumerate(board.copper_polygons):
+        if overlap(poly.layer) and not _same_net(via.net, poly.net):
+            reason = polygon_reason(poly.rings, f"net {poly.net or '未知'} 铺铜 polygon:{i}")
+            if reason:
+                return reason
+    for i, pour in enumerate(board.pours):
+        if not overlap(pour.get("layer")) or _same_net(via.net, pour.get("net")):
+            continue
+        label = f"net {pour.get('net') or '未知'} 铺铜 pour:{i}"
+        fills = pour.get("fill_points")
+        if not fills:
+            return f"{label} 缺少填充缓存，无法证明扩径间距"
+        for fill in fills:
+            reason = polygon_reason(fill, label)
+            if reason:
+                return reason
+    rings = _outline_rings(board.board_outline)
+    # Partial outlines still supply known edge segments, as in the rule engine.
+    edges = _ring_segments(rings or board.board_outline)
+    if edges:
+        distance = min(_point_segment(via.xy, a, b) for a, b in edges)
+        distance = distance if not rings or _inside(via.xy, rings) else -distance
+        for rule in selected:
+            if rule["kind"] not in ("via_edge", "edge_clearance"):
+                continue
+            threshold = rule["threshold_mm"]
+            limit = rule.get("limit_mm")
+
+            def tier(gap, threshold=threshold, limit=limit):
+                if gap >= threshold - 1e-6:
+                    return 0
+                return 2 if limit is not None and gap < limit - 1e-6 else 1
+
+            # Preserve an existing edge finding only when no new tier is added.
+            # In particular, warning -> error must be rejected too.
+            if tier(distance - radius) > tier(distance - original_diameter / 2):
+                return failure(distance - radius, threshold, "板边")
+    return unproven[0] if unproven else None
+
+
+def verify_written_vias(board, before, actions, rules, layers, copper, profile, edge, process):
+    """Reprove clearance using reparsed sizes before a writer publishes a copy."""
+    from dfm_agent.rules.engine import load_rules
+
+    actions = [a for a in actions if a["action"] == "increase_via_diameter"]
+    if not actions:
+        return
+    _, selected = load_rules(rules, layers, copper, profile, edge, process)
+    for action in actions:
+        index = int(action["target"].split(":")[1])
+        reason = via_resize_reason(board, index, board.vias[index].diameter, selected, before.vias[index].diameter)
+        if reason:
+            raise ValueError(f"写回复检过孔间距未通过：{action['target']}；{reason}")

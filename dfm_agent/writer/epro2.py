@@ -248,6 +248,9 @@ def write_applied_actions(
             added = new_violations(baseline["violations"], report["violations"])
             if added:
                 raise ValueError(gate_reason(added))
+            from dfm_agent.fix.via_clearance import verify_written_vias
+
+            verify_written_vias(after, before, mapped[key], rules, layers, copper, profile, edge, process)
             remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
             for action in mapped[key]:
                 if (_RULE_FOR_ACTION[action["action"]], action["target"]) in remaining:

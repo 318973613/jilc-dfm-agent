@@ -12,8 +12,10 @@ from dfm_agent.fix.planner import (
 from dfm_agent.models import Track, Via
 from dfm_agent.rules.engine import check, load_rules
 
+from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .silk_move import silk_move_is_valid
+from .via_clearance import via_resize_reason
 
 
 def _copy_board(board):
@@ -32,8 +34,7 @@ def _copy_board(board):
             continue
         values = vars(obj)
         if not all(
-            immutable(value)
-            or (key == "points" and type(value) is list and all(immutable(point) for point in value))
+            immutable(value) or (key == "points" and type(value) is list and all(immutable(point) for point in value))
             for key, value in values.items()
         ):
             continue
@@ -56,7 +57,9 @@ def apply_plan(
     process="standard",
     max_auto_actions=None,
     _report=None,
+    tier=None,
 ):
+    tier = resolve_tier(tier)
     validate_limit(max_auto_actions)
     working = _copy_board(board)
     if _report is None and isinstance(fix_plan, _CheckedPlan):
@@ -76,6 +79,23 @@ def apply_plan(
         kind = action["action"]
         if kind == "manual_review":
             result["status"] = "manual_review"
+            results.append(result)
+            continue
+        if tier == "limit" and not any(
+            v["object"] == action["target"]
+            and v.get("tier") == "below_limit"
+            and v["rule_id"]
+            == {
+                "widen_track": "min_track_width",
+                "increase_via_diameter": "min_via_annular_ring",
+                "increase_pad_size": "min_pth_annular_ring",
+                "increase_silk_width": "min_silk_width",
+                "increase_silk_height": "min_silk_height",
+                "translate_silk": "silk_outside_board",
+            }.get(kind)
+            for v in current
+        ):
+            result.update(status="manual_review", reason="保守模式 --tier limit：推荐级项不自动修复")
             results.append(result)
             continue
         if max_auto_actions is not None and attempted >= max_auto_actions:
@@ -121,12 +141,16 @@ def apply_plan(
                     *action["after"],
                     next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0),
                 )
+            via_reason = (
+                via_resize_reason(working, idx, action["after"], selected) if kind == "increase_via_diameter" else None
+            )
             added = new_violations(before, after)
             if (
                 not added
                 and len(after) <= len(before)
                 and not new_clearance
                 and not remaining_target
+                and not via_reason
                 and pad_gate
                 and silk_gate
                 and (kind == "translate_silk" or connectivity(candidate) == network)
@@ -137,10 +161,10 @@ def apply_plan(
                 result["status"] = "applied"
             else:
                 result["status"] = "rolled_back"
-                result["reason"] = gate_reason(added) if added else (
-                    "验证闸门失败：目标未消除或间距/连通性安全无法证明"
+                result["reason"] = via_reason or (
+                    gate_reason(added) if added else ("验证闸门失败：目标未消除或间距/连通性安全无法证明")
                 )
-                if kind in SILK_ACTIONS.values() or kind == "translate_silk":
+                if kind in SILK_ACTIONS.values() or kind in ("translate_silk", "increase_via_diameter"):
                     result["status"] = "manual_review"
         except (IndexError, ValueError, KeyError, TypeError):
             result["status"] = "rolled_back"
@@ -148,13 +172,30 @@ def apply_plan(
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
     added = new_violations(initial, final)
-    if added:
+    final_via_reason = next(
+        (
+            reason
+            for result in results
+            if result["status"] == "applied" and result["action"] == "increase_via_diameter"
+            if (
+                reason := via_resize_reason(
+                    working,
+                    int(result["target"].split(":")[1]),
+                    result["after"],
+                    selected,
+                    board.vias[int(result["target"].split(":")[1])].diameter,
+                )
+            )
+        ),
+        None,
+    )
+    if added or final_via_reason:
         # Independent final audit is authoritative, even if a local recheck missed a rule.
         working = _copy_board(board)
         final = initial
         for result in results:
             if result["status"] == "applied":
-                result.update(status="manual_review", reason=gate_reason(added))
+                result.update(status="manual_review", reason=final_via_reason or gate_reason(added))
     return working, {
         "actions": results,
         "violations_before": len(initial),

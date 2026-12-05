@@ -195,3 +195,78 @@ python -m pytest tests/test_fix.py -q
 首次 try 生成的未跟踪 `out/` 移至 `/tmp/dfm-fix-silk-before-20261205`，
 导致其前后 git status 快照不同。上述两个非 fix 测试文件和基准脚本均未修改。
 清理完成后单独重跑该 bash demo 用例：**1 passed in 14.08s**。
+
+## 过孔焊环推荐级自动修复（2026-12-05）
+
+`min_via_annular_ring` 默认同时处理 `below_limit` 和 `below_recommended`。
+目标外径使用检查结果中按实际孔径换算的推荐阈值：
+`hole + 2 × threshold_mm`。例如四层板 0.3/0.4 mm 过孔，焊环
+0.05 mm 达到极限但低于推荐 0.075 mm，候选外径为 **0.45 mm**。
+
+此前只比较 `min_clearance`，但该规则没有枚举过孔与周围铜的间距，
+因此不能证明扩径安全。现在 `fix/via_clearance.py` 独立检查扩径后的异网
+走线、焊盘、过孔、填充铜多边形与铺铜缓存，并检查板边；无层信息的过孔按
+贯穿全部铜层处理，明确同网铜跳过，未知网络按异网处理，丝印不当作铜。
+间距采用当前 profile/copper/process 的推荐阈值，多层 1oz 为 0.09 mm。
+已支持的焊盘形状按几何计算，其他有尺寸形状使用外接圆保守包络。
+缺少焊盘尺寸、铺铜填充缓存或有效填充几何时，无法证明安全，转人工。
+铺铜的设计边界不能代替实际填充缓存，缓存孔洞按多环奇偶关系处理。
+
+新增 `below_recommended`、新增 `below_limit`，以及同一规则/对象由推荐级
+升级为极限级，都会拒绝候选，保持原尺寸并返回 `manual_review`。例如：
+`增大后与 net X 走线 track:0 间距 0.08 < 0.09 mm`。
+板边比较扩径前后规则档位，已有且未升级的板边问题仍保留原人工项；
+只有部分板框时按已知边段筛查，不能证明完整板内包含关系。
+应用阶段使用累计已接受的几何重跑闸门；最终整板审计另对全部已接受过孔
+重查邻近铜，防止后续线宽动作侵入过孔间距。审计失败撤销本批接受的动作。
+EPRJ2、EPRJ3 和 EPRO2 写回也在副本重解析后按实际尺寸再验证过孔间距，
+失败不发布副本。
+
+保守模式：
+
+```bash
+python -m dfm_agent fix 工程.epro --dry-run --tier limit
+```
+
+`--tier all` 为默认；`limit` 只尝试修复 `below_limit`，所有推荐级项保留人工，
+不消耗候选预算；安全检查仍使用全部档位，不会因筛选而漏掉新增推荐级问题。
+Python API 支持 `plan(..., tier="limit")`、`apply_plan(..., tier="limit")`，
+应用阶段也会按真实检查结果过滤外部计划，不能靠伪造动作 tier 绕过。
+为遵守本次修改范围，CLI 选项接入集中在 `fix/cli_options.py`：仅扩展现有
+`python -m dfm_agent` 的 fix 子解析器，以调用期间的 ContextVar 向规划/应用
+传递档位，调用结束恢复；范围外的 `cli.py` 未修改。
+
+### 实板 dry-run
+
+样本 `/workspace/work/fieldtest/03-AFE-30P.epro` 未加入仓库，未写回。
+命令与完整 JSON 保存在本机 `/tmp/afe-via-fix-final.json`、
+`/tmp/afe-via-limit.json`：
+
+```bash
+python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run
+python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run --tier limit
+```
+
+自动检测为 **4 层 / 4layer**，140 个过孔焊环候选全部为推荐级。
+
+| 模式 | 过孔安全自动试算 | 过孔转人工/不修改 | 主要原因 |
+|---|---:|---:|---|
+| 默认 all | **54** | **86** | 86 项均因异网 AGND 焊盘 `pad:402`（POLY，元件 e313）缺少尺寸/边界，无法证明扩径间距 |
+| limit | **0** | **140** | 推荐级项按保守模式保留 |
+
+默认全板共 145 项动作，55 项试算通过（其中 54 项为过孔）、90 项人工；
+原有 145 条告警降为 90 条。保守模式全部 145 项均未应用。
+上述 86 项是几何信息不足的保守拒绝，不能解释为已测得 86 个铜间距冲突。
+解析器还报告 3 个未支持的 DIMENSION 图元；结果代表当前离线几何检查，
+不能替代编辑器复核。
+
+`tests/test_fix_via.py` 新增 20 项回归，覆盖安全推荐级扩径、各铜层异网走线、
+焊盘/过孔/铺铜/板边、仅新增推荐级间距、同网铜与未知网络、缺失缓存、
+累计动作冲突、外部计划、最终审计、写回重解析、CLI 档位及档位升级。
+`python -m dfm_agent try -o /tmp/dfm-via-ring-20261205` 仍为 **4→2**，
+原工程未改动；`python -m ruff check .` 通过。
+
+最终 `bash scripts/ci_local.sh` 退出 **0**：**772 passed、23 skipped**，
+耗时 221.97 s；跳过项为 CI 脚本主动隔离的外部样本，另有既有 slow 标记警告。
+完整日志 `/tmp/dfm-via-ci-final.log`。最终再跑
+`python -m dfm_agent try -o /tmp/dfm-via-ring-final-20261205` 仍为 **4→2**。

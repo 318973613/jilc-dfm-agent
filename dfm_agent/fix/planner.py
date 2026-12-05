@@ -3,17 +3,21 @@ from copy import deepcopy
 
 from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
+from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
+from .via_clearance import via_resize_reason
 
 # None means unlimited; explicit budgets count rejected trials too.
 MAX_AUTO_ACTIONS = None
 SILK_ACTIONS = {"min_silk_width": "increase_silk_width", "min_silk_height": "increase_silk_height"}
-AUTO_RULES = (
-    {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring", "silk_outside_board"}
-    | SILK_ACTIONS.keys()
-)
+AUTO_RULES = {
+    "min_track_width",
+    "min_via_annular_ring",
+    "min_pth_annular_ring",
+    "silk_outside_board",
+} | SILK_ACTIONS.keys()
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
 
@@ -94,8 +98,14 @@ def _pad_resize_has_clearance(board, index, width, height, clearance):
 
 def new_violations(before, after):
     """Compare rule/object identities, rather than only total finding counts."""
-    known = {(v["rule_id"], v["object"]) for v in before}
-    return [v for v in after if (v["rule_id"], v["object"]) not in known]
+    known = {(v["rule_id"], v["object"]): v for v in before}
+    result = []
+    for v in after:
+        old = known.get((v["rule_id"], v["object"]))
+        rank = {"below_recommended": 1, "below_limit": 2}
+        if old is None or rank.get(v.get("tier"), 0) > rank.get(old.get("tier"), 0):
+            result.append(v)
+    return result
 
 
 def gate_reason(findings):
@@ -112,7 +122,9 @@ def plan(
     process="standard",
     max_auto_actions=None,
     _report=None,
+    tier=None,
 ):
+    tier = resolve_tier(tier)
     validate_limit(max_auto_actions)
     report = (
         _report
@@ -127,12 +139,14 @@ def plan(
             target = f"track:{index}"
             try:
                 if needs_silk_move(board, target):
-                    violations.append({
-                        "rule_id": "silk_outside_board",
-                        "object": target,
-                        "measured_mm": None,
-                        "threshold_mm": 0.0,
-                    })
+                    violations.append(
+                        {
+                            "rule_id": "silk_outside_board",
+                            "object": target,
+                            "measured_mm": None,
+                            "threshold_mm": 0.0,
+                        }
+                    )
             except (IndexError, ValueError, TypeError):
                 # Leave malformed/unsupported geometry for manual review only
                 # when the regular checker already reports an actionable item.
@@ -148,9 +162,16 @@ def plan(
     violations.sort(key=lambda v: tier_rank.get(v.get("tier", "below_recommended"), 1))
     for v in violations:
         item = {
-            "target": v["object"], "before": v["measured_mm"], "after": None, "reason": "",
+            "target": v["object"],
+            "before": v["measured_mm"],
+            "after": None,
+            "reason": "",
             "tier": v.get("tier", "below_recommended"),
         }
+        if tier == "limit" and v.get("tier") != "below_limit":
+            item.update(action="manual_review", reason="保守模式 --tier limit：推荐级项不自动修复")
+            actions.append(item)
+            continue
         if v["rule_id"] in AUTO_RULES:
             if max_auto_actions is not None and attempted >= max_auto_actions:
                 item.update(action="manual_review", reason=LIMIT_REASON)
@@ -217,22 +238,22 @@ def plan(
             obj = board.vias[idx]
             target = obj.hole + 2 * v["threshold_mm"]
             candidate = resized(board, dict(action="increase_via_diameter", target=v["object"], after=target))
-            new = {
-                x["object"]: x["measured_mm"]
-                for x in verifier.recheck(board, candidate, report["violations"], v["object"])
-                if x["rule_id"] == "min_clearance"
-            }
-            if connectivity(candidate) == network and all(
-                key in old and value >= old[key] for key, value in new.items()
-            ):
+            after = verifier.recheck(board, candidate, report["violations"], v["object"])
+            added = new_violations(report["violations"], after)
+            reason = via_resize_reason(board, idx, target, selected)
+            remains = any(x["rule_id"] == v["rule_id"] and x["object"] == v["object"] for x in after)
+            item.update(before=obj.diameter, suggested_action="increase_via_diameter")
+            if not reason and not added and not remains and connectivity(candidate) == network:
                 item.update(
                     action="increase_via_diameter",
-                    before=obj.diameter,
                     after=target,
-                    reason="增大至满足焊环阈值，试算未增加间距违规",
+                    reason="增大至推荐焊环；异网铜及板边间距闸门通过，复检未新增违规",
                 )
             else:
-                item.update(action="manual_review", before=obj.diameter, reason="增大外径的间距安全无法证明")
+                item.update(
+                    action="manual_review",
+                    reason=reason or (gate_reason(added) if added else "目标未消除或连通性安全无法证明"),
+                )
         elif v["rule_id"] == "min_pth_annular_ring":
             idx = int(v["object"].split(":")[1])
             obj = board.pads[idx]
