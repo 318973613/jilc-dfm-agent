@@ -1,10 +1,10 @@
 # 规则与工艺档位
 
-使用 `dfm-agent rules` 查看默认规则中文表格，无需工程文件；例如 `dfm-agent rules --profile 4layer --edge vcut --format json` 可导出结构化目录。`--profile` 支持 `2layer|4layer|6layer`（默认 `2layer`），`--edge` 支持 `cnc|vcut`（默认 `cnc`），`--format` 支持 `text|json`（默认 `text`）；采用 standard / 1oz 基线，从 `dfm_agent/rules/jlc_default.json` 读取并解析当前档位阈值，列出规则 ID、中文名、阈值及单位、严重级别、来源分类与原始来源、默认启用状态和自动修复能力。来源沿用现有核实记录，区分已核实官方链接、unverified 启发式和近似待核实；几何/经验来源不标成官方限值，备注保留近似说明。锐角阈值以度显示且默认关闭；过孔焊环同时列出名义焊环与最小外径。自动修复能力表示支持安全试算，实际动作仍须通过间距及连接校验。
+使用 `dfm-agent rules` 查看默认规则中文表格，无需工程文件；例如 `dfm-agent rules --profile 4layer --edge vcut --format json` 可导出结构化目录。`--profile` 支持 `2layer|4layer|6layer`（默认 `2layer`），`--edge` 支持 `cnc|vcut`（默认 `cnc`），`--format` 支持 `text|json`（默认 `text`）；采用 standard / 1oz 基线，从 `dfm_agent/rules/jlc_default.json` 读取并解析当前档位阈值，列出规则 ID、中文名、阈值及单位、严重级别、来源分类与原始来源、默认启用状态和自动修复能力。来源列给出原始摘句与抓取日期；配置的 `verified` 标记对应逐条核验结果，区分官方来源、unverified 启发式和近似待核实；几何/经验来源不标成官方限值，备注保留近似说明。锐角阈值以度显示且默认关闭；过孔焊环同时列出名义焊环与最小外径。自动修复能力表示支持安全试算，实际动作仍须通过间距及连接校验。
 
 ## keepout_violation（禁止区域）
 
-默认启用，所有工艺档位均为 error。出处为官方 [PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域)，禁止类型及旧数组/V3 字符串兼容见 [parser.md](parser.md)。同层或层 12 多层对象与区域相交即报错，含边界接触；复杂多边形内洞不属于禁区。输出包含 `object_id`、`region_id`、`object_type`、`source`，以及可定位的 `object` 字符串。
+默认启用，所有工艺档位均为 error。出处为官方 [PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-%E5%8C%BA%E5%9F%9F)；2026-12-05 通过 `curl` 抓取页面，原文摘句：“prohibitType 禁止类型，可同时存在多个”“禁止布线”“禁止元件”“禁止过孔”“禁止覆铜”“禁止内电层”。该来源定义禁用类型，没有 0 mm 几何阈值；0 表示边界相交即违规。旧数组/V3 字符串兼容见 [parser.md](parser.md)。同层或层 12 多层对象与区域相交即报错，含边界接触；复杂多边形内洞不属于禁区。输出包含 `object_id`、`region_id`、`object_type`、`source`，以及可定位的 `object` 字符串。
 
 TRACK 检查走线（含已解析圆弧）中心线与半线宽及泪滴；VIA 检查通孔外径圆盘；FILL 检查实际铜填充多边形；COPPER 检查 POUR 的实际覆铜缓存，INNER 检查内层覆铜缓存。没有缓存的未填充 POUR 边框不构成铜违规。元件按放置原点判断并附 `approximation`，封装外形侵入尚未覆盖；未解析的 V3 圆弧和封装内部 REGION 仍需编辑器复核。禁止类型独立，不把禁止覆铜推断成禁止走线或禁止焊盘。过孔按通孔覆盖所有铜层处理，尚未解析盲埋孔层跨度。
 
@@ -17,7 +17,7 @@ TRACK 检查走线（含已解析圆弧）中心线与半线宽及泪滴；VIA �
 
 原板没有新告警可抽查，以上逐项核对了零告警的几何和类型依据；另在内存副本向 07/ie222 中心注入短走线、向 08/e257 中心注入 0.2 mm 方形覆铜，两者各产生且仅产生一条对应区域错误，保留原生区域 ID，未改写工程。合成单测另外手算覆盖跨区但端点均在外、铜边宽度侵入、不同层、全层、过孔半径、内洞、空类型、弃用类型、填充/覆铜区别、重复缓存片段去重及原生 ID。验证命令：`pytest -q tests/test_rules* tests/test_parser*`，141 passed。
 
-2026-12-04 直接通过 HTTPS 读取并核对[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)。默认配置 `dfm_agent/rules/jlc_default.json`，默认 **auto + cnc + 1oz**，按每块 PCB 的铜层数自动选择规则档位。制造规则每条保留 `source_url`，违规输出的 `source` 与之对应。阈值采用常规/建议能力；低于建议值不等于超过极限。表中尺寸单位均为 mm。
+2026-12-05 使用 `curl` 通过 HTTPS 抓取[嘉立创制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)原始 HTML（数值位于页面内嵌数据），并抓取阻焊桥图表核对来源摘句和阈值。默认配置 `dfm_agent/rules/jlc_default.json`，默认 **auto + cnc + 1oz**，按每块 PCB 的铜层数自动选择规则档位。制造规则每条保留 `source_url`，违规输出的 `source` 与之对应。阈值采用常规/建议能力；低于建议值不等于超过极限。表中尺寸单位均为 mm。
 
 ```bash
 python -m dfm_agent check tests/fixtures/bad_board.json --profile 2layer --edge cnc
@@ -31,27 +31,28 @@ python -m dfm_agent agent tests/fixtures/bad_board.json '检查并报告' --prof
 
 JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `profile_source`：例如 `"auto(检测到4层)"` 或显式指定时的 `"user"`；CLI 修复结果也记录这些字段。中文检查/修复摘要首行说明选择来源及档位。quickstart 自动选择 `2layer`，本次新增丝印板外提示见下方样例结果。
 
-| 规则 ID | 2layer | 4layer / 6layer | 核对与实现 |
-|---|---:|---:|---|
-| min_track_width | 0.127 | 0.09 | 双面极限0.1；2oz覆写为0.20 |
-| min_clearance | 0.127 | 0.09 | 不同网同层走线边距；双面极限0.1；2oz为0.20 |
-| min_via_hole | 0.3 | 0.2 | 过孔内径 |
-| min_via_annular_ring | 外径0.5 | 外径0.45 | 保留历史规则ID和修复接口；实际用 `(最小外径−实际孔径)/2` 检查单边焊环，等价于外径检查。配置名义焊环0.1/0.125由标准内外径推导，厂家并未另定该焊环。四六层外径极限0.40，默认不采用 |
-| min_pth_annular_ring | 0.25 | 0.25 | 插件孔建议焊环，极限0.18；`(min(盘宽,盘高)−孔径)/2`；有孔且有尺寸的焊盘参与，未区分孔壁镀铜及槽形，附近似说明 |
-| via_hole_spacing | 0.254 | 0.254 | 过孔与过孔，按中心距减两个孔半径 |
-| pth_hole_spacing | 0.45 | 0.45 | 插件孔与插件孔、插件孔与过孔，完整遍历每对孔一次 |
-| pad_track_clearance | 0.127 | 0.127 | 页面单列的焊盘边到线边要求，不随层数降至0.09；按焊盘形状和线段中心投影点近似 |
-| copper_to_board_edge | CNC 0.3 / V割0.4 | 同左 | 板框中心线到走线铜边，不是走线中心线间距 |
-| via_board_edge | CNC 0.3 / V割0.4 | 同左 | 过孔铜盘边到全部板框的最近距离，仅输出一次 |
-| drill_to_board_edge | 近似：CNC 0.3 / V割0.4 | 同左 | 钻孔/过孔孔壁到板边，借用 copper_to_board_edge，官方孔壁专用阈值待核实 |
-| min_silk_width | 0.15 | 0.15 | 常规线性字符笔画宽；镂空字体0.2尚未单独识别 |
-| min_silk_height | 1.0 | 1.0 | 常规字符高度；镂空字体1.5尚未单独识别 |
-| silk_pad_overlap | 0.15 | 0.15 | 已覆盖正间距不足0.15的近似筛查；只用文字锚点笔画到焊盘的距离，不能代表整串文字实际边界 |
-| solder_mask_bridge | 1oz 0.10 / 2oz 0.13 | 同左 | 绿油等彩油常规桥宽；同层不同已知网络SMD铜边距筛查，warning，非实际开窗桥宽 |
-| silk_outside_board | 0 | 0 | 丝印文字估算包围盒越过闭合板框，warning，几何判断 |
-| silk_on_board_edge | 0.20 | 0.20 | **经验值**，估算包围盒距板边不足阈值，warning |
-| acute_trace_angle | 90° | 90° | 默认关闭，--heuristics 启用；`source_url=unverified`，几何启发式，非官方工艺要求；历史字段 threshold_mm 在该规则中实际为度 |
-| isolated_short_trace | 1.0 | 1.0 | `source_url=unverified`，局部连接启发式，非官方工艺要求 |
+| 规则 ID | 2layer | 4layer / 6layer | 核对与实现 | 来源/核验说明（官方原文摘句或原因；抓取日期 2026-12-05） |
+|---|---:|---:|---|---|
+| keepout_violation | 0 | 0 | REGION 同层禁止类型与图形相交，error；不是制造距离限值 | [官方 PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-%E5%8C%BA%E5%9F%9F)：“prohibitType 禁止类型，可同时存在多个”；类型列举“禁止布线”“禁止元件”“禁止过孔”“禁止覆铜”“禁止内电层”。 |
+| min_track_width | 0.127 | 0.09 | 双面极限0.1；2oz覆写为0.20 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“单面和双面板最小线宽线隙：0.127/0.127mm(极限0.1/0.1mm)”；“四层和六层板最小线宽线隙：0.09/0.09mm”；“2OZ成品铜厚最小线宽线隙：0.20/0.20mm”。 |
+| min_clearance | 0.127 | 0.09 | 不同网同层走线边距；双面极限0.1；2oz为0.20 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“单面和双面板最小线宽线隙：0.127/0.127mm(极限0.1/0.1mm)”；“四层和六层板最小线宽线隙：0.09/0.09mm”；“2OZ成品铜厚最小线宽线隙：0.20/0.20mm”。 |
+| min_via_hole | 0.3 | 0.2 | 过孔内径 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“单面和双面板最小过孔：内径0.3mm/外径0.5mm”；“四层和六层板最小过孔：内径0.2mm/外径0.45mm”。 |
+| min_via_annular_ring | 外径0.5 | 外径0.45 | 保留历史规则ID和修复接口；实际用 `(最小外径−实际孔径)/2` 检查单边焊环，等价于外径检查。配置名义焊环0.1/0.125由标准内外径推导，厂家并未另定该焊环。四六层外径极限0.40，默认不采用 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“内径0.3mm/外径0.5mm”；“内径0.2mm/外径0.45mm（外径极限0.40mm）”。配置焊环值由这些孔径/外径推导，0.1/0.125mm 并非原文独立列出的焊环要求。 |
+| min_pth_annular_ring | 0.25 | 0.25 | 插件孔建议焊环，极限0.18；`(min(盘宽,盘高)−孔径)/2`；有孔且有尺寸的焊盘参与，未区分孔壁镀铜及槽形，近似说明 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“插件孔焊盘：建议焊环0.25mm（极限0.18mm）”。 |
+| via_hole_spacing | 0.254 | 0.254 | 过孔与过孔，按中心距减两个孔半径 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“过孔孔边与孔边最小间距0.254mm”。 |
+| pth_hole_spacing | 0.45 | 0.45 | 插件孔与插件孔、插件孔与过孔，完整遍历每对孔一次 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“过孔孔边与孔边最小间距0.254mm（插件孔0.45mm）”。 |
+| pad_track_clearance | 0.127 | 0.127 | 页面单列的焊盘边到线边要求，不随层数降至0.09；按焊盘形状和线段中心投影点近似 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“最小焊盘边距离线边:0.127mm”。 |
+| copper_to_board_edge | CNC 0.3 / V割0.4 | 同左 | 板框中心线到走线铜边，不是走线中心线间距 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“V-CUT(V割)板框线的中心线距离导线的边线或铜皮（焊盘边）的距离不小于0.4mm”；“CNC (锣边)…距离不小于0.3mm”。 |
+| via_board_edge | CNC 0.3 / V割0.4 | 同左 | 过孔铜盘边到全部板框的最近距离，仅输出一次 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“CNC (锣边)板框线的中心线距离导线的边线或铜皮（焊盘边）的距离不小于0.3mm”；“V-CUT(V割)…不小于0.4mm”。规则将铜边距用于过孔铜盘边筛查。 |
+| drill_to_board_edge | 近似：CNC 0.3 / V割0.4 | 同左 | 钻孔/过孔孔壁到板边，借用 copper_to_board_edge，官方孔壁专用阈值待核实 | `approximation:copper_to_board_edge`；工艺页未找到孔壁到板边专用值，0.3/0.4mm 是借用的铜边值，非已核实孔壁限值。 |
+| min_silk_width | 0.15 | 0.15 | 常规线性字符笔画宽；镂空字体0.2尚未单独识别 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“丝印字符(Silkscreen)常规字体线宽不能小于0.15mm”。 |
+| min_silk_height | 1.0 | 1.0 | 常规字符高度；镂空字体1.5尚未单独识别 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“字符高度不能小于1mm（字符选用线性字体）”。 |
+| silk_pad_overlap | 0.15 | 0.15 | 已覆盖正间距不足0.15的近似筛查；只用文字锚点笔画到焊盘的距离，不能代表整串文字实际边界 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“字符距离焊盘需不小于0.15mm”。 |
+| solder_mask_bridge | 1oz 0.10 / 2oz 0.13 | 同左 | 绿油等彩油常规桥宽；同层不同已知网络SMD铜边距筛查，warning，非实际开窗桥宽 | [嘉立创阻焊桥图表](https://www.jlc.com/pictures/2021-12-30-09-15-30/a4a1f260-bff7-4bd7-8e53-8cf0f6ea5e53.png)：“绿，红，黄，蓝，紫色油墨”1oz“B常规阻焊桥宽度 0.10mm”；2oz“B常规阻焊桥宽度 0.13mm”。页面原文：“阻焊桥依油墨类型及文件设计制作”。 |
+| silk_outside_board | 0 | 0 | 丝印文字估算包围盒越过闭合板框，warning，几何判断 | 几何判断 `board_outline`，无厂家数值阈值或官方来源。 |
+| silk_on_board_edge | 0.20 | 0.20 | **经验值**，估算包围盒距板边不足阈值，warning | `source=经验值`；2026-12-05 抓取的工艺页未出现丝印至板边数值，0.20mm 为经验提醒。 |
+| acute_trace_angle | 90° | 90° | 默认关闭，--heuristics 启用；`source_url=unverified`，几何启发式，非官方工艺要求；历史字段 threshold_mm 在该规则中实际为度 | `source_url=unverified`；启发式，无官方来源。 |
+| isolated_short_trace | 1.0 | 1.0 | `source_url=unverified`，局部连接启发式，非官方工艺要求 | `source_url=unverified`；局部连接启发式，无官方来源。 |
 
 `outside_board` 为运行时板框几何错误（source=`board_outline`），无独立厂家阈值。板框可拼接开放路径、处理多个板岛；线宽跨边或走线完全在板外会报错。圆弧离散步长至多1°，存在弦误差。板边规则目前没有覆盖所有焊盘及实际铺铜。
 
@@ -61,7 +62,7 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 
 已有 `via_hole_spacing` 检查过孔与过孔的孔壁间距，采用已核实的[嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide) 0.254 mm；已有 `pth_hole_spacing` 检查含插件孔的孔对，沿用0.45 mm。本次保留现有算法与阈值，仅补结构化证据和回归测试。实测值为中心距减两个孔半径，同网也检查，每对只输出一次。既有 `object`、`location`、`measured_mm`、`threshold_mm`、`source` 外，新增 `objects` 数组，各项包含 `object_id`、中心坐标 `location`、孔径 `hole_diameter_mm`。模型未保留过孔/焊盘原生 ID，图元 ID 使用现有 `via:<索引>`、`pad:<索引>`，可对应 Board 列表。
 
-新增 `drill_to_board_edge`（warning）检查正孔径过孔及焊盘的孔壁到闭合板框的最近距离，与既有铜盘边检查 `via_board_edge` 独立。未取得可核实的官方孔壁专用数值（本次官方网页访问被拒），因此**近似借用现有 copper_to_board_edge 阈值，待核实，非官方钻孔制造限值**：默认 CNC 0.3 mm、V割0.4 mm；运行时优先复用该铜边规则解析后的阈值，含自定义配置。若自定义规则中无铜边规则，则使用本条自身阈值。来源标记 `approximation:copper_to_board_edge`，官方页面仅作为 `reference_url`，并附 `approximation` 与中文说明。
+新增 `drill_to_board_edge`（warning）检查正孔径过孔及焊盘的孔壁到闭合板框的最近距离，与既有铜盘边检查 `via_board_edge` 独立。未取得可核实的官方孔壁专用数值（本次 curl 抓取可访问页面，但未找到孔壁到板边专用数值），因此**近似借用现有 copper_to_board_edge 阈值，待核实，非官方钻孔制造限值**：默认 CNC 0.3 mm、V割0.4 mm；运行时优先复用该铜边规则解析后的阈值，含自定义配置。若自定义规则中无铜边规则，则使用本条自身阈值。来源标记 `approximation:copper_to_board_edge`，官方页面仅作为 `reference_url`，并附 `approximation` 与中文说明。
 
 孔壁距按孔中心到板框线段距离减孔半径计算，不使用铜盘外径；中心在板外或内洞中时中心距取负，确保板外孔也告警。证据包含 `object_id`、孔中心 `location`、`hole_diameter_mm`、最近板边线段端点 `edge_segment_mm`、实测和阈值。支持闭合路径拼接、内洞及多板岛；没有闭合板框则跳过。所有钻孔按圆孔处理，槽孔形状、方向、孔壁镀铜和盲埋孔跨度尚未建模；含焊盘孔的间距结果附圆孔近似说明。未标记类型的内框不能解释为独立内槽工艺规则。
 

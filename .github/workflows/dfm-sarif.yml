@@ -1,0 +1,38 @@
+name: DFM SARIF demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  demo-sarif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dfm-agent
+        run: python -m pip install -e .
+      - name: Generate and validate demo SARIF
+        run: |
+          python -m dfm_agent try --format eprj3 -o out
+          python -m dfm_agent check out/demo.eprj3 --format sarif > dfm.sarif || true
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          sarif = json.loads(Path("dfm.sarif").read_text(encoding="utf-8"))
+          assert sarif["runs"] and sarif["runs"][0]["results"], "SARIF has no results"
+          PY
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: dfm.sarif
+          category: dfm-agent-demo

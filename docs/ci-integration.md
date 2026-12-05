@@ -1,6 +1,7 @@
 # 在硬件仓库中接入 SARIF
 
 以下是供硬件仓库采用的 GitHub Actions 示例，未在其他仓库验证。
+本仓库另有 `.github/workflows/dfm-sarif.yml`，在 push/PR 到 main 时生成演示工程并上传 SARIF。
 将工作流保存为硬件仓库的 `.github/workflows/dfm.yml`，并把 `hardware/board.eprj3`
 替换为该仓库中的实际工程相对路径。示例从本项目 Git 仓库安装；需要可复现构建时，
 可在安装 URL 后追加 `@<提交 SHA>` 固定版本。
