@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -78,8 +79,8 @@ def _violations(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
     if payload is None:
         return []
     result = []
-    for _, board_result in _board_check_results(payload):
-        result.extend(item for item in board_result.get("violations", []) if isinstance(item, dict))
+    for index, (_, board_result) in enumerate(_board_check_results(payload)):
+        result.extend(dict(item, _pcb=index) for item in board_result.get("violations", []) if isinstance(item, dict))
     return result
 
 
@@ -96,17 +97,27 @@ def _actions(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
     if payload is None:
         return []
     result = []
-    for _, board_result in _board_fix_results(payload):
+    for index, (_, board_result) in enumerate(_board_fix_results(payload)):
         verification = board_result.get("verification", {})
+        rejected = {
+            (item.get("action"), item.get("target")): item.get("reason", "写回被拒，需人工复核")
+            for item in board_result.get("writeback", {}).get("manual_actions", [])
+        }
         for action in verification.get("actions", []):
             if not isinstance(action, dict):
                 continue
-            result.append(dict(action))
+            action = dict(action, _pcb=index)
+            reason = rejected.get((action.get("action"), action.get("target")))
+            if reason:
+                action.update(status="manual_review", reason=reason)
+            result.append(action)
     return result
 
 
 def _rule_for_action(action: dict[str, Any], findings: list[dict[str, Any]], used: Counter[tuple[str, str]]) -> str:
     action_name = action.get("action")
+    if action.get("rule_id"):
+        return str(action["rule_id"])
     mapped = ACTION_RULES.get(str(action_name))
     target = str(action.get("target", ""))
     tier = str(action.get("tier", ""))
@@ -115,15 +126,11 @@ def _rule_for_action(action: dict[str, Any], findings: list[dict[str, Any]], use
         used[key] += 1
         return mapped
     for finding in findings:
+        if finding.get("_pcb") != action.get("_pcb") or str(finding.get("object", "")) != target:
+            continue
         rule_id = str(finding.get("rule_id", "unknown"))
         key = (rule_id, target)
         if key not in used and str(finding.get("tier", "")) == tier:
-            used[key] += 1
-            return rule_id
-    for finding in findings:
-        rule_id = str(finding.get("rule_id", "unknown"))
-        key = (rule_id, target)
-        if key not in used:
             used[key] += 1
             return rule_id
     return "unknown"
@@ -140,7 +147,8 @@ def _summarize_actions(
     manual: list[dict[str, str]] = []
     used: Counter[tuple[str, str]] = Counter()
     unresolved = Counter(
-        (str(item.get("rule_id", "unknown")), str(item.get("object", ""))) for item in after_findings or []
+        (item.get("_pcb"), str(item.get("rule_id", "unknown")), str(item.get("object", "")))
+        for item in after_findings or []
     )
     for action in actions:
         rule_id = _rule_for_action(action, before_findings, used)
@@ -150,7 +158,7 @@ def _summarize_actions(
         if not writeback_supported:
             manual.append({"rule_id": rule_id, "target": target, "reason": "旧版 .epro 不支持写回；候选未落盘"})
         elif status == "applied":
-            key = (rule_id, target)
+            key = (action.get("_pcb"), rule_id, target)
             if after_findings is None:
                 manual.append({"rule_id": rule_id, "target": target, "reason": "副本未完成复检，未确认已修复"})
             elif unresolved[key]:
@@ -174,6 +182,43 @@ def _find_project_files(inputs: list[Path]) -> list[Path]:
         else:
             raise ValueError(f"不是支持的工程文件或目录：{item}")
     return sorted(found, key=lambda path: (path.name.casefold(), str(path)))
+
+
+def _select_boards(paths: list[Path], selectors: list[str] | None) -> list[Path]:
+    """Select filename number prefixes, accepting 01 02, 01,02 and 01-08."""
+    if selectors is None:
+        return paths
+    requested: set[str] = set()
+    for token in selectors:
+        for part in token.split(","):
+            bounds = part.split("-")
+            if len(bounds) not in (1, 2) or not all(value.isdigit() for value in bounds):
+                raise ValueError(f"无效板号：{part}")
+            start, end = int(bounds[0]), int(bounds[-1])
+            if not 1 <= start <= end <= 99:
+                raise ValueError(f"无效板号范围：{part}")
+            requested.update(f"{value:02d}" for value in range(start, end + 1))
+    selected = [path for path in paths if path.name.split("-", 1)[0] in requested]
+    missing = requested - {path.name.split("-", 1)[0] for path in selected}
+    if missing:
+        raise ValueError("未找到板号：" + ", ".join(sorted(missing)))
+    return selected
+
+
+def run_projects(paths: list[Path], temp_dir: Path, jobs: int = 1) -> list[dict[str, Any]]:
+    """Run independent projects concurrently, preserving input order and isolated copies."""
+    if jobs < 1:
+        raise ValueError("--jobs 必须至少为 1")
+
+    def run(item: tuple[int, Path]) -> dict[str, Any]:
+        index, path = item
+        print(f"开始：{path.name}", file=sys.stderr, flush=True)
+        result = run_project(path, temp_dir / str(index))
+        print(f"结束：{path.name}；{result['status']}；{result['elapsed_seconds']:.2f}s", file=sys.stderr, flush=True)
+        return result
+
+    with ThreadPoolExecutor(max_workers=jobs) as executor:
+        return list(executor.map(run, enumerate(paths)))
 
 
 def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
@@ -206,6 +251,7 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
         "完成"
         if check_error is None
         and fix_error is None
+        and digest_before == digest_after
         and (not supported or (output.is_file() and after_error is None))
         else "失败"
     )
@@ -244,7 +290,10 @@ def _md(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def render_markdown(results: list[dict[str, Any]], sample_root: Path, run_date: date | None = None) -> str:
+def render_markdown(
+    results: list[dict[str, Any]], sample_root: Path, run_date: date | None = None,
+    *, jobs: int = 1, elapsed_seconds: float | None = None,
+) -> str:
     run_date = run_date or date.today()
     lines = [
         "# 真实工程离线修复报告",
@@ -260,29 +309,39 @@ def render_markdown(results: list[dict[str, Any]], sample_root: Path, run_date: 
         "",
         "## 工程汇总",
         "",
+        "修复前后以违规条数计，括号内为 below_limit / below_recommended；使用 CLI 默认 auto/standard/1oz/cnc，"
+        "不限自动试算数量。一个工程内的全部 PCB 合并计数，成功项只计写入副本且复检消除目标违规的动作。",
+        "人工项为修复动作中的人工复核、回滚或写回被拒项；原因按原始文本聚合，每工程列前三。",
+        "",
         (
-            "| 工程 | 写回 / 复检 | 修前 below_limit / below_recommended | "
-            "修后 below_limit / below_recommended | 自动修复规则及数量 | 转人工 | 原工程 SHA-256 一致 | 耗时 |"
+            "| 板子 | 格式 | 修复前 | 修复后 | 成功写回项 | 人工项 Top 原因 | 原文件 SHA-256 是否不变 | 耗时 |"
         ),
-        "| --- | --- | ---: | ---: | --- | ---: | --- | ---: |",
+        "| --- | --- | ---: | --- | --- | --- | --- | ---: |",
     ]
     for result in results:
         before = (
-            f"{_tier_total(result['before_counts'], 'below_limit')} / "
-            f"{_tier_total(result['before_counts'], 'below_recommended')}"
+            f"{result['before_total']}（{_tier_total(result['before_counts'], 'below_limit')} / "
+            f"{_tier_total(result['before_counts'], 'below_recommended')}）"
         )
         after = (
-            f"{_tier_total(result['after_counts'], 'below_limit')} / "
-            f"{_tier_total(result['after_counts'], 'below_recommended')}"
+            f"{result['after_total']}（{_tier_total(result['after_counts'], 'below_limit')} / "
+            f"{_tier_total(result['after_counts'], 'below_recommended')}）；{result['writeback_status']}"
             if result["after_counts"] is not None
-            else "— (未写回)"
+            else f"— (未写回)；{result['writeback_status']}"
         )
         fixed = ", ".join(f"`{rule}` {count}" for rule, count in result["auto_fixed"].items()) or "0"
+        fixed = f"{sum(result['auto_fixed'].values())} 项：{fixed}" if result["auto_fixed"] else "0"
+        reasons = Counter(item["reason"] for item in result["manual"])
+        manual = f"共 {len(result['manual'])} 项；" + "；".join(
+            f"{_md(reason)} ×{count}" for reason, count in reasons.most_common(3)
+        )
         intact = "是" if result["source_unchanged"] else "否"
         lines.append(
-            f"| `{_md(result['path'].name)}` | {_md(result['writeback_status'])} | {before} | {after} | "
-            f"{fixed} | {len(result['manual'])} | {intact} | {result['elapsed_seconds']:.2f}s |"
+            f"| `{_md(result['path'].name)}` | `{result['path'].suffix.lower()}` | {before} | {after} | "
+            f"{fixed} | {manual} | {intact} | {result['elapsed_seconds']:.2f}s |"
         )
+    if elapsed_seconds is not None:
+        lines.extend(["", f"本批工程并行数：{jobs}；整批墙钟耗时：{elapsed_seconds:.2f}s（逐工程耗时包含并行竞争）。"])
     lines.extend(
         [
             "",
@@ -303,8 +362,8 @@ def render_markdown(results: list[dict[str, Any]], sample_root: Path, run_date: 
         for rule_id in sorted(rule_ids):
             before = result["before_counts"].get(rule_id, {})
             after = (result["after_counts"] or {}).get(rule_id, {})
-            after_limit = after.get("below_limit", "—") if result["after_counts"] is not None else "—"
-            after_recommended = after.get("below_recommended", "—") if result["after_counts"] is not None else "—"
+            after_limit = after.get("below_limit", 0) if result["after_counts"] is not None else "—"
+            after_recommended = after.get("below_recommended", 0) if result["after_counts"] is not None else "—"
             lines.append(
                 f"| `{_md(result['path'].name)}` | `{_md(rule_id)}` | "
                 f"{before.get('below_limit', 0)} | {before.get('below_recommended', 0)} | "
@@ -334,7 +393,7 @@ def render_markdown(results: list[dict[str, Any]], sample_root: Path, run_date: 
             "复现本批实地运行：",
             "",
             "```bash",
-            "python scripts/field_fix_report.py /workspace/work/fieldtest --output docs/field-fix.md",
+            f"python scripts/field_fix_report.py {sample_root} --jobs {jobs} --output docs/field-fix.md",
             "```",
             "",
         ]
@@ -346,19 +405,29 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("projects", nargs="+", type=Path, help="工程文件或包含工程文件的目录")
     parser.add_argument("-o", "--output", type=Path, default=Path("docs/field-fix.md"), help="Markdown 报告路径")
+    parser.add_argument("--boards", nargs="+", help="按文件名前缀过滤工程，如 01 02、01,02 或 01-08")
+    parser.add_argument("--jobs", type=int, default=1, help="同时处理的工程数，默认 1；工程内全部 PCB 一起处理")
     args = parser.parse_args()
     try:
-        paths = _find_project_files(args.projects)
+        if args.jobs < 1:
+            raise ValueError("--jobs 必须至少为 1")
+        paths = _select_boards(_find_project_files(args.projects), args.boards)
         if not paths:
             raise ValueError("输入目录中没有 .eprj2、.epro2 或 .epro 工程")
         output_path = args.output.expanduser()
         if not output_path.is_absolute():
             output_path = REPO_ROOT / output_path
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        if output_path.resolve() in paths:
+            raise ValueError("报告路径不能覆盖原工程")
+        started = time.perf_counter()
         with tempfile.TemporaryDirectory(prefix="dfm-field-fix-", dir="/tmp") as temporary:
             temp_dir = Path(temporary)
-            results = [run_project(path, temp_dir) for path in paths]
-        report = render_markdown(results, args.projects[0].expanduser().resolve())
+            results = run_projects(paths, temp_dir, args.jobs)
+        report = render_markdown(
+            results, args.projects[0].expanduser().resolve(),
+            jobs=args.jobs, elapsed_seconds=time.perf_counter() - started,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(report, encoding="utf-8")
         print(f"Wrote {output_path}")
         return 1 if any(result["status"] != "完成" for result in results) else 0
