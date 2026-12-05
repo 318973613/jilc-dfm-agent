@@ -200,7 +200,9 @@ def _select_boards(paths: list[Path], selectors: list[str] | None) -> list[Path]
     return selected
 
 
-def run_projects(paths: list[Path], temp_dir: Path, jobs: int = 1) -> list[dict[str, Any]]:
+def run_projects(
+    paths: list[Path], temp_dir: Path, jobs: int = 1, *, accept_moves: bool = False,
+) -> list[dict[str, Any]]:
     """Run independent projects concurrently, preserving input order and isolated copies."""
     if jobs < 1:
         raise ValueError("--jobs 必须至少为 1")
@@ -208,7 +210,8 @@ def run_projects(paths: list[Path], temp_dir: Path, jobs: int = 1) -> list[dict[
     def run(item: tuple[int, Path]) -> dict[str, Any]:
         index, path = item
         print(f"开始：{path.name}", file=sys.stderr, flush=True)
-        result = run_project(path, temp_dir / str(index))
+        options = {"accept_moves": True} if accept_moves else {}
+        result = run_project(path, temp_dir / str(index), **options)
         print(f"结束：{path.name}；{result['status']}；{result['elapsed_seconds']:.2f}s", file=sys.stderr, flush=True)
         return result
 
@@ -216,7 +219,44 @@ def run_projects(paths: list[Path], temp_dir: Path, jobs: int = 1) -> list[dict[
         return list(executor.map(run, enumerate(paths)))
 
 
-def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
+def run_project(path: Path, temp_dir: Path, *, accept_moves: bool = False) -> dict[str, Any]:
+    """Keep default results and optionally compare a separately confirmed-move copy."""
+    if not accept_moves:
+        return _run_project(path, temp_dir)
+    started = time.perf_counter()
+    result = _run_project(path, temp_dir / "default")
+    moves = _run_project(path, temp_dir / "accepted-moves", accept_moves=True)
+    result["moves"] = moves
+    result["elapsed_seconds"] = time.perf_counter() - started
+    result["source_sha256_after"] = moves["source_sha256_after"]
+    result["source_unchanged"] = (
+        result["source_unchanged"] and moves["source_unchanged"]
+        and result["source_sha256_before"] == result["source_sha256_after"]
+    )
+    if moves["status"] != "完成" or not result["source_unchanged"]:
+        result["status"] = "失败"
+    return result
+
+
+def _move_rejections(payload: dict[str, Any]) -> dict[str, int]:
+    # Failed moves retain action="manual_review". Match the suggestions actually
+    # attempted by apply_plan, scoped to PCB, rather than counting all manual work.
+    eligible = {
+        (index, item.get("rule_id"), item.get("object"))
+        for index, (_, board) in enumerate(_board_fix_results(payload))
+        for item in board.get("manual_suggestions", board.get("plan", {}).get("manual_suggestions", []))
+        if item.get("status") == "computed"
+        and item.get("rule_id") in {"copper_to_board_edge", "drill_to_board_edge"}
+    }
+    return dict(Counter(
+        str(action.get("reason") or "位移被拒，需人工复核")
+        for action in _actions(payload)
+        if (action["_pcb"], action.get("rule_id"), action.get("target")) in eligible
+        and action.get("status") != "applied"
+    ))
+
+
+def _run_project(path: Path, temp_dir: Path, *, accept_moves: bool = False) -> dict[str, Any]:
     """Check, apply to an external copy, and compare recheck results."""
     path = path.expanduser().resolve()
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -231,7 +271,8 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
     after_error = None
     no_safe_actions = False
     if check_error is None:
-        fix_payload, fix_error = _run_cli("fix", str(path), "--apply", "-o", str(output), "--format", "json")
+        flags = ("--accept-moves",) if accept_moves else ()
+        fix_payload, fix_error = _run_cli("fix", str(path), "--apply", "-o", str(output), "--format", "json", *flags)
         if fix_error is None:
             if output.is_file():
                 check_after_payload, after_error = _run_cli("check", str(output), "--format", "json")
@@ -265,7 +306,7 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
         writeback_status = "副本已复检"
     else:
         writeback_status = "副本未生成或复检失败"
-    return {
+    result = {
         "path": path,
         "status": status,
         "writeback_status": writeback_status,
@@ -282,6 +323,9 @@ def run_project(path: Path, temp_dir: Path) -> dict[str, Any]:
         "errors": [error for error in (check_error, fix_error, after_error) if error],
         "copy_created": output.is_file(),
     }
+    if accept_moves:
+        result["rejected_reasons"] = _move_rejections(fix_payload) if fix_payload is not None else None
+    return result
 
 
 def _tier_total(counts: dict[str, dict[str, int]] | None, tier: str) -> int | None:
@@ -292,6 +336,51 @@ def _tier_total(counts: dict[str, dict[str, int]] | None, tier: str) -> int | No
 
 def _md(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _render_moves(results: list[dict[str, Any]]) -> list[str]:
+    moves = [result["moves"] for result in results]
+    total = (
+        str(sum(item["after_total"] for item in moves))
+        if all(item["after_total"] is not None for item in moves) else "未完整取得"
+    )
+    reasons: Counter[str] = Counter()
+    for item in moves:
+        reasons.update(item["rejected_reasons"] or {})
+    rejected = (
+        str(sum(reasons.values()))
+        if all(item["rejected_reasons"] is not None for item in moves) else "未完整取得"
+    )
+    lines = [
+        "", "## 确认建议位移（需人工确认，非默认）", "",
+        f"确认位移后违规总数：{total}；被闸门拒绝的位移数：{rejected}。",
+        "两种模式分别从原工程执行 fix --apply；本节额外启用 --accept-moves，仍执行连通性、板框、"
+        "新增违规与写回闸门，并以副本复检计数。未生成副本且写回器确认无可写动作时沿用修前计数。",
+        "拒绝数按 CLI 实际尝试的已计算板边位移建议逐动作统计（同一目标不同规则分别计数），"
+        "包含验证回滚与写回拒绝；无法计算或 CLI 不支持执行的建议不计入拒绝数。", "",
+        "| 工程 | 默认后违规 | 确认位移后违规 | 被拒位移数 | 拒绝原因分布（全部） | 状态 |",
+        "| --- | ---: | ---: | ---: | --- | --- |",
+    ]
+    for result, item in zip(results, moves, strict=True):
+        counts = item["rejected_reasons"]
+        count = sum(counts.values()) if counts is not None else "未取得"
+        distribution = "；".join(f"{_md(reason)} ×{n}" for reason, n in (counts or {}).items())
+        if not distribution:
+            distribution = "无" if counts is not None else "未取得"
+        default = result["after_total"] if result["after_total"] is not None else "未取得"
+        after = item["after_total"] if item["after_total"] is not None else "未取得"
+        lines.append(
+            f"| `{_md(result['path'].name)}` | {default} | {after} | {count} | {distribution} | "
+            f"{item['status']}；{item['writeback_status']} |"
+        )
+    lines.extend(["", "### 位移拒绝原因总分布", "", "| 原因 | 数量 |", "| --- | ---: |"])
+    lines.extend(f"| {_md(reason)} | {count} |" for reason, count in reasons.most_common())
+    if not reasons:
+        lines.append(f"| {'无' if rejected == '0' else '未完整取得'} | {rejected} |")
+    for item in moves:
+        for error in item["errors"]:
+            lines.append(f"- `{_md(item['path'].name)}` 确认位移模式错误：{_md(error)}")
+    return lines
 
 
 def render_markdown(
@@ -395,6 +484,9 @@ def render_markdown(
         lines.extend(f"| {_md(reason)} | {count} |" for reason, count in reason_counts.most_common(5))
     else:
         lines.append("没有转人工动作。")
+    has_moves = any("moves" in result for result in results)
+    if has_moves:
+        lines.extend(_render_moves(results))
     lines.extend(["", "## 原工程完整性与运行错误", ""])
     for result in results:
         unchanged = "一致" if result["source_unchanged"] else "不一致"
@@ -413,7 +505,9 @@ def render_markdown(
             "复现本批实地运行：",
             "",
             "```bash",
-            f"python scripts/field_fix_report.py {sample_root} --jobs {jobs} --output docs/field-fix.md",
+            f"python scripts/field_fix_report.py {sample_root} --jobs {jobs}"
+            + (" --accept-moves --output /workspace/work/field-fix-moves.md" if has_moves
+               else " --output docs/field-fix.md"),
             "```",
             "",
         ]
@@ -427,6 +521,9 @@ def main() -> int:
     parser.add_argument("-o", "--output", type=Path, default=Path("docs/field-fix.md"), help="Markdown 报告路径")
     parser.add_argument("--boards", nargs="+", help="按文件名前缀过滤工程，如 01 02、01,02 或 01-08")
     parser.add_argument("--jobs", type=int, default=1, help="同时处理的工程数，默认 1；工程内全部 PCB 一起处理")
+    parser.add_argument(
+        "--accept-moves", action="store_true", help="额外比较确认建议位移后的结果（需人工确认，非默认）",
+    )
     args = parser.parse_args()
     try:
         if args.jobs < 1:
@@ -442,7 +539,7 @@ def main() -> int:
         started = time.perf_counter()
         with tempfile.TemporaryDirectory(prefix="dfm-field-fix-", dir="/tmp") as temporary:
             temp_dir = Path(temporary)
-            results = run_projects(paths, temp_dir, args.jobs)
+            results = run_projects(paths, temp_dir, args.jobs, accept_moves=args.accept_moves)
         report = render_markdown(
             results, args.projects[0].expanduser().resolve(),
             jobs=args.jobs, elapsed_seconds=time.perf_counter() - started,
