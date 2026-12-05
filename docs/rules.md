@@ -1,5 +1,7 @@
 # 规则与工艺档位
 
+使用 `dfm-agent rules` 查看默认规则中文表格，无需工程文件；例如 `dfm-agent rules --profile 4layer --edge vcut --format json` 可导出结构化目录。`--profile` 支持 `2layer|4layer|6layer`（默认 `2layer`），`--edge` 支持 `cnc|vcut`（默认 `cnc`），`--format` 支持 `text|json`（默认 `text`）；采用 standard / 1oz 基线，从 `dfm_agent/rules/jlc_default.json` 读取并解析当前档位阈值，列出规则 ID、中文名、阈值及单位、严重级别、来源分类与原始来源、默认启用状态和自动修复能力。来源沿用现有核实记录，区分已核实官方链接、unverified 启发式和近似待核实；几何/经验来源不标成官方限值，备注保留近似说明。锐角阈值以度显示且默认关闭；过孔焊环同时列出名义焊环与最小外径。自动修复能力表示支持安全试算，实际动作仍须通过间距及连接校验。
+
 ## keepout_violation（禁止区域）
 
 默认启用，所有工艺档位均为 error。出处为官方 [PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域)，禁止类型及旧数组/V3 字符串兼容见 [parser.md](parser.md)。同层或层 12 多层对象与区域相交即报错，含边界接触；复杂多边形内洞不属于禁区。输出包含 `object_id`、`region_id`、`object_type`、`source`，以及可定位的 `object` 字符串。

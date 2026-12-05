@@ -6,7 +6,84 @@ from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
 from dfm_agent.parser import parse as _parse_project
 from dfm_agent.parser import parse_all as _parse_project_all
-from dfm_agent.rules.engine import check, resolve_profile
+from dfm_agent.rules.engine import check, load_rules, resolve_profile
+
+_RULE_NAMES = {
+    "solder_mask_bridge": "阻焊桥宽度",
+    "silk_outside_board": "丝印超出板框",
+    "silk_on_board_edge": "丝印到板边间距",
+    "keepout_violation": "禁止区域侵入",
+    "min_track_width": "最小线宽",
+    "min_clearance": "最小线距",
+    "min_via_hole": "最小过孔孔径",
+    "min_via_annular_ring": "最小过孔焊环（名义值）",
+    "min_silk_width": "最小丝印笔画宽度",
+    "min_silk_height": "最小丝印字高",
+    "copper_to_board_edge": "铜到板边间距",
+    "via_hole_spacing": "过孔孔壁间距",
+    "pth_hole_spacing": "插件孔孔壁间距",
+    "pad_track_clearance": "焊盘到走线间距",
+    "silk_pad_overlap": "丝印到焊盘间距",
+    "drill_to_board_edge": "钻孔孔壁到板边间距",
+    "via_board_edge": "过孔铜盘到板边间距",
+    "acute_trace_angle": "走线锐角筛查",
+    "isolated_short_trace": "孤立短线筛查",
+    "min_pth_annular_ring": "最小插件孔焊环",
+}
+
+
+def _rule_catalog(profile, edge):
+    from dfm_agent.fix.planner import AUTO_RULES
+
+    _, selected = load_rules(profile=profile, edge=edge)
+    rows = []
+    for rule in selected:
+        source = rule["source_url"]
+        if source.startswith("approximation:"):
+            status = "近似待核实"
+        elif source.startswith("https://"):
+            status = "已核实官方链接"
+        else:
+            status = "unverified 启发式"
+        row = {
+            "id": rule["id"],
+            "name": _RULE_NAMES[rule["id"]],
+            "threshold": rule["threshold_mm"],
+            "unit": "°" if rule["kind"] == "acute_angle" else "mm",
+            "severity": rule["severity"],
+            "source_status": status,
+            "source_url": source,
+            "default_enabled": rule["kind"] != "acute_angle",
+            "auto_fix": rule["id"] in AUTO_RULES,
+            "note": rule.get("note", ""),
+        }
+        if "reference_url" in rule:
+            row["reference_url"] = rule["reference_url"]
+        if "min_diameter_mm" in rule:
+            row["min_diameter_mm"] = rule["min_diameter_mm"]
+        rows.append(row)
+    return {"profile": profile, "edge": edge, "copper": "1oz", "rules": rows}
+
+
+def _rules_text(catalog):
+    lines = [
+        f"规则目录（{catalog['profile']} / {catalog['edge']} / 1oz）",
+        "| 规则 ID | 中文名 | 阈值与单位 | 严重级别 | 来源 | 默认启用 | 可自动修复 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in catalog["rules"]:
+        threshold = f"{row['threshold']:g} {row['unit']}"
+        if "min_diameter_mm" in row:
+            threshold += f"（最小外径 {row['min_diameter_mm']:g} mm）"
+        source = f"{row['source_status']}：{row['source_url']}"
+        lines.append(
+            f"| {row['id']} | {row['name']} | {threshold} | "
+            f"{'错误' if row['severity'] == 'error' else '警告'}（{row['severity']}） | "
+            f"{source} | {'是' if row['default_enabled'] else '否'} | {'是' if row['auto_fix'] else '否'} |"
+        )
+    lines.append("自动修复表示支持安全试算，实际动作须通过间距及连接校验；来源分类沿用现有规则核实记录。")
+    lines.extend(f"{row['id']}：{row['note']}" for row in catalog["rules"] if row["note"])
+    return "\n".join(lines)
 
 
 def parse(path):
@@ -237,10 +314,16 @@ def _main():
     p_try = sub.add_parser("try", help="离线生成演示工程并体验检查、修复、预览与报告全流程")
     p_try.add_argument("-o", "--output", default="out", help="演示输出目录（默认 out/）")
     p_try.add_argument("--format", choices=["eprj2", "eprj3"], default="eprj2", help="演示工程格式（默认 eprj2）")
-    p_stats = sub.add_parser("stats")
+    p_rules = sub.add_parser("rules", help="列出规则阈值、来源、默认启用状态与自动修复能力")
+    p_rules.add_argument(
+        "--profile", choices=["2layer", "4layer", "6layer"], default="2layer", help="工艺档位（默认 2layer）"
+    )
+    p_rules.add_argument("--edge", choices=["cnc", "vcut"], default="cnc", help="板边工艺（默认 cnc）")
+    p_rules.add_argument("--format", choices=["text", "json"], default="text", help="输出格式（默认中文表格 text）")
+    p_stats = sub.add_parser("stats", help="统计工程图元数量、层数与最小尺寸")
     p_stats.add_argument("project")
     p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
-    p_check = sub.add_parser("check")
+    p_check = sub.add_parser("check", help="按工艺规则离线检查工程并输出违规")
     p_check.add_argument("project")
     p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_check.add_argument("--rules")
@@ -250,7 +333,7 @@ def _main():
     p_check.add_argument(
         "--process", choices=["standard", "fpc"], default="standard", help="板厂工艺；FPC 采用嘉立创柔性板线宽/线距限值"
     )
-    p_fix = sub.add_parser("fix")
+    p_fix = sub.add_parser("fix", help="安全试算修复，可写入工程副本并复检")
     p_fix.add_argument("project")
     p_fix.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
     p_fix.add_argument("--dry-run", action="store_true", help="仅试算，不写回（默认）")
@@ -274,15 +357,15 @@ def _main():
             default="json",
             help="输出格式；text 为中文摘要，json 保留完整明细（默认）",
         )
-    p_agent = sub.add_parser("agent")
+    p_agent = sub.add_parser("agent", help="用自然语言请求检查并生成智能解读报告")
     p_agent.add_argument("project")
     p_agent.add_argument("request")
     p_agent.add_argument("--api", choices=["chat", "responses"], default="chat")
-    p_bom = sub.add_parser("bom")
+    p_bom = sub.add_parser("bom", help="提取物料清单并检查本地元件快照")
     p_bom.add_argument("source")
     p_bom.add_argument("--snapshot", default="data/jlc_parts_snapshot.csv")
     p_bom.add_argument("--output")
-    p_desktop = sub.add_parser("desktop")
+    p_desktop = sub.add_parser("desktop", help="启动桌面界面查看工程与检查结果")
     p_desktop.add_argument("project")
     p_desktop.add_argument("--dry-run", action="store_true")
     p_render = sub.add_parser("render", help="生成 SVG 几何预览")
@@ -318,6 +401,10 @@ def _main():
         )
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
     args = parser.parse_args()
+    if args.command == "rules":
+        catalog = _rule_catalog(args.profile, args.edge)
+        print(json.dumps(catalog, ensure_ascii=False, indent=2) if args.format == "json" else _rules_text(catalog))
+        return
     if args.command == "try":
         from dfm_agent.quickstart import run_quickstart
 

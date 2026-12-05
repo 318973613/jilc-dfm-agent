@@ -1,9 +1,39 @@
-from copy import deepcopy
+from copy import copy, deepcopy
 
 from dfm_agent.fix.planner import LIMIT_REASON, _CheckedPlan, _pad_resize_has_clearance, validate_limit
+from dfm_agent.models import Track, Via
 from dfm_agent.rules.engine import check
 
 from .incremental import IncrementalCheck, connectivity, resized
+
+
+def _copy_board(board):
+    """Fast-copy plain track/via records; deepcopy everything else as before."""
+    memo = {}
+
+    def immutable(value):
+        return type(value) in (str, int, float, bool, type(None)) or (
+            type(value) is tuple and all(type(item) in (int, float) for item in value)
+        )
+
+    for obj in (*board.tracks, *board.vias):
+        if type(obj) not in (Track, Via) or id(obj) in memo:
+            continue
+        if type(obj) is Track and type(obj.points) is not list:
+            continue
+        values = vars(obj)
+        if not all(
+            immutable(value)
+            or (key == "points" and type(value) is list and all(immutable(point) for point in value))
+            for key, value in values.items()
+        ):
+            continue
+        cloned = copy(obj)
+        memo[id(obj)] = cloned
+        if type(obj) is Track:
+            # Preserve aliases while isolating the mutable point collection.
+            cloned.points = memo.setdefault(id(obj.points), obj.points.copy())
+    return deepcopy(board, memo)
 
 
 def apply_plan(
@@ -19,7 +49,7 @@ def apply_plan(
     _report=None,
 ):
     validate_limit(max_auto_actions)
-    working = deepcopy(board)
+    working = _copy_board(board)
     if _report is None and isinstance(fix_plan, _CheckedPlan):
         _report = fix_plan.initial_report(board, (rules_path, layers, copper, profile, edge, process))
     initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))[
