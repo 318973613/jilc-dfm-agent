@@ -1,0 +1,92 @@
+"""Item-level writeback rejection and bounded restaging from the original."""
+
+from functools import wraps
+
+from dfm_agent.fix.planner import gate_reason, new_violations
+from dfm_agent.fix.via_clearance import verify_written_vias
+
+
+class _RejectedItems(ValueError):
+    def __init__(self, key, failures):
+        self.key = key
+        self.failures = failures
+        super().__init__("；".join(reason for _, reason in failures))
+
+
+def retry_writeback(write):
+    @wraps(write)
+    def wrapped(source, output, board_results, **options):
+        pairs = list(board_results)
+        rejected = {}
+        for attempt in range(4):  # Initial write plus at most three retries.
+            try:
+                published = write(source, output, pairs, **options)
+            except _RejectedItems as exc:
+                for action, reason in exc.failures:
+                    action.update(status="manual_review", reason=reason)
+                    rejected.setdefault(exc.key, []).append(
+                        {"target": action["target"], "action": action["action"], "reason": reason}
+                    )
+                if attempt == 3 or not any(
+                    a.get("status") == "applied"
+                    for _, result in pairs
+                    for a in result["verification"]["actions"]
+                ):
+                    for board, result in pairs:
+                        key = (board.pcb_index, str(board.pcb_id))
+                        result["writeback"] = {"output": None, "manual_actions": rejected.get(key, [])}
+                    raise ValueError(f"写回复检失败，未发布副本（最多重试 3 轮）：{exc}") from exc
+                continue
+            for board, result in pairs:
+                key = (board.pcb_index, str(board.pcb_id))
+                result["writeback"]["manual_actions"].extend(rejected.get(key, []))
+            return published
+        raise AssertionError("unreachable")
+
+    return wrapped
+
+
+def validate_written(key, before, after, actions, check, rule_for_action, options):
+    """Collect attributable failures; structural/unattributable errors fail closed."""
+    rules, layers, copper, profile, edge, process = options
+    report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
+    baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
+    failures = {}
+
+    def reject(action, reason):
+        rule = rule_for_action[action["action"]]
+        failures[id(action)] = (action, f"{rule}：{reason}")
+
+    added = new_violations(baseline["violations"], report["violations"])
+    for finding in added:
+        involved = [a for a in actions if a["target"] in finding["object"].split("/")]
+        if not involved:
+            # A remote finding cannot safely be assigned to an arbitrary action.
+            raise ValueError(gate_reason([finding]))
+        for action in involved:
+            reject(action, gate_reason([finding]))
+    for action in actions:
+        try:
+            verify_written_vias(after, before, [action], rules, layers, copper, profile, edge, process)
+        except ValueError as exc:
+            reject(action, str(exc))
+        expected = rule_for_action[action["action"]]
+        remaining = next(
+            (v for v in report["violations"] if (v["rule_id"], v["object"]) == (expected, action["target"])),
+            None,
+        )
+        if remaining is not None:
+            reason = f"写回复检未消除目标违规：{action['target']} / {expected}"
+            if "measured_mm" not in remaining:
+                raise ValueError(reason + "；复检缺少测量值，无法定位安全回退")
+            reject(action, reason)
+    if failures:
+        raise _RejectedItems(key, list(failures.values()))
+    return report
+
+
+def attach_verified_report(result, report):
+    """Expose the published subset's counts, including items rejected on reparse."""
+    result["verification"].update(
+        violations_after=len(report["violations"]), remaining_violations=report["violations"]
+    )

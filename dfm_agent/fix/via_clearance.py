@@ -14,11 +14,13 @@ from dfm_agent.rules.engine import (
     _same_net,
 )
 
+from .quantization import CLEARANCE_MARGIN_MM, written_mm
+
 
 def via_resize_reason(board, index, diameter, selected, original_diameter=None):
     """Return the first failed proof, or None; never infer fill from a pour outline."""
     via = board.vias[index]
-    radius = diameter / 2
+    radius = written_mm(diameter) / 2
     original_diameter = via.diameter if original_diameter is None else original_diameter
     thresholds = {r["kind"]: r["threshold_mm"] for r in selected}
     clearance = thresholds.get("clearance")
@@ -31,8 +33,13 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
         )
 
     def failure(distance, threshold, label):
-        if distance < threshold - 1e-6:
-            return f"增大后与 {label} 间距 {distance:.6g} < {threshold:.6g} mm"
+        if distance < threshold + CLEARANCE_MARGIN_MM:
+            comparison = (
+                f"{distance:.6g} < {threshold:.6g} mm"
+                if distance < threshold
+                else f"{distance:.6g} mm 未留足推荐值 {threshold:.6g} mm 之外的余量"
+            )
+            return f"增大后与 {label} 间距 {comparison}（写回量化安全余量 {CLEARANCE_MARGIN_MM:g} mm）"
         return None
 
     for i, track in enumerate(board.tracks):
@@ -126,11 +133,12 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
 
 def verify_written_vias(board, before, actions, rules, layers, copper, profile, edge, process):
     """Reprove clearance using reparsed sizes before a writer publishes a copy."""
-    from dfm_agent.rules.engine import load_rules
+    from dfm_agent.rules.engine import load_rules, resolve_profile
 
     actions = [a for a in actions if a["action"] == "increase_via_diameter"]
     if not actions:
         return
+    profile = resolve_profile(board, profile, layers)[0]
     _, selected = load_rules(rules, layers, copper, profile, edge, process)
     for action in actions:
         index = int(action["target"].split(":")[1])

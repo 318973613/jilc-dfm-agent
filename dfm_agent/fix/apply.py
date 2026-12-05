@@ -10,10 +10,11 @@ from dfm_agent.fix.planner import (
     validate_limit,
 )
 from dfm_agent.models import Track, Via
-from dfm_agent.rules.engine import check, load_rules
+from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
+from .quantization import planned_mm
 from .silk_move import silk_move_is_valid
 from .via_clearance import via_resize_reason
 
@@ -60,6 +61,7 @@ def apply_plan(
     tier=None,
 ):
     tier = resolve_tier(tier)
+    profile = resolve_profile(board, profile, layers)[0]
     validate_limit(max_auto_actions)
     working = _copy_board(board)
     if _report is None and isinstance(fix_plan, _CheckedPlan):
@@ -105,6 +107,9 @@ def apply_plan(
         attempted += 1
         target = action["target"]
         try:
+            if kind == "increase_via_diameter":
+                action = dict(action, after=planned_mm(board, action["after"]))
+                result["after"] = action["after"]
             typ, number = target.split(":")
             idx = int(number)
             candidate = resized(working, action)
@@ -196,6 +201,19 @@ def apply_plan(
         for result in results:
             if result["status"] == "applied":
                 result.update(status="manual_review", reason=final_via_reason or gate_reason(added))
+    action_rules = {
+        "widen_track": "min_track_width",
+        "increase_via_diameter": "min_via_annular_ring",
+        "increase_pad_size": "min_pth_annular_ring",
+        "translate_silk": "silk_outside_board",
+        **{action: rule for rule, action in SILK_ACTIONS.items()},
+    }
+    for result in results:
+        rule = result.get("rule_id") or action_rules.get(result["action"])
+        if rule and result["status"] in ("manual_review", "rolled_back"):
+            reason = result.get("reason", "需人工复核")
+            if not reason.startswith(rule + "："):
+                result["reason"] = rule + "：" + reason
     return working, {
         "actions": results,
         "violations_before": len(initial),

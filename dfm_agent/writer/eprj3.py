@@ -15,6 +15,7 @@ from dfm_agent.rules.engine import check, resolve_profile
 
 from .eprj2 import _RULE_FOR_ACTION, _SCALE_MM, _attach_writeback, _object_counts, _safe_destination
 from .epro2 import _patch_property
+from .verification import attach_verified_report, retry_writeback, validate_written
 
 
 def _remaining_targets(board, actions, rules, layers, copper, profile, edge, process):
@@ -113,6 +114,7 @@ def _publish_directory(staged: Path, output: Path, force: bool) -> None:
         shutil.rmtree(backup)
 
 
+@retry_writeback
 def write_applied_actions(
     source,
     output,
@@ -214,30 +216,21 @@ def write_applied_actions(
             (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", ""))): board
             for board in parse_all(staging)
         }
+        verified_reports = {}
         for key, before in baselines.items():
             after = reparsed.get(key)
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
-            report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
-            baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
-            from dfm_agent.fix.planner import gate_reason, new_violations
-
-            added = new_violations(baseline["violations"], report["violations"])
-            if added:
-                raise ValueError(gate_reason(added))
-            from dfm_agent.fix.via_clearance import verify_written_vias
-
-            verify_written_vias(after, before, mapped[key], rules, layers, copper, profile, edge, process)
-            remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
-            for action in mapped[key]:
-                if (_RULE_FOR_ACTION[action["action"]], action["target"]) in remaining:
-                    raise ValueError(f"写回复检未消除目标违规：{action['target']}")
-
+            verified_reports[key] = validate_written(
+                key, before, after, mapped[key], check, _RULE_FOR_ACTION,
+                (rules, layers, copper, profile, edge, process),
+            )
         _publish_directory(staging, output, force)
         staging = None
         for board, result in pairs:
             key = (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", "")))
             _attach_writeback(result, output, skipped[key], "EPRJ3 工程副本已离线复检；请在编辑器中打开并复核。")
+            attach_verified_report(result, verified_reports[key])
         return output
     finally:
         if staging is not None:

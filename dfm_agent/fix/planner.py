@@ -5,6 +5,7 @@ from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
+from .quantization import planned_mm
 from .silk_move import needs_silk_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
 from .via_clearance import via_resize_reason
@@ -19,6 +20,29 @@ AUTO_RULES = {
     "silk_outside_board",
 } | SILK_ACTIONS.keys()
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
+
+
+_MANUAL_REASONS = {
+    "min_clearance": "走线间距修复需要重新布线，不做自动修改",
+    "pad_track_clearance": "焊盘与走线间距修复需要移动焊盘或重新布线，需人工复核网络",
+    "min_via_hole": "增大孔径会改变焊环及钻孔间距，需人工选择过孔规格",
+    "via_hole_spacing": "钻孔间距修复需要移动过孔并重新布线",
+    "pth_hole_spacing": "插件孔间距修复需要调整器件或封装",
+    "solder_mask_bridge": "阻焊桥修复需要调整阻焊开窗或焊盘，需人工确认焊接工艺",
+    "silk_on_board_edge": "丝印靠近板边，需人工确认标识位置和可读性",
+    "silk_pad_overlap": "丝印与焊盘重叠，需人工移动标识并确认可读性",
+    "keepout_violation": "禁布区内存在图元，需人工确认禁布用途并移动或重新布线",
+    "copper_to_board_edge": "铜到板边距离不足，需人工调整铜或板框并复核电气连接",
+    "drill_to_board_edge": "孔到板边距离不足，需人工移动孔并复核连接与机械安装",
+    "via_board_edge": "过孔到板边距离不足，需人工移动过孔并重新布线",
+    "outside_board": "铜图元越出板框，需人工调整板框或重新布线",
+    "acute_trace_angle": "锐角修复需要重新布线并复核连接",
+    "isolated_short_trace": "孤立短线可能是设计意图，删除或连接前需人工确认网络",
+}
+
+
+def manual_reason(rule_id):
+    return rule_id + "：" + _MANUAL_REASONS.get(rule_id, "尚无可验证的自动修改策略，需人工检查该规则对应图元")
 
 
 class _CheckedPlan(dict):
@@ -125,6 +149,7 @@ def plan(
     tier=None,
 ):
     tier = resolve_tier(tier)
+    profile = resolve_profile(board, profile, layers)[0]
     validate_limit(max_auto_actions)
     report = (
         _report
@@ -162,6 +187,7 @@ def plan(
     violations.sort(key=lambda v: tier_rank.get(v.get("tier", "below_recommended"), 1))
     for v in violations:
         item = {
+            "rule_id": v["rule_id"],
             "target": v["object"],
             "before": v["measured_mm"],
             "after": None,
@@ -169,12 +195,12 @@ def plan(
             "tier": v.get("tier", "below_recommended"),
         }
         if tier == "limit" and v.get("tier") != "below_limit":
-            item.update(action="manual_review", reason="保守模式 --tier limit：推荐级项不自动修复")
+            item.update(action="manual_review", reason=v["rule_id"] + "：保守模式 --tier limit：推荐级项不自动修复")
             actions.append(item)
             continue
         if v["rule_id"] in AUTO_RULES:
             if max_auto_actions is not None and attempted >= max_auto_actions:
-                item.update(action="manual_review", reason=LIMIT_REASON)
+                item.update(action="manual_review", reason=v["rule_id"] + "：" + LIMIT_REASON)
                 actions.append(item)
                 deferred += 1
                 continue
@@ -236,7 +262,7 @@ def plan(
         elif v["rule_id"] == "min_via_annular_ring":
             idx = int(v["object"].split(":")[1])
             obj = board.vias[idx]
-            target = obj.hole + 2 * v["threshold_mm"]
+            target = planned_mm(board, obj.hole + 2 * v["threshold_mm"])
             candidate = resized(board, dict(action="increase_via_diameter", target=v["object"], after=target))
             after = verifier.recheck(board, candidate, report["violations"], v["object"])
             added = new_violations(report["violations"], after)
@@ -293,7 +319,9 @@ def plan(
                         reason="建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核",
                     )
         else:
-            item.update(action="manual_review", reason="该违规不在安全自动修复范围")
+            item.update(action="manual_review", reason=manual_reason(v["rule_id"]))
+        if not item["reason"].startswith(v["rule_id"] + "："):
+            item["reason"] = v["rule_id"] + "：" + item["reason"]
         actions.append(item)
     result = {"actions": actions, "manual_suggestions": manual_suggestions(board, report["violations"], actions)}
     if deferred:

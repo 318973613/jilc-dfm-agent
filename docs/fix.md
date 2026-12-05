@@ -37,7 +37,9 @@
 以及 EPRO2/EPRJ3 对应的 `strokeWidth` / `fontSize` 数值 token，单位均转换为 mil；
 文字平移只改 x/y 锚点，线段平移只改 LINE 的起终点坐标。三种格式均支持此副本写回。
 只发布新副本；原工程、非目标 token 和其他文件内容保持不变。
-副本重解析后整板复检，目标必须消失、对象数必须一致、不得新增违规，否则取消输出。
+副本重解析后整板复检，目标必须消失、对象数必须一致、不得新增违规。
+可定位到单项动作的失败先剔除该项并转人工，从原工程重新暂存其余动作；
+最多重试 3 轮。对象数变化、无法归因的新增违规或重试耗尽时取消输出。
 丝印检查仍受现有文本包络估算限制（缺字体、对齐、旋转信息），通过 gate
 代表通过当前规则检查，实际生产前仍需编辑器复核。
 
@@ -223,8 +225,8 @@ python -m pytest tests/test_fix.py -q
 只有部分板框时按已知边段筛查，不能证明完整板内包含关系。
 应用阶段使用累计已接受的几何重跑闸门；最终整板审计另对全部已接受过孔
 重查邻近铜，防止后续线宽动作侵入过孔间距。审计失败撤销本批接受的动作。
-EPRJ2、EPRJ3 和 EPRO2 写回也在副本重解析后按实际尺寸再验证过孔间距，
-失败不发布副本。
+EPRJ2、EPRJ3 和 EPRO2 写回也在副本重解析后按实际尺寸再验证过孔间距；
+单项失败剔除重试，结构或无法归因的安全错误不发布副本。
 
 保守模式：
 
@@ -293,3 +295,88 @@ JSON 往返、无效/缺失轮廓和扩径后边缘冲突；
 `python -m ruff check .` 与 `git diff --check` 通过。
 本轮 `bash scripts/ci_local.sh` 退出 **0**：`941 passed, 23 skipped, 1 warning in 229.03s (0:03:49)`。
 完整日志 `/tmp/dfm-poly-ci.log`；跳过项为脚本主动隔离的外部样本。
+
+
+## 实板写回复检一致性与单项回退（2026-12-05）
+
+基线 `/workspace/work/field-fix-baseline.md` 中 01/04 因单个过孔复检失败而没有副本。
+排查发现两个风险：临界值未预留写回余量；规划由 CLI 自动选择多层板档位，
+但写回过孔独立复检直接把 `profile=None` 交给 `load_rules`，使用了默认两层档位。
+例如 04 的规划采用四层推荐铜间距 0.09 mm，旧写回复检却要求 0.127 mm。
+现规划、应用和写回均先解析实际档位，用户显式指定的档位仍优先。
+
+`fix/quantization.py` 统一尺寸的 mm→mil→12 位小数 token→mm 往返，规划和
+应用按这个实际可写值检查过孔外径，写回器共用同一数值编码函数。
+过孔对邻近铜的安全闸门在规则推荐值之外再留 **0.001 mm（1 µm）**，
+不依赖规则引擎的 1e-6 mm 数值比较容差。临界候选安全证明不足时保留原外径，
+具体指出阻挡网络、图元、测得间距和量化余量，不降低推荐档位以提高通过率。
+板边仍保持原有档位不得升级的策略。
+
+三种写回格式共用逐项复检与有界回退：目标仍存在、过孔铜间距失败、或可归因到
+动作目标的新违规，均将相应动作状态改为 `manual_review`，原因包含原规则 ID
+和失败详情，并加入 `writeback.manual_actions`。每轮从只读原工程重新暂存，
+不会在失败副本上继续打补丁；最多初次尝试加三次重试。其余通过动作发布为新副本，
+`verification.violations_after` 与 `remaining_violations` 采用实际发布副本的复检结果。
+全部动作被拒绝、结构对象数变化、无法归因的新增违规、或重试耗尽时不发布；
+已有输出保留，输入从不覆盖。
+
+丝印原始记录排查结果：
+
+| 实板 | 低于字高极限的原生记录 | 映射方式 |
+|---|---|---|
+| 01（两个 PCB） | 99 条可见 `ATTR Designator`、17 条 `STRING`，共 116 条 | PCB 内 ATTR 的 `fontSize`、STRING 的 `fontSize` |
+| 04 | 11 条可见 `ATTR Designator`，带 `parentId` | 直接改 PCB 属性记录 `fontSize`，不改封装库 |
+
+这些记录在当前解析/写回器中已有安全映射，带父元件 ID 不意味着必须改封装库。
+本轮将其明确纳入回归，覆盖三种容器、PCB 关联属性、同 ID/类型的非 PCB
+封装库属性不得误改。每个字高候选仍经过整板 gate；新增出板、板边或丝印焊盘
+问题时转人工并指出具体新增规则，不能仅凭字高不足就保证扩大安全。
+缺失/非数值 `fontSize`、不可定位的原生记录等写回失败保留具体字段诊断。
+
+人工原因均保留规则 ID；例如
+`min_clearance：走线间距修复需要重新布线，不做自动修改`，
+`pad_track_clearance` 则说明需要移动焊盘或重新布线并复核网络。
+未知自定义规则也明确标识该规则尚无可验证策略，不再输出笼统的“不在范围”。
+
+`tests/test_fix_writeback.py` 新增 18 项回归，覆盖量化临界安全余量、外部计划闸门、
+自动四层档位一致、三种格式的单项间距/目标失败剔除并重写 ATTR、规则原因文案、
+三次重试上限，以及发布副本的实际剩余计数。
+
+### 本轮真实工程验证
+
+只读原样本、输出到 `/tmp`；01/04 输入 SHA-256 与基线完全一致。
+
+| 样本 | 写回与复检 | 原违规 → 剩余违规 | 已写回动作 |
+|---|---|---:|---|
+| 01（两个 PCB 合计） | 成功 | 402 → 52 | 字高 116、过孔焊环 234 |
+| 04 | 成功；独立 `check` 再验 61 条 | 340 → 61 | 字高 11、丝印线宽 3、过孔焊环 265 |
+| 05 | 成功 | 7 → 7 | 无安全自动动作，7 条具体人工原因 |
+| 07 | 成功 | 4 → 3 | 丝印线宽 1；字高受新增出板违规 gate 拒绝 |
+
+04 保留的过孔 `via:91` 靠近异网 3V3 `pour:4`，扩径间距约 -0.084158 mm，
+未通过 0.09 mm 加量化余量的闸门；没有为了清除焊环告警而侵入该铜区。
+01/04 本轮正常路径未触发写回剔除，单项失败回退由三种格式的故障注入回归验证。
+
+复现输出：`/tmp/dfm-field-01-fix.json`、`/tmp/dfm-field-04-fix.json`、
+`/tmp/dfm-field-04-check.json`、`/tmp/ff_small.md`。其中实板副本仍只经过离线规则检查，
+未宣称通过桌面编辑器 DRC。
+
+```bash
+python scripts/field_fix_report.py /workspace/work/fieldtest/07*.epro2 /workspace/work/fieldtest/05*.epro2 -o /tmp/ff_small.md
+python -m dfm_agent fix /workspace/work/fieldtest/04*.epro2 --apply -o /tmp/dfm-field-04-fixed.epro2 --force
+python -m dfm_agent fix /workspace/work/fieldtest/01*.epro2 --apply -o /tmp/dfm-field-01-fixed.epro2 --force
+python -m dfm_agent check /tmp/dfm-field-04-fixed.epro2
+python -m dfm_agent try -o /tmp/dfm-field-fix-try-20261205
+```
+
+`try` 为 **4→2**，输出“原工程未改动”。专项 fix/writer **101 passed**，
+新增回归 **18 passed**；`python -m ruff check .` 与 `git diff --check` 通过。
+纯 mm 内存 Board 保留既有精确尺寸 API，原生项目才使用 mil token 尺寸；
+两种模型的过孔铜间距闸门均额外检查写回量化后的半径。
+
+最终 `bash scripts/ci_local.sh` 退出 **0**：**992 passed、23 skipped、1 warning**，
+耗时 202.84 s；跳过项为脚本主动隔离的外部样本，warning 为既有 slow 标记未注册。
+完整日志 `/tmp/dfm-field-fix-ci-final.log`。另对官方样本和随机变异板执行
+`tests/test_fix.py tests/test_fix_writeback.py tests/test_fix_via.py tests/test_fix_incremental.py`，
+**81 passed**，包含逐候选增量/整板结果一致性检查。
+本轮未执行 git commit，未修改或还原范围外源文件；已有 rules 性能任务改动保留。

@@ -9,8 +9,11 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from dfm_agent.fix.quantization import native_number as _number
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.engine import check
+
+from .verification import attach_verified_report, retry_writeback, validate_written
 
 _SCALE_MM = 0.0254
 _RULE_FOR_ACTION = {
@@ -23,14 +26,6 @@ _RULE_FOR_ACTION = {
 }
 _PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
 
-
-def _number(value: object) -> str:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("写回尺寸必须是数字")
-    value = float(value)
-    if not math.isfinite(value) or value < 0:
-        raise ValueError("写回尺寸必须是有限的非负数")
-    return f"{value:.12f}".rstrip("0").rstrip(".") or "0"
 
 
 def _items(text: str, start: int) -> list[tuple[int, int]]:
@@ -228,6 +223,7 @@ def _object_counts(board) -> tuple[int, int, int, int, int]:
     return (len(board.tracks), len(board.vias), len(board.pads), len(board.texts), len(board.board_outline))
 
 
+@retry_writeback
 def write_applied_actions(
     source,
     output,
@@ -353,27 +349,17 @@ def write_applied_actions(
 
         reparsed = parse_all(temp)
         by_key = {(getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", ""))): board for board in reparsed}
+        verified_reports = {}
         for key, before in baselines.items():
             after = by_key.get(key)
             if after is None:
                 raise ValueError("写回副本重解析后找不到目标 PCB")
             if _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
-            report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
-            from dfm_agent.fix.planner import gate_reason, new_violations
-
-            baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
-            added = new_violations(baseline["violations"], report["violations"])
-            if added:
-                raise ValueError(gate_reason(added))
-            from dfm_agent.fix.via_clearance import verify_written_vias
-
-            verify_written_vias(after, before, mapped_by_board[key], rules, layers, copper, profile, edge, process)
-            remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
-            for action in mapped_by_board[key]:
-                expected = _RULE_FOR_ACTION[action["action"]]
-                if (expected, action["target"]) in remaining:
-                    raise ValueError(f"写回复检未消除目标违规：{action['target']} / {expected}")
+            verified_reports[key] = validate_written(
+                key, before, after, mapped_by_board[key], check, _RULE_FOR_ACTION,
+                (rules, layers, copper, profile, edge, process),
+            )
 
         # The source is never the destination; the verified temporary DB is now
         # the only file eligible for publication.
@@ -383,6 +369,7 @@ def write_applied_actions(
         for board, fix_result in board_results:
             key = (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", "")))
             _attach_writeback(fix_result, output, skipped_by_board[key])
+            attach_verified_report(fix_result, verified_reports[key])
         return output
     finally:
         try:
