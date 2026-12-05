@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2880" viewBox="0 0 720 2880" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="3400" viewBox="0 0 720 3400" role="img" aria-labelledby="title desc">
   <title id="title">DFM Agent 中文架构：离线检查、修复与 AI 接入</title>
-  <desc id="desc">自上而下展示输入、逐板解析、JLC 规则、修复安全闸门、离线与桌面双路径、报告输出，以及 MCP 和 Agent 两种 AI 接入。虚线表示待验证能力或工具调用关系。</desc>
+  <desc id="desc">自上而下展示含现代 .eprj3 文件夹工程的解析、钻孔规则、安全修复与完整目录副本写回、Windows 桌面路径、报告、MCP 六个工具和官方技能联用。虚线框表示待验证能力，虚线箭头表示工具调用关系。</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#52718b" stroke-width="2"/></marker>
     <style>
@@ -13,7 +13,7 @@
       .tag { fill: #8a5715; font-size: 24px; }
     </style>
   </defs>
-  <rect width="720" height="2880" fill="#f3f7fb"/>
+  <rect width="720" height="3400" fill="#f3f7fb"/>
   <text x="36" y="65" font-size="38" font-weight="700">DFM Agent · 当前代码架构</text>
   <text x="36" y="106" class="small">确定性检查与修复为核心 · AI 负责调用与解释</text>
 
@@ -21,15 +21,15 @@
   <text x="60" y="197" class="heading">01  输入工程</text>
   <text x="60" y="241">.eprj2 / .epro / .epro2 / .epru</text>
   <text x="60" y="280">Board JSON（统一模型输入）</text>
-  <text x="60" y="320" class="tag">.eprj3：目录旧数组 PCB 部分支持</text>
-  <text x="60" y="353" class="small">现代布局未完整支持；真实样本待验证</text>
+  <text x="60" y="320">.eprj3：工程目录 / 目录内索引文件</text>
+  <text x="60" y="353" class="small">现代 pcb/*.epcb2 容器；兼容旧数组 PCB</text>
   <path d="M360 376 V406" class="flow"/>
 
   <rect x="36" y="414" width="648" height="200" rx="20" class="card"/>
   <text x="60" y="461" class="heading">02  解析器 → 统一 Board</text>
   <text x="60" y="505">parse_all：多 PCB 独立解析、逐板检查</text>
   <text x="60" y="544">--pcb 按板名或序号选择 · 尺寸归一到 mm</text>
-  <text x="60" y="583" class="small">Board JSON 由模型加载；未支持图元有诊断</text>
+  <text x="60" y="583" class="small">EPRJ3：索引板名 + DOCHEAD 命名字段解码</text>
   <path d="M360 618 V648" class="flow"/>
 
   <rect x="36" y="656" width="648" height="440" rx="20" class="card"/>
@@ -38,12 +38,12 @@
   <text x="60" y="786">板边 cnc / vcut · fpc + 铜厚阈值</text>
   <path d="M60 808 H660" stroke="#dce6ee" stroke-width="2"/>
   <text x="60" y="846">线宽、铜间距、焊盘与走线间距</text>
-  <text x="60" y="884">过孔孔径、过孔焊环、插件孔焊环</text>
-  <text x="60" y="922">过孔孔间距、插件孔间距、阻焊桥</text>
-  <text x="60" y="960">铜到板边、过孔到板边、板外铜检测</text>
-  <text x="60" y="998">丝印线宽 / 字高、越界、压板边、压焊盘</text>
+  <text x="60" y="884">过孔孔径 / 焊环、插件孔焊环、阻焊桥</text>
+  <text x="60" y="922">钻孔：孔壁间距（过孔 / 含插件孔）</text>
+  <text x="60" y="960">钻孔：孔壁至板边（借用铜距近似阈值）</text>
+  <text x="60" y="998">铜 / 过孔到板边、板外铜、丝印检查</text>
   <text x="60" y="1036">锐角、孤立短线、禁止区域侵入</text>
-  <text x="60" y="1074" class="small">19 条配置规则 + 板外铜派生检查</text>
+  <text x="60" y="1074" class="small">20 条配置规则 + 板外铜派生检查</text>
   <path d="M360 1100 V1130" class="flow"/>
 
   <rect x="36" y="1138" width="648" height="320" rx="20" class="card"/>
@@ -56,19 +56,25 @@
   <text x="60" y="1428" class="small">快照一致不代表原生电气连通性证明</text>
   <path d="M360 1462 V1492" class="flow"/>
 
-  <rect x="36" y="1500" width="648" height="516" rx="20" class="card"/>
+  <rect x="36" y="1500" width="648" height="630" rx="20" class="card"/>
   <text x="60" y="1547" class="heading">05  双路径执行</text>
-  <rect x="56" y="1572" width="608" height="170" rx="14" fill="#edf7f2" stroke="#b3d8c6"/>
+  <rect x="56" y="1572" width="608" height="284" rx="14" fill="#edf7f2" stroke="#b3d8c6"/>
   <text x="76" y="1614" font-weight="700">A · 离线写回独立副本</text>
   <text x="76" y="1652">.eprj2：原生 LINE / VIA / PAD</text>
   <text x="76" y="1690">V3 .epro2：LINE 线宽 / VIA 外径</text>
-  <text x="76" y="1727" class="small">安全动作映射 → 写副本 → 重新解析复检</text>
+  <text x="76" y="1728">.eprj3：完整文件夹复制到新目录</text>
+  <text x="76" y="1766">仅改 LINE.width / VIA.viaDiameter</text>
+  <text x="76" y="1803" class="small">其余文件原字节保留；输出在原工程之外</text>
+  <text x="76" y="1839" class="small">安全动作映射 → 写副本 → 重新解析复检</text>
+  <g transform="translate(0 114)">
   <rect x="56" y="1760" width="608" height="232" rx="14" class="pending"/>
-  <text x="76" y="1802" font-weight="700">B · 桌面 CLI 路线（待实测）</text>
+  <text x="76" y="1802" font-weight="700">B · Windows 桌面路径（待桌面验证）</text>
   <text x="76" y="1841">Windows 一键 .bat / .ps1 启动器</text>
-  <text x="76" y="1880">默认离线写回后复验；可选 CLI 修改</text>
+  <text x="76" y="1880">EPRJ3：完整副本 + 备份 → fixed.eprj3</text>
   <text x="76" y="1919">原生 DRC 前后对照 → Gerber 导出</text>
-  <text x="76" y="1963" class="tag">真实 Windows 闭环与 V3 写回待桌面验证</text>
+  <text x="76" y="1963" class="tag">EPRJ3 强制离线写回；DRC / 导出待验证</text>
+  </g>
+  <g transform="translate(0 114)">
   <path d="M360 2020 V2050" class="flow"/>
 
   <rect x="36" y="2058" width="648" height="220" rx="20" class="card"/>
@@ -79,17 +85,29 @@
   <text x="60" y="2262" class="small">检查可直接出报告；写回和桌面复验按需执行</text>
   <path d="M360 2282 V2312" class="flow" stroke-dasharray="8 6"/>
 
-  <rect x="36" y="2320" width="648" height="430" rx="20" class="card"/>
+  <rect x="36" y="2320" width="648" height="820" rx="20" class="card"/>
   <text x="60" y="2367" class="heading">07  AI 接入层 · 编排与解释</text>
   <text x="60" y="2411" font-weight="700">Codex / Claude Code / Cursor</text>
-  <text x="60" y="2450">宿主调用 MCP 服务器（stdio，5 个工具）</text>
-  <text x="60" y="2489">统计 / 检查 / 修复试算 / SVG / HTML</text>
-  <path d="M60 2512 H660" stroke="#dce6ee" stroke-width="2"/>
-  <text x="60" y="2554" font-weight="700">独立 Agent 客户端 + 函数工具调用</text>
-  <text x="60" y="2593">OpenAI 兼容接口；无 key 用离线模板</text>
-  <text x="60" y="2632">国产预设：DeepSeek / 通义 / 智谱 / Kimi</text>
-  <text x="60" y="2671" class="tag">四家预设已实现；待 key 与真实服务验证</text>
-  <text x="60" y="2718" class="small">AI 调用上游工具、读取结果；规则引擎判定</text>
-  <text x="36" y="2801" class="small">实线：数据流程　虚线：待验证 / 调用关系</text>
-  <text x="36" y="2841" class="small">代码现状 · 2026-12-04 · 源码索引见 architecture.md</text>
+  <text x="60" y="2450">宿主调用 MCP 服务器（stdio，6 个工具）</text>
+  <text x="60" y="2489">dfm_stats · 统计</text>
+  <text x="60" y="2528">dfm_check · 检查</text>
+  <text x="60" y="2567">dfm_fix_plan · 内存修复试算</text>
+  <text x="60" y="2606">dfm_fix_apply_copy · 写新副本并复检</text>
+  <text x="60" y="2645">dfm_render_svg · 板图</text>
+  <text x="60" y="2684">dfm_report_html · 中文报告</text>
+  <path d="M60 2707 H660" stroke="#dce6ee" stroke-width="2"/>
+  <text x="60" y="2747" font-weight="700">与官方技能联用（宿主按需编排）</text>
+  <text x="60" y="2786">easyeda-eprj3-skill：工程 / 网表 / 结构校验</text>
+  <text x="60" y="2825">DFM 检查 → 安全修复副本 → 离线复检</text>
+  <text x="60" y="2864">easyeda-cli-skill：格式校验 / 打开副本</text>
+  <text x="60" y="2903" class="tag">原生 DRC / Gerber：接 Windows 待验证路径</text>
+  <path d="M60 2926 H660" stroke="#dce6ee" stroke-width="2"/>
+  <text x="60" y="2966" font-weight="700">独立 Agent 客户端 + 函数工具调用</text>
+  <text x="60" y="3005">OpenAI 兼容接口；无 key 用离线模板</text>
+  <text x="60" y="3044">国产预设：DeepSeek / 通义 / 智谱 / Kimi</text>
+  <text x="60" y="3083" class="tag">四家预设待真实服务验证；MCP 宿主待验证</text>
+  <text x="60" y="3122" class="small">AI 编排并解释；写副本不代表桌面验证通过</text>
+  <text x="36" y="3191" class="small">实线：数据流程；虚线框：待验证；虚线箭头：调用</text>
+  <text x="36" y="3231" class="small">代码现状 · 2026-12-05 · 源码索引见 architecture.md</text>
+  </g>
 </svg>
