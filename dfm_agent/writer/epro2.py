@@ -69,14 +69,18 @@ def _targets(lines):
             current = None
             if value.get("docType") == "PCB":
                 index += 1
-                current = {"track": [], "via": []}
+                current = {"track": [], "via": [], "text": []}
                 docs[(index, str(value.get("uuid", "")))] = current
-        elif current is not None and head["type"] in ("LINE", "VIA"):
+        elif current is not None and head["type"] in ("LINE", "VIA", "STRING", "ATTR"):
             row = _array_record(head, value)
             if head["type"] == "LINE" and row[4] != 11:
                 current["track"].append(line_index)
             elif head["type"] == "VIA":
                 current["via"].append(line_index)
+            elif (head["type"] == "STRING" and int(row[3]) in (3, 4)) or (
+                head["type"] == "ATTR" and int(row[4]) in (3, 4) and (row[9] or row[10])
+            ):
+                current["text"].append(line_index)
     return docs
 
 
@@ -183,7 +187,12 @@ def write_applied_actions(
             applied_count += 1
             try:
                 category, index = action["target"].split(":", 1)
-                field = {"widen_track": ("track", "width"), "increase_via_diameter": ("via", "viaDiameter")}[
+                field = {
+                    "widen_track": ("track", "width"),
+                    "increase_via_diameter": ("via", "viaDiameter"),
+                    "increase_silk_width": ("text", "strokeWidth"),
+                    "increase_silk_height": ("text", "fontSize"),
+                }[
                     action["action"]
                 ]
                 if category != field[0] or int(index) < 0:
@@ -196,7 +205,7 @@ def write_applied_actions(
                     {
                         "target": action.get("target"),
                         "action": action.get("action"),
-                        "reason": f"需人工（V3 仅支持 LINE 线宽、VIA 外径：{exc}）",
+                        "reason": f"需人工（V3 仅支持 LINE 线宽、VIA 外径、原生丝印尺寸：{exc}）",
                     }
                 )
     if applied_count and not any(mapped.values()):
@@ -218,10 +227,14 @@ def write_applied_actions(
             after = reparsed.get(key)
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
-            remaining = {
-                (v["rule_id"], v["object"])
-                for v in check(after, rules, layers, copper, profile=profile, edge=edge, process=process)["violations"]
-            }
+            report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
+            baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
+            from dfm_agent.fix.planner import gate_reason, new_violations
+
+            added = new_violations(baseline["violations"], report["violations"])
+            if added:
+                raise ValueError(gate_reason(added))
+            remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
             for action in mapped[key]:
                 if (_RULE_FOR_ACTION[action["action"]], action["target"]) in remaining:
                     raise ValueError(f"写回复检未消除目标违规：{action['target']}")

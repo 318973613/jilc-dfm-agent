@@ -1,6 +1,47 @@
 # 修复规划与安全闸门
 
-`dfm-agent fix` 和报告中的修复计划只对内存中的 `Board` 副本试算，不写回工程。规划器目前可为线宽不足、过孔焊环不足和插件孔焊环不足生成建议；其他规则保留人工复核项。
+`dfm-agent fix` 和报告中的修复计划只对内存中的 `Board` 副本试算，不写回工程。规划器可为线宽不足、过孔焊环不足、插件孔焊环不足、丝印线宽不足和丝印字高不足生成自动候选；候选必须通过安全闸门，其他规则保留人工复核项。
+
+
+## 自动规则覆盖（本次扩展）
+
+修改前自动候选仅为 `min_track_width`、`min_via_annular_ring`、
+`min_pth_annular_ring`。过孔外径扩径已经支持，因此本次新增以下两条：
+
+| 规则 | 动作 | 安全检查 |
+|---|---|---|
+| `min_silk_width` | 丝印笔画宽度放大至所选规则阈值 | 每个候选整板复检 |
+| `min_silk_height` | 丝印字高放大至所选规则阈值 | 每个候选整板复检 |
+
+默认常规档位阈值分别为 0.15 mm、1.0 mm；实际使用当前规则/工艺档位的
+`threshold_mm`。只改变尺寸，保持文字内容、锚点、层和铜网络不变。
+新增板边、出板、丝印焊盘等任何违规都会拒绝候选、保留原尺寸，返回
+`manual_review`，原因包含新增规则 ID 和对象。规划阶段和应用阶段都检查；
+应用阶段以累计已接受几何为基线，最后再做独立整板审计。
+不能仅凭违规总数减少判定安全，例如消除字高不足同时新增出板也必须拒绝。
+
+仍为人工处理的内置规则：`solder_mask_bridge`、`silk_outside_board`、
+`silk_on_board_edge`、`keepout_violation`、`min_clearance`、`min_via_hole`、
+`copper_to_board_edge`、`via_hole_spacing`、`pth_hole_spacing`、
+`pad_track_clearance`、`silk_pad_overlap`、`drill_to_board_edge`、`via_board_edge`、
+`acute_trace_angle`、`isolated_short_trace`，以及几何检查产生的 `outside_board`。
+自动规则中无法证明安全、尺寸缺失或超出预算的对象也保留人工处理。
+本次不支持自动移动丝印。
+
+丝印写回支持 EPRJ2 的原生 `STRING`（字段 9/8）、可见 `ATTR`（字段 13/12），
+以及 EPRO2/EPRJ3 对应的 `strokeWidth` / `fontSize` 数值 token，单位均转换为 mil。
+只发布新副本；原工程、非目标 token 和其他文件内容保持不变。
+副本重解析后整板复检，目标必须消失、对象数必须一致、不得新增违规，否则取消输出。
+丝印检查仍受现有文本包络估算限制（缺字体、对齐、旋转信息），通过 gate
+代表通过当前规则检查，实际生产前仍需编辑器复核。
+
+`tests/test_fix_silk.py` 对每条新规则覆盖成功、因新增出板违规而退回人工、
+三种工程格式两种文字图元写入后原工程字节不变；也覆盖外部计划绕过规划器
+时应用阶段仍会拒绝，以及拒绝覆盖输入工程、增量检查漏报时最终整板审计仍撤销动作。
+
+本次实跑 `python -m dfm_agent try` 修改前为 **4→2**；修改后使用
+`python -m dfm_agent try -o /tmp/dfm-fix-silk-after-20261205`，仍为 **4→2**，
+两次均输出“原工程未改动”。新增丝印测试为 **18 passed**。
 
 ## 插件孔焊环
 
@@ -10,7 +51,7 @@
 
 `python -m benchmarks.run --seed 20261204 --n 3 --repeats 5` 中，quickstart 和 FPC 的插件孔焊环修复均为 0/3，原因是保守闸门而非焊环计算错误。quickstart 的层 1 GND 铺铜缓存含 74 个填充多边形，三个候选插件孔中心都位于其中的异网铜区；插件孔跨层，扩径会侵入该铜区。FPC 的三个候选焊盘也都靠近不同网络的既有层 1 走线，按扩径后的外接圆包络检查均不能满足 0.127 mm 间距。闸门会跳过明确同网的走线、焊盘和过孔；外接圆半径 `hypot(width/2, height/2)` 包含矩形焊盘角点，是保守上界，可能拒绝部分实际可行的扩径，但不会低估焊盘范围。回归测试覆盖同网走线不阻挡扩径，以及异网邻近铜仍转人工复核。这里保持安全闸门，不因基准通过率而放宽。
 
-对其他已有自动建议，应用前仍会重跑规则检查，并拒绝引入新的走线间距违规或未消除目标违规的变更。`applied` 只表示内存副本通过当前规则闸门，不表示已修改工程、网表或获得制造验收。
+对已有自动建议，应用前仍会重跑规则检查，按 `(rule_id, object)` 比较违规集合，拒绝任何新增违规、走线间距恶化或未消除目标违规的变更。最终独立整板审计发现新增违规时，撤销本批已接受动作并列为人工复核。`applied` 只表示内存副本通过当前规则闸门，不表示已修改工程、网表或获得制造验收。
 
 ## 离线写回 EPRJ2 副本
 
@@ -20,9 +61,9 @@
 dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 ```
 
-只把状态为 `applied` 且能映射到 PCB 原生图元的线宽、过孔外径和原生 PCB 焊盘尺寸写进新的 SQLite 副本；输入工程始终只读。输出路径与输入相同会拒绝，覆盖现存输出必须加 `--force`，且 `--force` 也不能覆盖输入。没有通过安全闸门的动作不会写入。封装内焊盘无法在 PCB 文档中修改，会跳过并在 JSON/中文摘要列为“需人工（封装内焊盘，需在封装编辑器修改）”；其他不能映射的已应用动作也会单独列入人工处理清单。若所有已应用动作都无法映射，则不生成副本，并在结果中说明原因。另支持下述 V3 `.epro2`；旧版 `.epro` 和 Board `.json` 暂不支持写回，会给出中文提示。
+只把状态为 `applied` 且能映射到 PCB 原生图元的线宽、过孔外径、原生 PCB 焊盘尺寸和丝印尺寸写进新的 SQLite 副本；输入工程始终只读。输出路径与输入相同会拒绝，覆盖现存输出必须加 `--force`，且 `--force` 也不能覆盖输入。没有通过安全闸门的动作不会写入。封装内焊盘无法在 PCB 文档中修改，会跳过并在 JSON/中文摘要列为“需人工（封装内焊盘，需在封装编辑器修改）”；其他不能映射的已应用动作也会单独列入人工处理清单。若所有已应用动作都无法映射，则不生成副本，并在结果中说明原因。另支持下述 V3 `.epro2`；旧版 `.epro` 和 Board `.json` 暂不支持写回，会给出中文提示。
 
-写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径或 `PAD` 尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
+写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径、`PAD` 尺寸或 `STRING` / `ATTR` 丝印尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
 
 早期验证仅确认 Headless 会话与版本探针可用，未确认 PCB 图元：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
 
@@ -32,7 +73,7 @@ dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 dfm-agent fix 工程目录 --apply -o 修复后.eprj3
 ```
 
-EPRJ3 写回把整个输入目录复制到新的 `-o` 目录（建议目录名以 `.eprj3` 结尾，供客户端按格式识别），仅对 `pcb/*.epcb2` 中已通过安全闸门且可定位的 PCB `LINE.body.width` 与 `VIA.body.viaDiameter` 数值做原位 token 替换（原生单位 mil）。索引、原理图及其他工程文件保持原字节，输入目录永不作为输出；已存在的输出需 `--force`，不能把输出放在输入目录内。PAD、ARC 等未支持操作会列为人工处理，不会改写其他图元。
+EPRJ3 写回把整个输入目录复制到新的 `-o` 目录（建议目录名以 `.eprj3` 结尾，供客户端按格式识别），仅对 `pcb/*.epcb2` 中已通过安全闸门且可定位的 PCB `LINE.body.width` 与 `VIA.body.viaDiameter`、`STRING` / 可见 `ATTR` 的 `strokeWidth` / `fontSize` 数值做原位 token 替换（原生单位 mil）。索引、原理图及其他工程文件保持原字节，输入目录永不作为输出；已存在的输出需 `--force`，不能把输出放在输入目录内。PAD、ARC 等未支持操作会列为人工处理，不会改写其他图元。
 
 副本发布前由 EPRJ3 parser 重解析并检查图元数量和已应用目标违规。测试夹具在 pytest 临时目录按官方 [easyeda-eprj3-skill](https://github.com/easyeda/easyeda-eprj3-skill) 的模板/字段结构最小重写生成；该 skill 采用 MIT 许可，仓库不包含第三方模板文件。测试调用 `lceda-pro format validate --file <pcb.epcb2>` 对照写回前后错误数，并对副本目录除目标 `.epcb2` 外的每个文件比较 SHA-256。
 
@@ -42,7 +83,7 @@ EPRJ3 写回把整个输入目录复制到新的 `-o` 目录（建议目录名�
 python -m dfm_agent fix 工程.epro2 --apply -o 修复后.epro2
 ```
 
-支持包含 `project2.json` 和唯一 `.epru` 文本日志的 V3 ZIP。按 PCB 文档顺序及图元顺序定位，只替换通过安全闸门的 `LINE.width`、`VIA.viaDiameter` 数值 token（mil）；板框、封装库、其他 PCB 和其他行保持原样，包括 BOM、空白、行尾、ticket 和属性顺序。焊盘尺寸等其他动作列为人工写回。ZIP 未修改条目的本地头和压缩数据逐字节复制；保留条目列表、顺序、压缩方式、注释与属性，仅更新目标条目及中央目录中的必要偏移。当前不支持 ZIP64。无可应用动作时生成字节完全相同的副本；所有已应用动作均无法映射时不生成副本。
+支持包含 `project2.json` 和唯一 `.epru` 文本日志的 V3 ZIP。按 PCB 文档顺序及图元顺序定位，只替换通过安全闸门的 `LINE.width`、`VIA.viaDiameter`、原生丝印 `strokeWidth` / `fontSize` 数值 token（mil）；板框、封装库、其他 PCB 和其他行保持原样，包括 BOM、空白、行尾、ticket 和属性顺序。焊盘尺寸等其他动作列为人工写回。ZIP 未修改条目的本地头和压缩数据逐字节复制；保留条目列表、顺序、压缩方式、注释与属性，仅更新目标条目及中央目录中的必要偏移。当前不支持 ZIP64。无可应用动作时生成字节完全相同的副本；所有已应用动作均无法映射时不生成副本。
 
 写回先暂存，再重新解析并检查目标违规已消失、对象数不变，成功后才发布新文件。已有输出需 `--force`，输入及指向输入的符号链接均不可作为输出。V3 文件可能由编辑器校验；上述离线检查不能证明编辑器接受更改后的日志，**待桌面验证**，本轮已尝试 headless 打开，但尚未确认 PCB 图元可读，见下节“客户端打开验证”。
 
@@ -112,7 +153,7 @@ CLI 可使用 `fix --max-auto-actions N`；报告使用 `report --max-auto-fix N
 这是用户自选的时间保护，多 PCB 逐板独立计数。所有告警仍完整保留；超限候选
 标为 `manual_review`，计划返回 `auto_trial_limit` 和 `deferred_actions`。
 
-候选不再逐项全板检查。`fix/incremental.py` 只复制目标对象与对应集合，取旧、新
+铜尺寸候选使用增量检查；丝印尺寸候选逐项全板检查。`fix/incremental.py` 只复制目标对象与对应集合，取旧、新
 铜包络的并集，再按所选最大距离阈值（不含角度阈值）与最大线宽扩展，筛选邻居。
 子板复用原有规则引擎与完整板框，并把局部索引映射回原板索引。按动作只重算
 尺寸变化相关规则：线宽/线距/板边/焊盘走线、过孔焊环/板边、插件孔焊环/
@@ -137,3 +178,13 @@ python -m pytest tests/test_fix.py -q
 ```
 
 人工处理项会在 `fix --dry-run` JSON 的新增 `manual_suggestions` 字段及文本、HTML 人工处理小节中给出最小平移向量、目标坐标（mm / 原生 mil）和走线越界点距离；无法可靠计算时说明原因，所有移动建议仅供人工操作，移动后须复核网络及其他间距。
+
+本轮验证记录（2026-12-05）：`python -m ruff check .` 通过；fix 原有回归
+31 passed，丝印新增回归 18 passed，fix/writer 专项一轮 40 passed。
+`bash scripts/ci_local.sh` 已完整运行，退出 1：690 passed、23 skipped、10 failed。
+其中 6 项为 `tests/test_cli_rules.py` 将自动规则硬编码为旧三项；3 项为
+`tests/test_accuracy_bench.py` 与当前基准接口/统计输出不一致；另 1 项
+`test_bash_demo_is_offline_and_preserves_checkout[False-False]` 因运行期间把
+首次 try 生成的未跟踪 `out/` 移至 `/tmp/dfm-fix-silk-before-20261205`，
+导致其前后 git status 快照不同。上述两个非 fix 测试文件和基准脚本均未修改。
+清理完成后单独重跑该 bash demo 用例：**1 passed in 14.08s**。

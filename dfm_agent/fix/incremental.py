@@ -1,4 +1,4 @@
-"""Exact local rechecks for the three supported, size-only repair actions.
+"""Local copper-size rechecks and full-board silk-size rechecks.
 
 The engine remains the authority. Global object IDs are restored after checking a
 small Board view; unaffected findings are retained from the last accepted board.
@@ -14,7 +14,7 @@ from dfm_agent.rules.engine import _is_distance_rule, check, load_rules
 
 
 def connectivity(board):
-    """Electrical identity and centerlines; permitted edits change only copper size."""
+    """Electrical identity and centerlines; size repairs preserve all these values."""
     return (
         [(t.net, t.layer, tuple(map(tuple, t.points))) for t in board.tracks],
         [(v.net, v.layer, tuple(v.xy), v.hole) for v in board.vias],
@@ -28,6 +28,8 @@ def resized(board, action):
         "widen_track": ("track", "tracks"),
         "increase_via_diameter": ("via", "vias"),
         "increase_pad_size": ("pad", "pads"),
+        "increase_silk_width": ("text", "texts"),
+        "increase_silk_height": ("text", "texts"),
     }
     typ, collection = kinds[action["action"]]
     target_type, number = action["target"].split(":")
@@ -44,6 +46,8 @@ def resized(board, action):
         obj.width = value
     elif typ == "via":
         obj.diameter = value
+    elif typ == "text":
+        setattr(obj, "width" if action["action"] == "increase_silk_width" else "height", value)
     else:
         obj.width, obj.height = value
     dimensions = value if isinstance(value, (tuple, list)) else [value]
@@ -98,7 +102,7 @@ class IncrementalCheck:
         self.args = (rules_path, layers, copper, profile, edge, process)
         _, selected = load_rules(*self.args)
         # Only size-dependent rules need recomputation. Hole spacing, angles,
-        # silk dimensions, etc. cannot change under a supported action.
+        # silk dimensions, etc. cannot change under a copper-size action.
         dependencies = {
             "track": {"track_width", "edge_clearance", "clearance", "pad_track", "isolated_track"},
             "via": {"via_ring", "via_edge", "isolated_track"},
@@ -123,6 +127,9 @@ class IncrementalCheck:
 
     def recheck(self, before, candidate, current, target):
         kind, number = target.split(":")
+        if kind == "text":
+            # Text envelopes can reach board edges/holes; always inspect the whole board.
+            return check(candidate, *self.args)["violations"]
         index = int(number)
         name = dict(self.collections)[kind]
         old_box = _box(getattr(before, name)[index], kind)

@@ -36,7 +36,13 @@ def test_rules_json(profile, width, hole, ring, edge, distance):
         assert any("\u4e00" <= char <= "\u9fff" for char in row["name"])
         assert row["unit"] == ("°" if rule["id"] == "acute_trace_angle" else "mm")
         assert row["default_enabled"] is (rule["id"] != "acute_trace_angle")
-        assert row["auto_fix"] is (rule["id"] in {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"})
+        assert row["auto_fix"] is (rule["id"] in {
+            "min_track_width",
+            "min_via_annular_ring",
+            "min_pth_annular_ring",
+            "min_silk_width",
+            "min_silk_height",
+        })
     assert rows["min_track_width"]["threshold"] == width
     assert rows["min_via_hole"]["threshold"] == hole
     assert rows["min_via_annular_ring"]["threshold"] == ring

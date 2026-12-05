@@ -1,6 +1,14 @@
 from copy import copy, deepcopy
 
-from dfm_agent.fix.planner import LIMIT_REASON, _CheckedPlan, _pad_resize_has_clearance, validate_limit
+from dfm_agent.fix.planner import (
+    LIMIT_REASON,
+    SILK_ACTIONS,
+    _CheckedPlan,
+    _pad_resize_has_clearance,
+    gate_reason,
+    new_violations,
+    validate_limit,
+)
 from dfm_agent.models import Track, Via
 from dfm_agent.rules.engine import check
 
@@ -90,6 +98,7 @@ def apply_plan(
                 "widen_track": "min_track_width",
                 "increase_via_diameter": "min_via_annular_ring",
                 "increase_pad_size": "min_pth_annular_ring",
+                **{action: rule for rule, action in SILK_ACTIONS.items()},
             }
             remaining_target = any(v["rule_id"] == remaining_rules.get(kind) and v["object"] == target for v in after)
             pad_gate = True
@@ -104,8 +113,10 @@ def apply_plan(
                     *action["after"],
                     next((r["threshold_mm"] for r in selected if r["id"] == "min_clearance"), 0.0),
                 )
+            added = new_violations(before, after)
             if (
-                len(after) <= len(before)
+                not added
+                and len(after) <= len(before)
                 and not new_clearance
                 and not remaining_target
                 and pad_gate
@@ -117,12 +128,22 @@ def apply_plan(
                 result["status"] = "applied"
             else:
                 result["status"] = "rolled_back"
-                result["reason"] = "验证闸门失败：违规未减少/目标未消除/新增间距违规"
+                result["reason"] = gate_reason(added) if added else "验证闸门失败：目标未消除或间距/连通性安全无法证明"
+                if kind in SILK_ACTIONS.values():
+                    result["status"] = "manual_review"
         except (IndexError, ValueError, KeyError, TypeError):
             result["status"] = "rolled_back"
             result["reason"] = "动作目标无效"
         results.append(result)
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
+    added = new_violations(initial, final)
+    if added:
+        # Independent final audit is authoritative, even if a local recheck missed a rule.
+        working = _copy_board(board)
+        final = initial
+        for result in results:
+            if result["status"] == "applied":
+                result.update(status="manual_review", reason=gate_reason(added))
     return working, {
         "actions": results,
         "violations_before": len(initial),

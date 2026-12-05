@@ -8,7 +8,8 @@ from .suggestions import manual_suggestions
 
 # None means unlimited; explicit budgets count rejected trials too.
 MAX_AUTO_ACTIONS = None
-AUTO_RULES = {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"}
+SILK_ACTIONS = {"min_silk_width": "increase_silk_width", "min_silk_height": "increase_silk_height"}
+AUTO_RULES = {"min_track_width", "min_via_annular_ring", "min_pth_annular_ring"} | SILK_ACTIONS.keys()
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
 
@@ -87,6 +88,16 @@ def _pad_resize_has_clearance(board, index, width, height, clearance):
     return True
 
 
+def new_violations(before, after):
+    """Compare rule/object identities, rather than only total finding counts."""
+    known = {(v["rule_id"], v["object"]) for v in before}
+    return [v for v in after if (v["rule_id"], v["object"]) not in known]
+
+
+def gate_reason(findings):
+    return "整板复检新增违规，需人工复核：" + ", ".join(f"{v['rule_id']} ({v['object']})" for v in findings)
+
+
 def plan(
     board,
     rules_path=None,
@@ -118,7 +129,19 @@ def plan(
                 deferred += 1
                 continue
             attempted += 1
-        if v["rule_id"] == "min_track_width":
+        if v["rule_id"] in SILK_ACTIONS:
+            kind = SILK_ACTIONS[v["rule_id"]]
+            candidate = resized(board, dict(action=kind, target=v["object"], after=v["threshold_mm"]))
+            after = verifier.recheck(board, candidate, report["violations"], v["object"])
+            added = new_violations(report["violations"], after)
+            remains = any(x["rule_id"] == v["rule_id"] and x["object"] == v["object"] for x in after)
+            if added or remains:
+                item.update(
+                    action="manual_review", reason=gate_reason(added) if added else "目标违规未消除，需人工复核"
+                )
+            else:
+                item.update(action=kind, after=v["threshold_mm"], reason="放大至规则阈值，整板复检未新增违规")
+        elif v["rule_id"] == "min_track_width":
             idx = int(v["object"].split(":")[1])
             obj = board.tracks[idx]
             candidate = resized(board, dict(action="widen_track", target=v["object"], after=v["threshold_mm"]))

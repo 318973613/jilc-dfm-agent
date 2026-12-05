@@ -17,6 +17,8 @@ _RULE_FOR_ACTION = {
     "widen_track": "min_track_width",
     "increase_via_diameter": "min_via_annular_ring",
     "increase_pad_size": "min_pth_annular_ring",
+    "increase_silk_width": "min_silk_width",
+    "increase_silk_height": "min_silk_height",
 }
 _PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
 
@@ -80,7 +82,7 @@ def _patch_line(line: str, updates: list[tuple[tuple[int, ...], object]]) -> str
 
 def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
     lines = data.splitlines(keepends=True)
-    tracks, vias, pads = [], [], []
+    tracks, vias, pads, texts = [], [], [], []
     for line_index, line in enumerate(lines):
         if not line.strip():
             continue
@@ -96,6 +98,10 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
             vias.append((line_index, "VIA"))
         elif kind == "PAD":
             pads.append((line_index, "PAD"))
+        elif kind == "STRING" and int(record[3]) in (3, 4):
+            texts.append((line_index, "STRING"))
+        elif kind == "ATTR" and int(record[4]) in (3, 4) and (record[9] or record[10]):
+            texts.append((line_index, "ATTR"))
 
     pending: dict[int, list[tuple[tuple[int, ...], object]]] = {}
     for action in actions:
@@ -114,6 +120,12 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
         elif kind == "increase_via_diameter" and category == "via" and 0 <= index < len(vias):
             line_index, _ = vias[index]
             pending.setdefault(line_index, []).append(((8,), float(action["after"]) / _SCALE_MM))
+        elif kind in ("increase_silk_width", "increase_silk_height") and category == "text" and 0 <= index < len(texts):
+            line_index, primitive = texts[index]
+            field = (9 if primitive == "STRING" else 13) if kind == "increase_silk_width" else (
+                8 if primitive == "STRING" else 12
+            )
+            pending.setdefault(line_index, []).append(((field,), float(action["after"]) / _SCALE_MM))
         elif kind == "increase_pad_size" and category == "pad" and 0 <= index < len(pads):
             line_index, _ = pads[index]
             record = json.loads(lines[line_index])
@@ -319,6 +331,12 @@ def write_applied_actions(
             if _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
             report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
+            from dfm_agent.fix.planner import gate_reason, new_violations
+
+            baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
+            added = new_violations(baseline["violations"], report["violations"])
+            if added:
+                raise ValueError(gate_reason(added))
             remaining = {(v["rule_id"], v["object"]) for v in report["violations"]}
             for action in mapped_by_board[key]:
                 expected = _RULE_FOR_ACTION[action["action"]]
