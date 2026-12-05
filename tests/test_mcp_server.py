@@ -13,6 +13,7 @@ from threading import Thread
 
 import pytest
 
+from dfm_agent.fix import plan
 from dfm_agent.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Server
 from dfm_agent.models import Board
 from dfm_agent.parser import parse_all
@@ -170,6 +171,8 @@ def test_profiles_and_dry_run(session, profile, edge):
     assert checked["profile"] == profile and checked["edge"] == edge
     fixed = value(client.call("dfm_fix_plan", project=str(board), profile=profile, edge=edge))
     assert fixed["dry_run"] is True
+    assert fixed["manual_suggestions"] == fixed["plan"]["manual_suggestions"]
+    assert fixed["manual_suggestions"]
     assert fixed["verification"]["violations_before"] == len(checked["violations"])
     assert fixed["verification"]["network_unchanged"] is True
     assert fixed["verification"]["violations_after"] <= fixed["verification"]["violations_before"]
@@ -490,6 +493,14 @@ def test_fix_apply_copy_formats_and_disk_recheck(session, suffix):
     assert destination == output / ("新副本" + suffix)
     assert result["desktop_verified"] is False
     assert result["profile"] == "4layer" and result["edge"] == "vcut"
+    expected_suggestions = [
+        {**s, "pcb_index": index}
+        for index, board in enumerate(parse_all(source), 1)
+        for s in plan(
+            board, profile="4layer", edge="vcut"
+        )["manual_suggestions"]
+    ]
+    assert result["manual_suggestions"] == expected_suggestions
     assert result["applied_actions"]
     if suffix != ".epro2":
         assert result["manual_actions"]

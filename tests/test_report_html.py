@@ -277,3 +277,57 @@ def test_multi_comparison_matches_pcb_ids_when_copy_order_changes(tmp_path):
     for board, section in zip(boards, sections, strict=False):
         assert_comparison_counts(section, check(board), check(after[board.pcb_id]))
     assert "未检测到已写回的尺寸变化" in html
+
+
+def test_report_is_self_contained_without_external_assets(tmp_path):
+    board = Board.from_json(ROOT / "tests/fixtures/bad_board.json")
+    html = create_report(board, "offline.json", tmp_path / "offline.html").read_text()
+
+    class Assets(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            assert tag not in {"iframe", "link"}
+            assert not attrs.get("src")
+            if tag in {"image", "use"}:
+                reference = attrs.get("href", attrs.get("xlink:href", ""))
+                assert not reference or reference.startswith(("#", "data:"))
+
+    Assets().feed(html)
+    assert "@import" not in html
+    assert "url(" not in html
+    assert "<style>" in html and '<svg ' in html
+
+
+def test_report_filter_contains_every_rule_and_preserves_no_js_findings(tmp_path):
+    board = Board.from_json(ROOT / "tests/fixtures/bad_board.json")
+    html = create_report(board, "filters.json", tmp_path / "filters.html").read_text()
+    report = check(board)
+    assert '<select data-rule-filter>' in html
+    assert '<option value="">全部规则</option>' in html
+    for rule in {v["rule_id"] for v in report["violations"]}:
+        assert f'<option value="{rule}">' in html
+        assert f'data-finding-rule="{rule}"' in html
+    assert '<noscript>' in html
+    assert ' hidden' not in html
+    parser = ReportParser()
+    parser.feed(html)
+    assert parser.findings == len(report["violations"])
+
+
+def test_report_supports_dark_mode_print_and_chinese_fonts(tmp_path):
+    html = create_report(Board(), "empty.json", tmp_path / "empty.html").read_text()
+    assert '@media(prefers-color-scheme:dark)' in html
+    assert '@media print' in html
+    assert '"PingFang SC"' in html and '"Microsoft YaHei"' in html
+    assert '整改通过率 100%' in html
+    assert '未发现违规' in html
+    assert '<details><summary>规则来源与阈值' in html
+
+
+def test_manual_suggestions_visible_without_automatic_actions():
+    from dfm_agent.report_html import _fix_html
+
+    item = {"object": "pad:0", "rule_id": "min_clearance", "status": "unavailable", "reason": "人工检查 <焊盘>"}
+    html = _fix_html({"actions": [], "manual_suggestions": [item]}, {"actions": []})
+    assert "人工处理建议" in html
+    assert "人工检查 &lt;焊盘&gt;" in html

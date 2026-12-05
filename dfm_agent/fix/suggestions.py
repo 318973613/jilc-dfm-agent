@@ -1,6 +1,7 @@
 """Read-only geometric advice. Coordinates use the parser's unmodified axes."""
 
 import math
+from itertools import product
 
 from dfm_agent.rules.engine import _inside, _outline_rings, _point_segment, _ring_segments
 
@@ -18,16 +19,48 @@ def _projection(p, a, b):
     return a[0] + t * dx, a[1] + t * dy
 
 
-def _move(target, obj, delta):
+def _rounded(value, direction=0):
+    """Six decimal places, directed away from the offending geometry."""
+    nearest = round(value, 6)
+    if abs(value - nearest) < 1e-12:
+        return nearest or 0.0
+    scaled = value * 1_000_000
+    value = (math.ceil(scaled) if direction > 0 else math.floor(scaled)) / 1_000_000 if direction else nearest
+    return value or 0.0
+
+
+def _rounded_geometry(points, delta, valid, unit):
+    # Validate both ways users may apply the advice: the displayed delta and
+    # the displayed destinations. Rounding each coordinate can change a segment.
+    if not all(math.isfinite(x) for p in [*points, delta] for x in p):
+        raise ValueError("几何包含非有限数值")
+    base = [round(x / unit, 6) for x in delta]
+    candidates = sorted(product(range(-2, 3), repeat=2),
+                        key=lambda offset: (
+                            sum(abs(offset[i]) for i in range(2) if delta[i] == 0),
+                            math.hypot(*(base[i] + offset[i] * 1e-6 for i in range(2))),
+                            sum(abs(base[i] + offset[i] * 1e-6) for i in range(2)),
+                        ))
+    for offset in candidates:
+        shift = [_rounded(base[i] + offset[i] * 1e-6) for i in range(2)]
+        translated = [[p[i] + shift[i] * unit for i in range(2)] for p in points]
+        destinations = [[_rounded(p[i] / unit, shift[i]) for i in range(2)] for p in translated]
+        if valid(translated) and valid([[x * unit for x in p] for p in destinations]):
+            return shift, destinations
+    raise ValueError("六位小数网格内无法证明安全平移，请在编辑器中人工调整并复检")
+
+
+def _move(target, obj, delta, valid):
     points = obj.points if hasattr(obj, "points") else [obj.xy]
-    destinations = [[p[0] + delta[0], p[1] + delta[1]] for p in points]
+    delta_mm, destinations = _rounded_geometry(points, delta, valid, 1.0)
+    delta_mil, destinations_mil = _rounded_geometry(points, delta, valid, MIL_MM)
     return {
         "target": target,
-        "delta_mm": list(delta),
-        "delta_mil": [x / MIL_MM for x in delta],
-        "from_mm": [list(p) for p in points],
+        "delta_mm": delta_mm,
+        "delta_mil": delta_mil,
+        "from_mm": [[x or 0.0 for x in p] for p in points],
         "target_mm": destinations,
-        "target_mil": [[x / MIL_MM for x in p] for p in destinations],
+        "target_mil": destinations_mil,
     }
 
 
@@ -45,7 +78,7 @@ def _edge_move(board, violation):
     if not points:
         raise ValueError("对象没有可用坐标")
     radius = obj.width / 2 if hasattr(obj, "points") else obj.hole / 2
-    margin = radius + violation["threshold_mm"] + 1e-9
+    margin = radius + violation["threshold_mm"]
     constraints = []
     for a, b in _ring_segments(rings):
         length = math.dist(a, b)
@@ -67,12 +100,23 @@ def _edge_move(board, violation):
     if not feasible:
         raise ValueError("对象尺寸与板框约束无可行平移，需缩短走线或调整布局")
     delta = min(feasible, key=lambda p: math.hypot(*p))
-    move = _move(target, obj, delta)
+
+    def valid(destinations):
+        return all(
+            nx * (p[0] - a[0]) + ny * (p[1] - a[1]) >= margin
+            for a, b in _ring_segments(rings)
+            if (length := math.dist(a, b)) >= 1e-12
+            for nx, ny in [(sign * (a[1] - b[1]) / length, sign * (b[0] - a[0]) / length)]
+            for p in destinations
+        )
+
+    move = _move(target, obj, delta, valid)
     if hasattr(obj, "points"):
         edges = _ring_segments(rings)
         move["outside_points"] = [
             {"point_index": i, "endpoint": "start" if i == 0 else "end" if i == len(points) - 1 else "vertex",
-             "position_mm": list(p), "outside_distance_mm": min(_point_segment(p, a, b) for a, b in edges)}
+             "position_mm": [x or 0.0 for x in p],
+             "outside_distance_mm": min(_point_segment(p, a, b) for a, b in edges)}
             for i, p in enumerate(points) if not _inside(p, rings)
         ]
     return move
@@ -88,7 +132,8 @@ def _spacing_move(board, violation):
         if distance < 1e-12:
             raise ValueError("两孔中心重合，最小移动方向不唯一，需人工选择布线方向")
         length = max(0, threshold + (a.hole + b.hole) / 2 - distance)
-        return _move(first, a, (dx * length / distance, dy * length / distance)), second
+        return _move(first, a, (dx * length / distance, dy * length / distance),
+                     lambda points: math.dist(points[0], b.xy) >= threshold + (a.hole + b.hole) / 2), second
     if first.startswith("pad:") and hasattr(b, "points") and len(b.points) == 2:
         if a.shape not in {"RECT", "RECTANGLE"} or not a.width or not a.height:
             raise ValueError("焊盘形状或尺寸不足，无法确定最小元件位移")
@@ -107,7 +152,9 @@ def _spacing_move(board, violation):
         length = max(0, threshold + b.width / 2 + radius - abs(offset))
         delta = [0.0, 0.0]
         delta[axis] = math.copysign(length, offset)
-        return _move(first, a, delta), second
+        return _move(first, a, delta, lambda points: (
+            math.copysign(1, offset) * (points[0][axis] - u[axis]) >= threshold + b.width / 2 + radius
+        )), second
     if hasattr(a, "points") and hasattr(b, "points"):
         # Segment pairs yield the shortest separating translation for these
         # parallel tracks; other configurations need a routing decision.
@@ -126,7 +173,11 @@ def _spacing_move(board, violation):
         if distance < 1e-12:
             raise ValueError("走线相交或重合，需人工选择移动方向")
         length = max(0, threshold + (a.width + b.width) / 2 - distance)
-        return _move(first, a, ((p[0] - q[0]) * length / distance, (p[1] - q[1]) * length / distance)), second
+        return _move(first, a, ((p[0] - q[0]) * length / distance, (p[1] - q[1]) * length / distance),
+                     lambda points: min(
+                         *(_point_segment(point, r, s) for point in points),
+                         *(_point_segment(point, *points) for point in (r, s)),
+                     ) >= threshold + (a.width + b.width) / 2), second
     raise ValueError("该对象组合缺少可证明最小平移的几何模型，需移动元件并重布线")
 
 
@@ -149,7 +200,7 @@ def manual_suggestions(board, violations, actions):
             if not all(math.isfinite(x) for x in values):
                 raise ValueError("几何包含非有限数值")
             item.update(status="computed", move=move, fixed_reference=reference,
-                        reason="基于当前解析几何的最短平移；仅消除本条约束，移动后需复核网络、其他间距及元件关联")
+                        reason="基于当前解析几何的最短平移，按六位小数安全取整；仅消除本条约束，移动后需复核网络、其他间距及元件关联")
         except (ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError) as exc:
             item["reason"] = str(exc)
         result.append(item)

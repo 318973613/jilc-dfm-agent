@@ -186,9 +186,10 @@ class Server:
             raise ValueError("output cannot be inside the input directory")
         boards = parse_all(project)
         pairs = []
-        applied, manual = [], []
+        applied, manual, suggestions = [], [], []
         for board in boards:
             fix_plan = plan(board, **options)
+            suggestions.extend({**item, "pcb_index": len(pairs) + 1} for item in fix_plan["manual_suggestions"])
             _, verification = apply_plan(board, fix_plan, **options)
             pairs.append((board, {"verification": verification}))
         before = sum(len(check(board, **options)["violations"]) for board in boards)
@@ -231,6 +232,7 @@ class Server:
             "output": str(output) if written is not None else None,
             "applied_actions": applied,
             "manual_actions": manual,
+            "manual_suggestions": suggestions,
             "violations_before": before,
             "violations_after": after,
             "profile": options["profile"],
@@ -290,7 +292,8 @@ class Server:
             elif name == "dfm_fix_plan":
                 fix_plan = plan(board, **options)
                 _, verification = apply_plan(board, fix_plan, **options)
-                data = {"dry_run": True, "plan": fix_plan, "verification": verification}
+                data = {"dry_run": True, "plan": fix_plan, "verification": verification,
+                        "manual_suggestions": fix_plan["manual_suggestions"]}
             else:
                 if name == "dfm_render_svg":
                     document = render_svg(board, check(board, **options))

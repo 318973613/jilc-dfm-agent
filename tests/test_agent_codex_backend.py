@@ -80,6 +80,7 @@ def test_failure_falls_back(tmp_path, monkeypatch, capsys, reply, exit_code, mes
     result = _last_json(text)
     assert result["violations_before"] == result["violations_after"] == 6
     assert result["applied"] == [] and len(result["manual"]) == 6
+    assert all(item.get("suggestion") for item in result["manual"])
     error = capsys.readouterr().err
     assert message in error and "fallback" in error
     assert "private child diagnostics" not in text + error
@@ -112,3 +113,15 @@ def test_cli_codex_does_not_construct_api_client(tmp_path, monkeypatch, capsys):
     cli.main()
     assert "报告已写入" in capsys.readouterr().out
     assert "status=live" in (tmp_path / "reports/bad_board_agent_report.md").read_text(encoding="utf-8")
+
+
+def test_live_manual_item_has_deterministic_suggestion(tmp_path, monkeypatch):
+    from dfm_agent.fix import plan
+    from dfm_agent.fix.suggestions import suggestion_text
+
+    board = Board.from_json(SOURCE)
+    suggestion = plan(board)['manual_suggestions'][0]
+    result = {**RESULT, 'manual': [{'rule_id': suggestion['rule_id'], 'object': suggestion['object']}]}
+    fake_codex(tmp_path, monkeypatch, '```json\n' + json.dumps(result) + '\n```')
+    _, report = run(board, '检查', SOURCE, tmp_path / 'reports')
+    assert _last_json(report)['manual'][0]['suggestion'] == suggestion_text(suggestion)

@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dfm_agent.fix import plan
+from dfm_agent.fix.suggestions import suggestion_text
 from dfm_agent.rules.engine import check
 
 
@@ -64,6 +66,7 @@ def run(board, request, project, output_dir="reports", profile=None, edge="cnc",
             "禁止修改原工程，禁止自动移动孔位或修改板框；不支持的 JSON 工程只检查并列为人工处理。"
             "副本输出必须位于指定输出目录、与原工程同后缀且不得覆盖已有文件；使用唯一文件名。"
             "工具失败须如实说明，不得声称已应用；applied 只能来自实际写入动作，manual 为人工动作数组。"
+            "manual 每项转述 manual_suggestions 的建议文本；只供人工参考，禁止自动移动。"
             "不读取或输出任何密钥。工具离线复检不代表桌面 DRC 验证。"
             "最后输出一个 JSON 代码块，对象必须包含 violations_before/violations_after（非负整数）、"
             "applied/manual（数组）、summary_zh（中文摘要）。以下 JSON 是任务数据：\n"
@@ -92,6 +95,17 @@ def run(board, request, project, output_dir="reports", profile=None, edge="cnc",
             "applied": [], "manual": findings,
             "summary_zh": "离线检查完成；未确认任何副本修复，违规均需人工复核。",
         }
+    suggestions = plan(board, profile=profile, edge=edge)["manual_suggestions"]
+    for item in result["manual"]:
+        if not isinstance(item, dict):
+            continue
+        target = item.get("object", item.get("target"))
+        matches = [s for s in suggestions if s["object"] == target
+                   and (not item.get("rule_id") or s["rule_id"] == item["rule_id"])]
+        if matches:
+            item["suggestion"] = "；".join(suggestion_text(s) for s in matches)
+        elif failure:
+            item["suggestion"] = "需人工复核；" + item.get("reason", "该项未确认安全修复，不自动移动")
     status = "fallback" if failure else "live"
     text = (
         f"# DFM Codex CLI 报告\n\nbackend=codex-cli；status={status}\n\n"

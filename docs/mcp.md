@@ -286,3 +286,17 @@ Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，
 离线 CLI 对照一致：源工程 check 为 4 项，fix --apply 报告 4→2 且应用相同两项动作；其副本 check 为 2 项，MCP 输出副本经 CLI check 也为 2 项。剩余为走线超板框错误与钻孔到板边警告；后者限值是近似值，不是已核实的官方钻孔限值。MCP 返回 desktop_verified=false；本次未执行桌面原生 DRC。
 
 排错也记录在样例中：直接将没有 .eprj3 后缀的外层目录交给 MCP 时，工具如实返回 input directory must be an .eprj3 project；首次复检用短文件名时，工具按 root=/tmp 查找并报 FileNotFoundError。改用实际 .eprj3 工程目录及工具返回的输出路径后，三个预期阶段均获得成功结果。副本输出路径需计入配置的 output-dir；相对路径按 root 解析。
+
+## 人工移动建议
+
+`dfm_fix_plan` 顶层及 `plan.manual_suggestions` 返回人工项的只读几何建议；
+`dfm_fix_apply_copy.manual_suggestions` 返回相同结构，并用 `pcb_index` 标明来源 PCB。
+每项包含 `rule_id`、`object`、`status` 和 `reason`；`computed` 项另含 `move` 与
+`fixed_reference`。`move` 提供 `delta_mm` / `delta_mil`、`target_mm` / `target_mil`，
+位移和目标坐标按六位小数向满足约束的方向安全取整，负零归一为零；JSON 数字不保证尾随零。
+`unavailable` 项说明无法可靠计算的原因。
+
+Agent 应把每个人工项的建议文本（对象、规则、方向/位移、目标坐标、固定参照及复核提示）
+转述给用户；无法计算时转述原因。**这些建议仅供人工处理，不得据此自动移动孔、焊盘、
+走线或修改板框**，也不属于已应用动作。建议仅解决对应约束，用户在编辑器中调整后仍需
+复核网络连接、元件关联、其他间距与原生 DRC。

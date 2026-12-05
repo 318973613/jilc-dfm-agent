@@ -340,3 +340,19 @@ def test_cli_vendor_reaches_client_without_network(vendor, command, monkeypatch,
     # CLI context must be restored even though DFM_VENDOR contains an invalid value.
     with pytest.raises(ValueError, match="Unknown vendor"):
         OpenAIClient()
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_manual_items_include_suggestion_text(tmp_path, live):
+    from dfm_agent.fix import plan
+    from dfm_agent.fix.suggestions import suggestion_text
+    from dfm_agent.models import Track
+
+    board = Board(tracks=[Track(.2, 1, 'A', [(0, 0), (3, 0)]),
+                          Track(.2, 1, 'B', [(0, .25), (3, .25)])])
+    client = Fake() if live else OpenAIClient(api_key="")
+    path, report = run(board, "检查", "manual.json", client, tmp_path)
+    assert '人工处理建议' in report and '不自动移动' in report
+    for item in plan(board)['manual_suggestions']:
+        assert suggestion_text(item) in report
+    assert path.read_text().strip() == report.strip()

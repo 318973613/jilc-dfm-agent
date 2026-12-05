@@ -51,6 +51,10 @@
 2. 运行 EPRJ3 离线演示：`dfm-agent try --format eprj3 -o out/`。
 3. 用浏览器打开 `out/report.html`。
 
+![DFM HTML 报告预览](docs/img/report_preview.png)
+
+[打开离线 HTML 示例](docs/report_preview.html)（由 `dfm-agent try --format eprj3` 生成，修复前后 4 → 2 条违规）。
+
 无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
 
 默认不传 `--format` 时生成 EPRJ2；EPRJ3 生成最小文件夹工程。2026-12-05（UTC）本机实际执行以下等价模块命令：

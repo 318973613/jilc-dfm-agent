@@ -223,3 +223,17 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 
 简述输入、profile/edge、关键违规与人工复核项、dry-run 前后数量、已生成文件的真实路径。
 如执行桌面流程，另列客户端版本、原生 DRC 前后结果、保存/导出状态和未完成步骤。
+
+## 人工移动建议
+
+`dfm_fix_plan` 顶层及 `plan.manual_suggestions` 返回人工项的只读几何建议；
+`dfm_fix_apply_copy.manual_suggestions` 返回相同结构，并用 `pcb_index` 标明来源 PCB。
+每项包含 `rule_id`、`object`、`status` 和 `reason`；`computed` 项另含 `move` 与
+`fixed_reference`。`move` 提供 `delta_mm` / `delta_mil`、`target_mm` / `target_mil`，
+位移和目标坐标按六位小数向满足约束的方向安全取整，负零归一为零；JSON 数字不保证尾随零。
+`unavailable` 项说明无法可靠计算的原因。
+
+Agent 应把每个人工项的建议文本（对象、规则、方向/位移、目标坐标、固定参照及复核提示）
+转述给用户；无法计算时转述原因。**这些建议仅供人工处理，不得据此自动移动孔、焊盘、
+走线或修改板框**，也不属于已应用动作。建议仅解决对应约束，用户在编辑器中调整后仍需
+复核网络连接、元件关联、其他间距与原生 DRC。

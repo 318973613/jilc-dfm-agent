@@ -6,9 +6,11 @@ from tempfile import TemporaryDirectory
 from dfm_agent.agent.client import TOOLS, OpenAIClient
 from dfm_agent.cli import stats
 from dfm_agent.fix import apply_plan, plan
+from dfm_agent.fix.suggestions import suggestion_text
 from dfm_agent.rules.engine import check, load_rules
 
 SYSTEM = (
+    "人工项必须转述 fix_dry_run.plan.manual_suggestions 建议文本，仅供用户人工处理，禁止自动移动。"
     "你是DFM报告助手。规则引擎结论为准，LLM只能规划与解释，不得改判。用中文Markdown报告。"
     "对 drill_to_board_edge 违规，需用中文说明孔边距不足可能导致板边材料不足、钻孔或分板时崩边并影响制造良率；"
     "建议人工移动孔位或评估调整板框，安全闸门标为人工处理，禁止自动移动孔位或修改板框。"
@@ -162,6 +164,10 @@ def run(board, request, project, client=None, output_dir="reports", profile=None
             f"\n\n修复计划摘要：{summary}\n\n规则引擎结果为准，所有修复仅为 "
             f"dry-run。"
         ) + _offline_drill_findings(report, fix)
+    if fix["manual_suggestions"]:
+        text += "\n\n人工处理建议（仅供人工参考，不自动移动；移动后需复检）：\n\n" + "\n".join(
+            "- " + suggestion_text(item) for item in fix["manual_suggestions"]
+        )
     completed = datetime.now(timezone.utc).isoformat()
     text += (
         f"\n\n---\n\n调用记录：model=`{client.model}`；wire=`{client.api}`；"
