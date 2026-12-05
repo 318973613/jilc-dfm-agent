@@ -1,188 +1,235 @@
 #!/usr/bin/env python3
-"""Score configured DFM rules against deterministic generated boundary fixtures.
-
-The generated measurements are conditional geometry checks, not an estimate of
-production-board prevalence.  Positive and negative labels come from geometry;
-checker output is used only for predictions.
-"""
+"""Seeded randomized geometry benchmark; labels never depend on checker output."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import random
 import sys
+from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks.mutate import RULES, distance, mutate, outline  # noqa: E402
-from benchmarks.run import score  # noqa: E402
-from dfm_agent.models import Board  # noqa: E402
-from dfm_agent.rules.engine import _segment_distance, check, load_rules  # noqa: E402
-from dfm_agent.rules.manufacturing import text_box  # noqa: E402
+from benchmarks.mutate import RULES  # noqa: E402
+from dfm_agent.models import Board, Pad, Text, Track, Via  # noqa: E402
+from dfm_agent.rules.engine import check, load_rules  # noqa: E402
 
 DEFAULT_OUTPUT = ROOT / "docs" / "accuracy.md"
 SEED = 20261205
 PROFILE = dict(profile="2layer", copper="1oz", edge="cnc", process="standard")
+
+
 def _rule_data():
     _, selected = load_rules(**PROFILE)
-    by_id = {rule["id"]: rule for rule in selected}
-    result = {}
-    for rule_id in RULES:
-        rule = by_id[rule_id]
-        source = "dfm_agent/rules/jlc_default.json#" + rule_id + "."
-        threshold = float(rule["threshold_mm"])
-        if rule_id == "drill_to_board_edge":
-            threshold = float(by_id["copper_to_board_edge"]["threshold_mm"])
-            source = (
-                "dfm_agent/rules/jlc_default.json#copper_to_board_edge.edge_thresholds_mm[cnc] "
-                "(used by drill_to_board_edge)"
-            )
-        elif rule_id == "min_via_annular_ring":
-            source += "profile_min_diameters_mm[2layer] = 0.5 mm; (0.5−0.3 mm drill)/2"
-        elif "profile_thresholds_mm" in rule:
-            source += "profile_thresholds_mm[2layer]"
-        elif "edge_thresholds_mm" in rule:
-            source += "edge_thresholds_mm[cnc]"
-        else:
-            source += "threshold_mm"
-        result[rule_id] = dict(threshold=threshold, source=source)
-    return result
+    return {r["id"]: r for r in selected}
 
 
-def _parts(label):
-    return [int(value.split(":", 1)[1]) for value in label["object"].split("/")]
+def _key(item):
+    return item["rule_id"], "/".join(sorted(item["object"].split("/")))
 
 
-def _translate(points, dx, dy):
-    return [(x + dx, y + dy) for x, y in points]
+def _counts(counts):
+    tp, fp, fn, tn = (counts[k] for k in ("tp", "fp", "fn", "tn"))
+    return dict(tp=tp, fp=fp, fn=fn, tn=tn,
+                precision=tp / (tp + fp) if tp + fp else None,
+                recall=tp / (tp + fn) if tp + fn else None)
 
 
-def _nearest_point(point, a, b):
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    length2 = dx * dx + dy * dy
-    fraction = 0 if length2 == 0 else max(0.0, min(1.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length2))
-    return a[0] + fraction * dx, a[1] + fraction * dy
+def _case(rng, rule, index, defective, rules):
+    """One independent board, with analytically placed target geometry."""
+    x, y = rng.uniform(-20, 20), rng.uniform(-20, 20)
+    angle = (rng.choice((0, 90, 180, 270)) if index % 3 == 0 else
+             rng.choice((45, 135, 225, 315)) if index % 3 == 1 else rng.uniform(0, 360))
+    a = math.radians(angle)
+    u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    layer = rng.choice((1, 2))
+    width, length = rng.uniform(0.16, 0.4), rng.uniform(1.2, 4)
+    threshold = rules[rule]["threshold_mm"]
+    hole = rng.uniform(0.3, 0.45)
+    if rule == "min_via_annular_ring":
+        threshold = (rules[rule]["min_diameter_mm"] - hole) / 2
+    ratio = rng.uniform(0.5, 0.99) if defective else (1.0 if index == 0 else rng.uniform(1, 1.5))
+    gap = threshold * ratio
+    # Zero limits describe topology, so percentages have no meaning.
+    if threshold == 0:
+        gap = -rng.uniform(0.05, 0.3) if defective else (0.0 if index == 0 else rng.uniform(0.05, 0.3))
+        if rule == "keepout_violation" and not defective and index == 0:
+            gap = 2e-9  # Contact is prohibited, unlike text touching the outline.
+    board = Board(board_outline=[[(x-30, y-30), (x+30, y-30), (x+30, y+30),
+                                  (x-30, y+30), (x-30, y-30)]])
+    auxiliary = []
 
+    def point(t=0, normal=0):
+        return x + t*u[0] + normal*v[0], y + t*u[1] + normal*v[1]
 
-def _set_edge_track_boundary(board, track, threshold):
-    rings = outline(board)
-    edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:], strict=False)]
-    segments = list(zip(track.points, track.points[1:], strict=False))
-    edge = min(edges, key=lambda item: min(_segment_distance(p, q, *item) for p, q in segments))
-    midpoint = tuple((track.points[0][i] + track.points[-1][i]) / 2 for i in (0, 1))
-    closest = _nearest_point(midpoint, *edge)
-    dx, dy = midpoint[0] - closest[0], midpoint[1] - closest[1]
-    center_distance = math.hypot(dx, dy)
-    if center_distance == 0:
-        raise ValueError("cannot place copper-to-edge fixture on an outline")
-    current_gap = center_distance - track.width / 2
-    shift = threshold - current_gap
-    track.points = _translate(track.points, shift * dx / center_distance, shift * dy / center_distance)
+    def track(w, normal=0, net="A"):
+        board.tracks.append(Track(w, layer, net, [point(-length/2, normal), point(length/2, normal)]))
 
-
-def _set_drill_edge_boundary(board, via, threshold):
-    rings = outline(board)
-    edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:], strict=False)]
-    edge = min(edges, key=lambda item: distance(via.xy, *item))
-    closest = _nearest_point(via.xy, *edge)
-    dx, dy = via.xy[0] - closest[0], via.xy[1] - closest[1]
-    center_distance = math.hypot(dx, dy)
-    if center_distance == 0:
-        raise ValueError("cannot place drill-to-edge fixture on an outline")
-    wanted = threshold + via.hole / 2
-    shift = wanted - center_distance
-    via.xy = (via.xy[0] + shift * dx / center_distance, via.xy[1] + shift * dy / center_distance)
-
-
-def _set_boundary_control(board, label, threshold):
-    """Move one generated compliant control to its configured limit."""
-    rule = label["rule_id"]
-    indices = [] if rule == "keepout_violation" else _parts(label)
-    if rule == "min_track_width":
-        board.tracks[indices[0]].width = threshold
-    elif rule == "min_clearance":
-        first, second = (board.tracks[index] for index in indices)
-        delta = (first.width + second.width) / 2 + threshold
-        y = first.points[0][1] + delta
-        second.points = [(x, y) for x, _ in second.points]
-    elif rule == "min_via_annular_ring":
-        via = board.vias[indices[0]]
-        via.diameter = via.hole + 2 * threshold
-    elif rule == "copper_to_board_edge":
-        _set_edge_track_boundary(board, board.tracks[indices[0]], threshold)
-    elif rule == "min_silk_width":
-        board.texts[indices[0]].width = threshold
-    elif rule == "min_silk_height":
-        board.texts[indices[0]].height = threshold
+    if rule in ("min_track_width", "min_clearance", "copper_to_board_edge"):
+        track(gap if rule == "min_track_width" else width)
+        obj = "track:0"
+        if rule == "min_clearance":
+            width2 = rng.uniform(0.16, 0.4)
+            track(width2, (width + width2)/2 + gap, "B")
+            obj += "/track:1"
+        if rule == "copper_to_board_edge":
+            # Rotate the whole rectangle with the trace; nearest edge is parallel.
+            offset = width/2 + gap
+            board.board_outline = [[point(-30, -offset), point(30, -offset), point(30, 30),
+                                    point(-30, 30), point(-30, -offset)]]
+    elif rule in ("min_via_annular_ring", "via_hole_spacing", "drill_to_board_edge"):
+        ring = gap if rule == "min_via_annular_ring" else rng.uniform(0.11, 0.18)
+        board.vias.append(Via(hole, hole + 2*ring, "A", (x, y)))
+        obj = "via:0"
+        if rule == "via_hole_spacing":
+            hole2 = rng.uniform(0.3, 0.6)
+            board.vias.append(Via(hole2, hole2 + 0.3, "A", point((hole + hole2)/2 + gap)))
+            obj += "/via:1"
+        if rule == "drill_to_board_edge":
+            offset = hole/2 + gap
+            board.board_outline = [[point(-30, -offset), point(30, -offset), point(30, 30),
+                                    point(-30, 30), point(-30, -offset)]]
+            if gap - ring < rules["via_board_edge"]["threshold_mm"]:
+                auxiliary.append(dict(rule_id="via_board_edge", object=obj))
     elif rule == "min_pth_annular_ring":
-        pad = board.pads[indices[0]]
-        pad.width = pad.height = pad.hole + 2 * threshold
-    elif rule == "keepout_violation":
-        region = next(item for item in board.parser_info["regions"] if item["id"] == label["region_id"])
-        ring = region["rings"][0]
-        x0, y0 = min(p[0] for p in ring), min(p[1] for p in ring)
-        x1, y1 = max(p[0] for p in ring), max(p[1] for p in ring)
-        contact_gap = 2e-9  # Exact contact is itself prohibited; clear the checker's 1e-9 contact epsilon.
-        kind, index = label["object_id"].split(":", 1)
-        if kind == "track":
-            track = board.tracks[int(index)]
-            center_y = y1 + track.width / 2 + contact_gap
-            track.points = [(x0 - 0.3, center_y), (x1 + 0.3, center_y)]
-        else:
-            via = board.vias[int(index)]
-            via.xy = (x1 + via.diameter / 2 + contact_gap, (y0 + y1) / 2)
+        hole = rng.uniform(0.4, 1.2)
+        diameter = hole + 2*gap
+        board.pads.append(Pad("A", 12, (x, y), "ROUND", diameter, diameter, hole))
+        obj = "pad:0"
     elif rule == "solder_mask_bridge":
-        first, second = (board.pads[index] for index in indices)
-        second.xy = (first.xy[0] + (first.width + second.width) / 2 + threshold, first.xy[1])
-    elif rule == "silk_outside_board":
-        text = board.texts[indices[0]]
-        right = max(point[0] for ring in outline(board) for point in ring)
-        advance = sum(1.0 if ord(char) > 127 else 0.6 for char in text.text)
-        text.xy = (right - advance * text.height - (text.width or 0) / 2, 2.0)
-        box = text_box(text)
-        if box is None or not math.isclose(box[2], right, rel_tol=0, abs_tol=1e-12):
-            raise AssertionError("could not place the silkscreen control on the board-edge boundary")
-    elif rule == "via_hole_spacing":
-        first, second = (board.vias[index] for index in indices)
-        second.xy = (first.xy[0] + (first.hole + second.hole) / 2 + threshold, first.xy[1])
-    elif rule == "drill_to_board_edge":
-        _set_drill_edge_boundary(board, board.vias[indices[0]], threshold)
+        # Circular pads permit arbitrary pair orientation without rotation metadata.
+        diameter, diameter2 = rng.uniform(0.4, 1), rng.uniform(0.4, 1)
+        board.pads.extend([Pad("A", layer, (x, y), "ROUND", diameter, diameter),
+                           Pad("B", layer, point((diameter + diameter2)/2 + gap),
+                               "ROUND", diameter2, diameter2)])
+        obj = "pad:0/pad:1"
+    elif rule == "keepout_violation":
+        track(width)
+        offset = width/2 + gap
+        board.parser_info = dict(regions=[dict(
+            id="R", layer=layer, region_type="PROHIBIT", prohibit_types=["TRACK", "VIA"],
+            rings=[[point(-10, -10), point(10, -10), point(10, -offset),
+                    point(-10, -offset), point(-10, -10)]])])
+        obj = "track:track:0/region:R"
     else:
-        raise ValueError(f"no boundary fixture for {rule}")
+        height = rng.uniform(1.1, 2)
+        stroke = rng.uniform(0.16, 0.3)
+        if rule == "min_silk_width":
+            stroke = gap
+        if rule == "min_silk_height":
+            height = gap
+        text = rng.choice(("B", "PCB", "丝印"))
+        board.texts.append(Text(layer+2, (x, y), text, stroke, height))
+        obj = "text:0"
+        if rule == "silk_outside_board":
+            advance = sum(1 if ord(c) > 127 else 0.6 for c in text)
+            right = x + advance*height + stroke/2 + gap
+            board.board_outline = [[(x-30, y-30), (right, y-30), (right, y+30),
+                                    (x-30, y+30), (x-30, y-30)]]
+            if not defective and gap < rules["silk_on_board_edge"]["threshold_mm"]:
+                auxiliary.append(dict(rule_id="silk_on_board_edge", object=obj))
+    params = dict(origin_mm=[x, y], angle_deg=angle, layer=layer, ratio=ratio if threshold else None,
+                  measured_mm=gap, threshold_mm=threshold, boundary_control=not defective and index == 0)
+    return dict(id=f"{rule}/{index}/{'positive' if defective else 'negative'}", rule_id=rule,
+                object=obj, defective=defective, group="base", board=board, parameters=params,
+                auxiliary=auxiliary)
 
-    label["measured_mm"] = 2e-9 if rule == "keepout_violation" else threshold
-    label["threshold_mm"] = threshold
-    label["boundary_control"] = True
 
-
-def build_cases(seed=SEED):
-    """Generate one violating and one threshold-boundary control per rule."""
-    board = Board(board_outline=[[(0, 0), (80, 0), (80, 80), (0, 80), (0, 0)]])
-    board, labels = mutate(board, seed=seed, n=1)
-    rules = _rule_data()
-    for label in labels:
-        threshold = rules[label["rule_id"]]["threshold"]
-        if not math.isclose(label["threshold_mm"], threshold, rel_tol=0, abs_tol=1e-12):
-            raise ValueError(
-                f"fixture threshold for {label['rule_id']} ({label['threshold_mm']}) "
-                f"does not match configured threshold ({threshold})"
-            )
-        if label["defective"]:
-            if not label["measured_mm"] < threshold:
-                raise ValueError(f"fixture positive for {label['rule_id']} is not below the configured threshold")
+def _interference(case, rng):
+    """Append spatially separated, compliant objects inside the existing outline."""
+    case = deepcopy(case)
+    case["group"] = "interference"
+    case["id"] += "/interference"
+    board = case["board"]
+    # All board shapes contain this patch, 8 mm above/left of the target.
+    x, y = case["parameters"]["origin_mm"]
+    a = math.radians(case["parameters"]["angle_deg"])
+    # Edge-track/drill rectangles use rotated local coordinates.
+    rotated = case["rule_id"] in ("copper_to_board_edge", "drill_to_board_edge", "keepout_violation")
+    objects = []
+    for i in range(rng.randint(3, 6)):
+        px, py = -22 + i*3, 10
+        q = ((x + px*math.cos(a) - py*math.sin(a), y + px*math.sin(a) + py*math.cos(a))
+             if rotated else (x+px, y+py))
+        layer = rng.choice((1, 2))
+        kind = rng.choice(("track", "via", "pad", "text"))
+        size = rng.uniform(0.2, 0.35)
+        if kind == "track":
+            theta = rng.uniform(0, 2*math.pi)
+            board.tracks.append(Track(size, layer, f"D{i}",
+                                      [q, (q[0]+1.5*math.cos(theta), q[1]+1.5*math.sin(theta))]))
+        elif kind == "via":
+            board.vias.append(Via(0.35, 0.7, f"D{i}", q))
+        elif kind == "pad":
+            board.pads.append(Pad(f"D{i}", layer, q, "ROUND", 0.8, 0.8))
         else:
-            _set_boundary_control(board, label, threshold)
-    return board, labels, rules
+            board.texts.append(Text(layer+2, q, "D", size, 1.2))
+        objects.append(dict(kind=kind, xy=q, layer=layer, size_mm=size))
+    case["parameters"]["interference"] = objects
+    return case
 
 
-def evaluate(seed=SEED):
-    board, labels, rules = build_cases(seed)
-    report = check(board, **PROFILE)
-    predictions = report["violations"]
-    return dict(board=board, labels=labels, rules=rules, violations=predictions, metrics=score(labels, predictions))
+def build_cases(seed=SEED, n=25):
+    """Return N positives, N negatives and N noisy positives for each rule."""
+    if n < 1:
+        raise ValueError("n must be positive")
+    rng = random.Random(seed)
+    rules = _rule_data()
+    cases = []
+    for rule in RULES:
+        for defective in (True, False):
+            for i in range(n):
+                case = _case(rng, rule, i, defective, rules)
+                cases.append(case)
+                if defective:
+                    cases.append(_interference(case, rng))
+    return cases, rules
+
+
+def evaluate(seed=SEED, n=25):
+    cases, rules = build_cases(seed, n)
+    counts = {rule: Counter() for rule in RULES}
+    groups = {name: Counter() for name in ("base", "interference")}
+    errors = []
+    auxiliary_count = 0
+    for case in cases:
+        predictions = check(case["board"], **PROFILE)["violations"]
+        target = _key(case)
+        predicted = {_key(v) for v in predictions}
+        outcome = ("tp" if target in predicted else "fn") if case["defective"] else (
+            "fp" if target in predicted else "tn")
+        counts[case["rule_id"]][outcome] += 1
+        groups[case["group"]][outcome] += 1
+        if outcome in ("fp", "fn"):
+            errors.append(dict(sample=case["id"], outcome=outcome, rule_id=case["rule_id"],
+                               object=case["object"], parameters=case["parameters"]))
+        expected = {_key(v) for v in case["auxiliary"]}
+        auxiliary_count += len(predicted & expected)
+        # Every unexpected emitted alert counts, including rules outside RULES.
+        for violation in predictions:
+            key = _key(violation)
+            if key == target or key in expected:
+                continue
+            rule = violation["rule_id"]
+            counts.setdefault(rule, Counter())["fp"] += 1
+            groups[case["group"]]["fp"] += 1
+            errors.append(dict(sample=case["id"], outcome="fp", rule_id=rule, object=violation["object"],
+                               parameters=case["parameters"], prediction=violation))
+    by_id = {case["id"]: case for case in cases}
+    for error in errors:
+        case = by_id[error["sample"]]
+        error["geometry"] = case["board"].to_dict()
+        error["regions"] = getattr(case["board"], "parser_info", {}).get("regions", [])
+    total = sum(counts.values(), Counter())
+    return dict(seed=seed, n=n, cases=cases, rules=rules, metrics={r: _counts(c) for r, c in counts.items()},
+                groups={g: _counts(c) for g, c in groups.items()}, total=_counts(total), errors=errors,
+                auxiliary_count=auxiliary_count)
 
 
 def _pct(value):
@@ -190,67 +237,57 @@ def _pct(value):
 
 
 def markdown(data):
-    positives = sum(label["defective"] for label in data["labels"]) // len(data["rules"])
-    negatives = sum(not label["defective"] for label in data["labels"]) // len(data["rules"])
-    lines = [
-        "# DFM 规则准确度基准",
-        "",
-        (
-            "此基准使用仓库内 `benchmarks.mutate` 几何夹具生成器，在空白矩形板上，"
-            "为每条规则构造一个违规样本和一个阈值边界合规样本。"
-            "阈值来自 `dfm_agent/rules/jlc_default.json`，配置档为双层、1oz、CNC、standard；"
-            "检查器只负责产生预测，不参与标签生成。"
-        ),
-        "",
-        (
-            "这是受控几何样本上的条件准确度，不是实际客户板的总体准确率、制造良率或缺陷发生率。"
-            "插件孔环和钻孔到板边仍受规则配置本身标注的几何近似限制。"
-            "禁止区阈值为零且边界接触本身违规，因此对照仅留 2e-9 mm 正间隙；"
-            "丝印边界样本的估算文字框恰好贴合板边。"
-        ),
-        "",
-        (
-            f"随机种子：`{data['seed']}`。每条规则 {positives} 个正例、{negatives} 个阈值边界反例。"
-            "对象按规则 ID 与对象标识精确匹配，对象对忽略次序。"
-        ),
-        "",
-        "| 规则 | 阈值来源 | 正例数 | 反例数 | TP | FP | FN | 精确率 | 召回率 |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
-    ]
+    lines = ["# DFM 规则准确度基准", "",
+             "独立合成板，配置为双层、1oz、CNC、standard。几何标签独立于检查器生成；"
+             "这是受控样本的条件准确度，不代表生产板准确率或制造良率。", "",
+             f"种子 `{data['seed']}`；N={data['n']}：每条规则 N 个正例、N 个反例，另加 N 个干扰正例。"
+             "干扰组复用对应正例并追加 3–6 个无关合规对象。", "",
+             "随机化包含平移、尺寸、顶/底层、轴向、45°及任意角度走线；文字模型没有旋转字段。"
+             "正数阈值的测量值取阈值的 50%–99%，反例取 100%–150%，每条规则首个反例恰好等于阈值。"
+             "过孔环阈值随实际随机孔径按 (最小外径−孔径)/2 计算。", "",
+             "零阈值不能按百分比取样：禁止区和丝印越界使用 0.05–0.30 mm 重叠/正间隙；"
+             "丝印首个反例贴边，禁止区首个反例留 2e-9 mm（接触本身违规，检查器接触容差 1e-9 mm）。"
+             "丝印标签基于估算文字包围盒；插件孔与钻孔到板边沿用现有几何近似。", "",
+             "| 规则 | TP | FP | FN | TN | 精确率 | 召回率 |",
+             "|---|---:|---:|---:|---:|---:|---:|"]
+    for rule, c in [*data["metrics"].items(), ("总计", data["total"])]:
+        lines.append(f"| {rule} | {c['tp']} | {c['fp']} | {c['fn']} | {c['tn']} | "
+                     f"{_pct(c['precision'])} | {_pct(c['recall'])} |")
+    lines += ["", "| 样本组 | TP | FP | FN | TN | 精确率 | 召回率 |",
+              "|---|---:|---:|---:|---:|---:|---:|"]
+    for group, c in data["groups"].items():
+        lines.append(f"| {group} | {c['tp']} | {c['fp']} | {c['fn']} | {c['tn']} | "
+                     f"{_pct(c['precision'])} | {_pct(c['recall'])} |")
+    lines += ["", "TP/FP/FN 按规则和对象标识匹配，对象对忽略顺序；精确率=TP/(TP+FP)，"
+              "召回率=TP/(TP+FN)，零分母为 N/A。所有未预期告警均计 FP，包含表外规则，"
+              "FP 不作为反例数。干扰组没有负标签，因此 TN=0。", "",
+              "钻孔靠边同时产生的 via_board_edge、合规丝印贴边产生的 silk_on_board_edge，"
+              "按已知几何预先标为附带真告警，不混入目标规则的计数；"
+              f"本次共匹配 {data['auxiliary_count']} 条。其他附带告警不会被忽略。", "",
+              "阈值来源：`dfm_agent/rules/jlc_default.json`（加载双层/1oz/CNC 覆盖值）：", ""]
     for rule in RULES:
-        counts = data["metrics"][rule]
-        source = data["rules"][rule]["source"]
-        lines.append(
-            f"| {rule} | `{source}` = {data['rules'][rule]['threshold']:g} mm | "
-            f"{counts['tp'] + counts['fn']} | {counts['tn'] + counts['fp']} | "
-            f"{counts['tp']} | {counts['fp']} | {counts['fn']} | "
-            f"{_pct(counts['precision'])} | {_pct(counts['recall'])} |"
-        )
-    lines += [
-        "",
-        (
-            "精确率 = TP/(TP+FP)，召回率 = TP/(TP+FN)；分母为零时显示 N/A。"
-            "正例是几何测量低于规则阈值的违规，反例按该规则的边界语义构造并应被接受。"
-            "正数阈值规则的对照恰位于阈值；零阈值禁止区对照保留 2e-9 mm 正间隙，"
-            "因为边界接触本身即违规。"
-            "所有结果只涵盖表内标注对象，未标注的附带告警不计入 TP/FP/FN。"
-        ),
-        "",
-        "复现：`python scripts/accuracy_bench.py`；可用 `--output PATH` 改写目标文档。",
-        "",
-    ]
-    return "\n".join(lines)
+        lines.append(f"- `{rule}`：{data['rules'][rule]['threshold_mm']:g} mm。")
+    lines += ["", f"复现：`python scripts/accuracy_bench.py --seed {data['seed']} --n {data['n']}`；"
+              "`--output PATH` 指定报告路径。", "", "误判样本（完整参数）：", ""]
+    if not data["errors"]:
+        lines.append("本次未观察到误判；这不证明真实工程没有误判。")
+    for error in data["errors"]:
+        lines += ["```json", json.dumps(error, ensure_ascii=False, sort_keys=True), "```"]
+    return "\n".join(lines) + "\n"
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--n", type=int, default=25)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args(argv)
-    result = evaluate(args.seed)
+    if args.n < 1:
+        parser.error("--n must be positive")
+    result = evaluate(args.seed, args.n)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(markdown({**result, "seed": args.seed}), encoding="utf-8")
-    print(f"wrote {args.output}")
+    args.output.write_text(markdown(result), encoding="utf-8")
+    print(f"wrote {args.output}; TP={result['total']['tp']} FP={result['total']['fp']} FN={result['total']['fn']}")
     return 0
 
 

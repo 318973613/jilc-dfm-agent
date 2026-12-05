@@ -1,26 +1,55 @@
 # DFM 规则准确度基准
 
-此基准使用仓库内 `benchmarks.mutate` 几何夹具生成器，在空白矩形板上构造每条规则的一个明确违规样本及一个阈值边界合规样本。阈值来自 `dfm_agent/rules/jlc_default.json`，配置档为双层、1oz、CNC、standard；检查器只产生预测，不参与标签生成。
+独立合成板，配置为双层、1oz、CNC、standard。几何标签独立于检查器生成；这是受控样本的条件准确度，不代表生产板准确率或制造良率。
 
-这是受控几何样本上的条件准确度，不是实际客户板的总体准确率、制造良率或缺陷发生率。插件孔环和钻孔到板边仍受规则配置本身标注的几何近似限制。零阈值的禁止区接触样本按规则边界语义处理；丝印边界样本的估算文字框恰好贴合板边。
+种子 `20261205`；N=25：每条规则 N 个正例、N 个反例，另加 N 个干扰正例。干扰组复用对应正例并追加 3–6 个无关合规对象。
 
-随机种子：`20261205`。每条规则 1 个正例、1 个阈值边界反例。对象按规则 ID 与对象标识精确匹配，对象对忽略次序。
+随机化包含平移、尺寸、顶/底层、轴向、45°及任意角度走线；文字模型没有旋转字段。正数阈值的测量值取阈值的 50%–99%，反例取 100%–150%，每条规则首个反例恰好等于阈值。过孔环阈值随实际随机孔径按 (最小外径−孔径)/2 计算。
 
-| 规则 | 阈值来源 | 正例数 | 反例数 | TP | FP | FN | 精确率 | 召回率 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| min_track_width | `dfm_agent/rules/jlc_default.json#min_track_width.profile_thresholds_mm[2layer]` = 0.127 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| min_clearance | `dfm_agent/rules/jlc_default.json#min_clearance.profile_thresholds_mm[2layer]` = 0.127 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| min_via_annular_ring | `dfm_agent/rules/jlc_default.json#min_via_annular_ring.profile_min_diameters_mm[2layer] = 0.5 mm; (0.5−0.3 mm drill)/2` = 0.1 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| copper_to_board_edge | `dfm_agent/rules/jlc_default.json#copper_to_board_edge.edge_thresholds_mm[cnc]` = 0.3 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| min_silk_height | `dfm_agent/rules/jlc_default.json#min_silk_height.threshold_mm` = 1 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| min_silk_width | `dfm_agent/rules/jlc_default.json#min_silk_width.threshold_mm` = 0.15 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| min_pth_annular_ring | `dfm_agent/rules/jlc_default.json#min_pth_annular_ring.threshold_mm` = 0.25 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| keepout_violation | `dfm_agent/rules/jlc_default.json#keepout_violation.threshold_mm` = 0 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| solder_mask_bridge | `dfm_agent/rules/jlc_default.json#solder_mask_bridge.threshold_mm` = 0.1 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| silk_outside_board | `dfm_agent/rules/jlc_default.json#silk_outside_board.threshold_mm` = 0 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| via_hole_spacing | `dfm_agent/rules/jlc_default.json#via_hole_spacing.threshold_mm` = 0.254 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
-| drill_to_board_edge | `dfm_agent/rules/jlc_default.json#copper_to_board_edge.edge_thresholds_mm[cnc] (used by drill_to_board_edge)` = 0.3 mm | 1 | 1 | 1 | 0 | 0 | 100.0% | 100.0% |
+零阈值不能按百分比取样：禁止区和丝印越界使用 0.05–0.30 mm 重叠/正间隙；丝印首个反例贴边，禁止区首个反例留 2e-9 mm（接触本身违规，检查器接触容差 1e-9 mm）。丝印标签基于估算文字包围盒；插件孔与钻孔到板边沿用现有几何近似。
 
-精确率 = TP/(TP+FP)，召回率 = TP/(TP+FN)；分母为零时显示 N/A。正例是几何测量低于规则阈值的违规，反例位于阈值上并应被接受。禁止区无正数间距阈值：线路或过孔与禁止区域的铜边界恰好相切作为零间隙边界对照。所有结果只涵盖表内标注对象，未标注的附带告警不计入 TP/FP/FN。
+| 规则 | TP | FP | FN | TN | 精确率 | 召回率 |
+|---|---:|---:|---:|---:|---:|---:|
+| min_track_width | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| min_clearance | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| min_via_annular_ring | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| copper_to_board_edge | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| min_silk_height | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| min_silk_width | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| min_pth_annular_ring | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| keepout_violation | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| solder_mask_bridge | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| silk_outside_board | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| via_hole_spacing | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| drill_to_board_edge | 50 | 0 | 0 | 25 | 100.0% | 100.0% |
+| 总计 | 600 | 0 | 0 | 300 | 100.0% | 100.0% |
 
-复现：`python scripts/accuracy_bench.py`；可用 `--output PATH` 改写目标文档。
+| 样本组 | TP | FP | FN | TN | 精确率 | 召回率 |
+|---|---:|---:|---:|---:|---:|---:|
+| base | 300 | 0 | 0 | 300 | 100.0% | 100.0% |
+| interference | 300 | 0 | 0 | 0 | 100.0% | 100.0% |
+
+TP/FP/FN 按规则和对象标识匹配，对象对忽略顺序；精确率=TP/(TP+FP)，召回率=TP/(TP+FN)，零分母为 N/A。所有未预期告警均计 FP，包含表外规则，FP 不作为反例数。干扰组没有负标签，因此 TN=0。
+
+钻孔靠边同时产生的 via_board_edge、合规丝印贴边产生的 silk_on_board_edge，按已知几何预先标为附带真告警，不混入目标规则的计数；本次共匹配 93 条。其他附带告警不会被忽略。
+
+阈值来源：`dfm_agent/rules/jlc_default.json`（加载双层/1oz/CNC 覆盖值）：
+
+- `min_track_width`：0.127 mm。
+- `min_clearance`：0.127 mm。
+- `min_via_annular_ring`：0.1 mm。
+- `copper_to_board_edge`：0.3 mm。
+- `min_silk_height`：1 mm。
+- `min_silk_width`：0.15 mm。
+- `min_pth_annular_ring`：0.25 mm。
+- `keepout_violation`：0 mm。
+- `solder_mask_bridge`：0.1 mm。
+- `silk_outside_board`：0 mm。
+- `via_hole_spacing`：0.254 mm。
+- `drill_to_board_edge`：0.3 mm。
+
+复现：`python scripts/accuracy_bench.py --seed 20261205 --n 25`；`--output PATH` 指定报告路径。
+
+误判样本（完整参数）：
+
+本次未观察到误判；这不证明真实工程没有误判。
