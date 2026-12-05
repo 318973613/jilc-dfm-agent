@@ -88,18 +88,15 @@ def test_other_side_text_and_pad_do_not_block():
     assert text_move_reason(board, "text:0", .2, .15) is None
 
 
-@pytest.mark.parametrize("missing", ["mask", "outline", "native_font", "text_size"])
+@pytest.mark.parametrize("missing", ["outline", "native_font", "text_size"])
 def test_missing_evidence_requires_specific_manual_reason(missing):
     board = fixture_board()
-    if missing == "mask":
-        del board.pads[0].mask_expansion_mm
-        expected = "阻焊开窗"
-    elif missing == "outline":
+    if missing == "outline":
         board.board_outline = []
         expected = "板框"
     elif missing == "native_font":
         board.pcb_index = 1
-        expected = "字体/旋转/对齐"
+        expected = "bbox_mm"
     else:
         board.texts[0].height = None
         expected = "包围盒"
@@ -178,13 +175,12 @@ def test_written_move_rechecks_geometry_and_actual_coordinates():
         validate_written((1, "pcb"), board, fixed, [action], check, mapping, OPTIONS)
 
 
-def test_written_move_rejects_lost_mask_evidence():
+def test_written_move_uses_default_for_missing_mask_evidence():
     board = fixture_board()
     action = move_plan(board)
     fixed, _ = apply_plan(board, {"actions": [action]})
     del fixed.pads[0].mask_expansion_mm
-    with pytest.raises(_RejectedItems, match="阻焊开窗"):
-        validate_written((1, "pcb"), board, fixed, [action], check, {MOVE_ACTION: "silk_pad_overlap"}, OPTIONS)
+    validate_written((1, "pcb"), board, fixed, [action], check, {MOVE_ACTION: "silk_pad_overlap"}, OPTIONS)
 
 
 def test_final_audit_rejects_a_faulty_local_move(monkeypatch):
@@ -225,10 +221,153 @@ def test_actual_native_writeback_rejects_forged_overlap_move(tmp_path, fmt):
         source = make_source(tmp_path, fmt, "STRING", "height")
     original = snapshot(source)
     board = parse_all(source)[0]
-    # Do not invent missing native font evidence for an externally supplied move.
+    # Missing board outlines still reject an externally supplied native move.
     action = dict(action=MOVE_ACTION, target="text:0", after=[.254, 0], status="applied")
     output = tmp_path / ("rejected." + fmt)
-    with pytest.raises(ValueError, match="字体/旋转/对齐"):
+    with pytest.raises(ValueError, match="板框"):
         write_applied_actions(source, output, [(board, {"verification": {"actions": [action]}})])
     assert not output.exists()
     assert snapshot(source) == original
+
+
+def test_native_bbox_moves_with_anchor_and_is_used_for_all_obstacles():
+    board = fixture_board()
+    board.pcb_index = 1
+    board.texts[0].bbox_mm = [4.9, 4.9, 5.8, 6.1]
+    action = move_plan(board)
+    assert action['action'] == MOVE_ACTION
+    fixed, result = apply_plan(board, {'actions': [action]})
+    assert result['actions'][0]['status'] == 'applied'
+    dx, dy = action['after']
+    assert fixed.texts[0].bbox_mm == pytest.approx([4.9 + dx, 4.9 + dy, 5.8 + dx, 6.1 + dy])
+    assert board.texts[0].bbox_mm == [4.9, 4.9, 5.8, 6.1]
+    # A remote anchor cannot hide a transformed envelope on the candidate.
+    board.texts.append(Text(3, (10, 10), 'R', .15, 1, fixed.texts[0].bbox_mm))
+    _, _, reason = evaluate_text_move(board, action, load_rules()[1], OPTIONS, check(board)['violations'])
+    assert '其它丝印文字' in reason
+
+
+def test_missing_mask_defaults_and_explicit_expansion_is_not_clamped():
+    board = fixture_board()
+    board.pads[0].mask_expansion_mm = None
+    default = move_plan(board)
+    assert default['action'] == MOVE_ACTION and '默认值 0.05 mm' in default['reason']
+    board.pads[0].mask_expansion_mm = .05
+    explicit = move_plan(board)
+    assert explicit['after'] == default['after'] and '默认值' not in explicit['reason']
+    board.pads[0].mask_expansion_mm = .5
+    larger = move_plan(board)
+    assert math.hypot(*larger['after']) > math.hypot(*default['after'])
+
+
+@pytest.mark.parametrize('expansion', [-.01, float('nan'), float('inf'), 'unknown', True])
+def test_invalid_mask_is_manual_not_default(expansion):
+    board = fixture_board()
+    board.pads[0].mask_expansion_mm = expansion
+    action = move_plan(board)
+    assert action['action'] == 'manual_review' and '无效' in action['reason']
+
+
+@pytest.mark.parametrize('box', [None, [1, 1, 1, 2], [1, 1, float('inf'), 2], [1, 2, 3]])
+def test_native_missing_or_invalid_bbox_cannot_fall_back_to_anchor(box):
+    board = fixture_board()
+    board.pcb_index = 1
+    board.texts[0].bbox_mm = box
+    assert move_plan(board)['action'] == 'manual_review'
+
+
+@pytest.mark.parametrize('layer', [3, 5])
+def test_silk_lines_and_standalone_mask_openings_block(layer):
+    board = fixture_board()
+    board.texts[0].bbox_mm = [7, 7, 8, 8]
+    board.tracks.append(Track(.15, layer, '', [(7.5, 7.5), (8.5, 7.5)]))
+    assert 'track:0' in text_move_reason(board, 'text:0', .2, .15)
+    board.tracks[-1].layer += 1
+    assert text_move_reason(board, 'text:0', .2, .15) is None
+
+
+def test_parsed_bbox_controls_board_edge_even_when_anchor_estimate_is_clear():
+    board = fixture_board()
+    board.texts[0].bbox_mm = [11.7, 7, 12.1, 8]
+    assert '板边' in text_move_reason(board, 'text:0', .2, .15)
+
+
+def test_default_mask_keeps_missing_unrelated_geometry_manual():
+    board = fixture_board()
+    board.pads[0].mask_expansion_mm = None
+    board.pcb_index = 1
+    action = move_plan(board)
+    assert action['action'] == 'manual_review'
+    assert 'bbox_mm' in action['reason'] and '默认值' in action['reason']
+
+
+@pytest.mark.parametrize('fmt', ['eprj2', 'epro', 'epro2', 'eprj3'])
+@pytest.mark.parametrize('primitive', ['STRING', 'ATTR'])
+def test_native_bbox_copy_writeback_succeeds_and_preserves_source(tmp_path, fmt, primitive):
+    import sqlite3
+    import zipfile
+
+    from dfm_agent.parser import parse_all
+    from dfm_agent.writer import write_applied_actions
+    from tests.test_fix_silk import snapshot
+    from tests.test_writer_epro2 import record
+
+    edges = [((0, 0), (500, 0)), ((500, 0), (500, 500)),
+             ((500, 500), (0, 500)), ((0, 500), (0, 0))]
+    if fmt in ('eprj2', 'epro'):
+        rows = [['LINE', f'e{i}', 0, '', 11, *a, *b, 0] for i, (a, b) in enumerate(edges)]
+        rows += [['PAD', 'p', 0, 'N', 1, '1', 200, 200, 0, None, ['RECT', 24, 24]],
+                 (['STRING', 's', 0, 3, 200, 200, 'R', '', 40, 6] if primitive == 'STRING' else
+                  ['ATTR', 's', 0, '', 3, 200, 200, 'Ref', 'R', False, True, '', 40, 6])]
+        payload = '\n'.join(map(json.dumps, rows)) + '\n'
+        source = tmp_path / ('source.' + fmt)
+        if fmt == 'eprj2':
+            with sqlite3.connect(source) as db:
+                db.execute('CREATE TABLE documents (uuid TEXT, docType INTEGER, dataStr TEXT)')
+                db.execute("INSERT INTO documents VALUES ('pcb', 3, ?)", (payload,))
+        else:
+            with zipfile.ZipFile(source, 'w') as archive:
+                archive.writestr('project.json', '{"pcbs":{"pcb":"PCB"}}')
+                archive.writestr('PCB/pcb.epcb', '["DOCTYPE","PCB","1.8"]\n' + payload)
+    else:
+        payload = record('DOCHEAD', dict(docType='PCB', uuid='pcb'))
+        payload += ''.join(record('LINE', dict(layerId=11, startX=a[0], startY=a[1],
+                                              endX=b[0], endY=b[1], width=0), f'e{i}')
+                           for i, (a, b) in enumerate(edges))
+        payload += record('PAD', dict(layerId=1, netName='N', centerX=200, centerY=200,
+                                     defaultPad={'padType': 'RECT', 'width': 24, 'height': 24}), 'p')
+        payload += record(primitive, dict(layerId=3, x=200, y=200, text='R', key='Ref', value='R',
+                                         valueVisible=True, fontSize=40, strokeWidth=6, origin='CENTER_MIDDLE'), 's')
+        source = tmp_path / ('source.' + fmt)
+        if fmt == 'epro2':
+            with zipfile.ZipFile(source, 'w') as archive:
+                archive.writestr('project2.json', '{"version":3}')
+                archive.writestr('pcb.epru', payload)
+        else:
+            (source / 'pcb').mkdir(parents=True)
+            (source / 'project.eprj3').write_text('{}')
+            (source / 'pcb' / 'pcb.epcb2').write_text(payload)
+    original = snapshot(source)
+    board = parse_all(source)[0]
+    assert board.texts[0].bbox_mm is not None
+    action = move_plan(board)
+    assert action['action'] == MOVE_ACTION
+    _, verification = apply_plan(board, {'actions': [action]})
+    assert verification['actions'][0]['status'] == 'applied'
+    output = tmp_path / ('fixed.' + fmt)
+    write_applied_actions(source, output, [(board, {'verification': verification})])
+    reparsed = parse_all(output)[0]
+    assert snapshot(source) == original
+    expected = [v + d for v, d in zip(board.texts[0].xy, action['after'], strict=True)]
+    assert reparsed.texts[0].xy == pytest.approx(expected)
+    assert text_move_reason(reparsed, 'text:0', .2, .15) is None
+    assert not check(reparsed)['violations']
+
+
+def test_through_hole_pad_blocks_both_silk_sides_even_with_surface_layer_id():
+    board = fixture_board()
+    board.texts[0].layer = 4
+    board.pads[0].hole = .3
+    board.pads[0].mask_expansion_mm = None
+    reason = text_move_reason(board, 'text:0', .2, .15)
+    assert 'pad:0' in reason and '默认值' in reason

@@ -26,7 +26,7 @@ def _geometry(board, target):
     raise ValueError("目标不是可平移的丝印对象")
 
 
-def _constraints(board, target, margin):
+def _constraints(board, target, margin, envelope=None):
     rings = _outline_rings(board.board_outline)
     if len(rings) != 1:
         raise ValueError("板框缺失或包含多轮廓/挖孔，无法证明安全平移")
@@ -34,7 +34,11 @@ def _constraints(board, target, margin):
     area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:], strict=False))
     if abs(area) < 1e-12:
         raise ValueError("板框面积为零")
-    _objects, points, radius = _geometry(board, target)
+    if envelope is None:
+        _objects, points, radius = _geometry(board, target)
+    else:
+        x0, y0, x1, y1 = envelope
+        points, radius = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0
     required = margin + radius
     result = []
     sign = 1 if area > 0 else -1
@@ -97,6 +101,9 @@ def apply_translation(board, target, delta):
     if kind == "text":
         obj = board.texts[index]
         obj.xy = (obj.xy[0] + dx, obj.xy[1] + dy)
+        if obj.bbox_mm is not None:
+            a, b, c, d = obj.bbox_mm
+            obj.bbox_mm = [a + dx, b + dy, c + dx, d + dy]
     elif kind == "track":
         obj = board.tracks[index]
         obj.points = [(x + dx, y + dy) for x, y in obj.points]
@@ -127,14 +134,31 @@ def text_target(target):
     return target
 
 
-def text_move_reason(board, target, margin, pad_margin):
-    """Fail closed when the parsed model cannot prove the requested geometry.
+DEFAULT_MASK_EXPANSION_MM = 0.05
 
-    The current native parser discards font transforms and mask apertures.
-    A caller with verified geometry may supply text.envelope_mm (board-space
-    bounds) and pad.mask_expansion_mm (a conservative aperture expansion).
-    Never infer an aperture from copper size or silently assume zero expansion.
-    """
+
+def _text_envelope(board, text):
+    # Native transforms must come from the parser; legacy mm Boards retain
+    # their documented left/baseline model when no parsed bbox is available.
+    if text.bbox_mm is not None:
+        return text.bbox_mm
+    return None if getattr(board, "pcb_index", None) is not None else text_box(text)
+
+
+def _valid_box(box):
+    return (isinstance(box, (list, tuple)) and len(box) == 4
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in box)
+            and box[0] < box[2] and box[1] < box[3])
+
+
+def _mask_note(board, layer):
+    if any((p.layer in (layer - 2, 12) or p.hole) and p.mask_expansion_mm is None for p in board.pads):
+        return "；阻焊外扩采用默认值 0.05 mm（mask_expansion_mm=None）"
+    return ""
+
+
+def text_move_reason(board, target, margin, pad_margin):
+    """Gate the entire approximate parsed bbox, including mask expansion."""
     from dfm_agent.rules.engine import _box_distance
     from dfm_agent.rules.manufacturing import _pad_core
 
@@ -143,54 +167,71 @@ def text_move_reason(board, target, margin, pad_margin):
     text = board.texts[index]
     if text.layer not in (3, 4):
         return "目标不是丝印文字"
-    if getattr(board, "pcb_index", None) is not None and not hasattr(text, "envelope_mm"):
-        return "原生文字字体/旋转/对齐包围盒缺失，无法证明可读性及安全；阻焊开窗也未保留，需人工移动"
-    box = getattr(text, "envelope_mm", None) or text_box(text)
-    if box is None or len(box) != 4 or not all(math.isfinite(v) for v in box):
-        return "文字包围盒缺失或无效"
-    x0, y0, x1, y1 = box
-    if x0 >= x1 or y0 >= y1:
-        return "文字包围盒尺寸无效"
-    # Reuse the convex-outline proof with the actual supplied envelope.
-    # _constraints consumes text_box, so directly check all envelope corners.
-    constraints = _constraints(board, target, margin)
-    estimated = text_box(text)
-    if estimated is None:
-        return "文字尺寸缺失"
-    for nx, ny, bound in constraints:
-        old_min = min(nx * x + ny * y for x, y in
-                      [(estimated[0], estimated[1]), (estimated[2], estimated[1]),
-                       (estimated[2], estimated[3]), (estimated[0], estimated[3])])
-        new_min = min(nx * x + ny * y for x, y in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-        if bound + old_min - new_min > 1e-7:
-            return "候选出板或丝印板边距不足"
+    box = _text_envelope(board, text)
+    if not _valid_box(box):
+        return "文字包围盒 bbox_mm 缺失或无效"
+    constraints = _constraints(board, target, margin, envelope=box)
+    if any(bound > 1e-7 for _nx, _ny, bound in constraints):
+        return "候选出板或丝印板边距不足"
     for i, pad in enumerate(board.pads):
-        if pad.layer not in (text.layer - 2, 12):
+        if pad.layer not in (text.layer - 2, 12) and not pad.hole:
             continue
         expansion = getattr(pad, "mask_expansion_mm", None)
-        if expansion is None or not math.isfinite(expansion) or expansion < 0:
-            return f"pad:{i} 阻焊开窗/外扩量缺失，不能仅用铜焊盘证明安全"
+        if expansion is None:
+            expansion = DEFAULT_MASK_EXPANSION_MM
+        if (not isinstance(expansion, (int, float)) or isinstance(expansion, bool)
+                or not math.isfinite(expansion) or expansion < 0):
+            return f"pad:{i} 阻焊开窗/外扩量无效"
         core = _pad_core(pad)
         if core is None:
             return f"pad:{i} 焊盘轮廓未知"
         points, radius = core
+        if (not points or not math.isfinite(radius) or radius < 0
+                or not all(math.isfinite(v) for p in points for v in p)):
+            return f"pad:{i} 焊盘轮廓无效"
         pad_box = (min(x for x, y in points) - radius - expansion,
                    min(y for x, y in points) - radius - expansion,
                    max(x for x, y in points) + radius + expansion,
                    max(y for x, y in points) + radius + expansion)
+        if not _valid_box(pad_box):
+            return f"pad:{i} 焊盘轮廓无效"
         if _box_distance(box, pad_box) < pad_margin + 0.001:
-            return f"候选压焊盘/阻焊开窗 pad:{i} 或间距不足"
+            return f"候选压焊盘/阻焊开窗 pad:{i} 或间距不足" + _mask_note(board, text.layer)
     for i, other in enumerate(board.texts):
         if i == index or other.layer != text.layer:
             continue
-        if getattr(board, "pcb_index", None) is not None and not hasattr(other, "envelope_mm"):
-            return f"其它原生丝印 text:{i} 字体/旋转/对齐包围盒缺失"
-        other_box = getattr(other, "envelope_mm", None) or text_box(other)
-        if (other_box is None or len(other_box) != 4 or not all(math.isfinite(v) for v in other_box)
-                or other_box[0] >= other_box[2] or other_box[1] >= other_box[3]):
-            return f"其它丝印 text:{i} 包围盒缺失"
+        other_box = _text_envelope(board, other)
+        if not _valid_box(other_box):
+            return f"其它丝印 text:{i} 包围盒 bbox_mm 缺失或无效"
         if _box_distance(box, other_box) <= 0.001:
             return f"候选与其它丝印文字 text:{i} 重叠"
+    # LINE/ARC tracks and retained area envelopes on silk / solder-mask layers.
+    # Use AABBs rather than anchor or centreline distances (fail conservatively).
+    for i, track in enumerate(board.tracks):
+        if track.layer not in (text.layer, text.layer + 2):
+            continue
+        if (not track.points or not math.isfinite(track.width) or track.width < 0
+                or not all(math.isfinite(v) for p in track.points for v in p)):
+            return f"track:{i} 丝印/阻焊开窗轮廓无效"
+        radius = track.width / 2
+        obstacle = (min(p[0] for p in track.points) - radius, min(p[1] for p in track.points) - radius,
+                    max(p[0] for p in track.points) + radius, max(p[1] for p in track.points) + radius)
+        gap = pad_margin + .001 if track.layer == text.layer + 2 else .001
+        if _box_distance(box, obstacle) <= gap:
+            return f"候选与其它丝印/阻焊开窗 track:{i} 重叠或间距不足"
+    for i, polygon in enumerate(board.copper_polygons):
+        if polygon.layer not in (text.layer, text.layer + 2):
+            continue
+        points = [p for ring in polygon.rings for p in ring]
+        if not points or not all(math.isfinite(v) for p in points for v in p):
+            return f"polygon:{i} 丝印/阻焊开窗轮廓无效"
+        obstacle = (min(p[0] for p in points), min(p[1] for p in points),
+                    max(p[0] for p in points), max(p[1] for p in points))
+        gap = pad_margin + .001 if polygon.layer == text.layer + 2 else .001
+        if _box_distance(box, obstacle) <= gap:
+            return f"候选与其它丝印/阻焊开窗 polygon:{i} 重叠或间距不足"
+    if board.silkscreen_images:
+        return "其它丝印图片包围盒缺失"
     return None
 
 
@@ -214,10 +255,6 @@ def evaluate_text_move(board, action, selected, options, baseline):
         return board, baseline, "原位置已变化，平移计划失效，需重新规划"
     candidate = deepcopy(board)
     apply_translation(candidate, target, (dx, dy))
-    moved = candidate.texts[int(target.split(":")[1])]
-    if hasattr(moved, "envelope_mm"):
-        a, b, c, d = moved.envelope_mm
-        moved.envelope_mm = (a + dx, b + dy, c + dx, d + dy)
     thresholds = {r["id"]: r["threshold_mm"] for r in selected}
     reason = text_move_reason(candidate, target, thresholds.get("silk_on_board_edge", .1),
                               thresholds.get("silk_pad_overlap", .15))
@@ -233,9 +270,10 @@ def evaluate_text_move(board, action, selected, options, baseline):
 def propose_text_move(board, finding, selected, options, baseline):
     target = text_target(finding["object"])
     # Missing geometry cannot become known by trying more displacements.
+    note = _mask_note(board, board.texts[int(target.split(":")[1])].layer)
     initial_reason = text_move_reason(board, target, 0, 0)
     if initial_reason and any(s in initial_reason for s in ("缺失", "未知", "无效")):
-        return dict(action="manual_review", reason=initial_reason)
+        return dict(action="manual_review", reason=initial_reason + note)
     reasons = set()
     for delta in move_candidates():
         action = dict(action=MOVE_ACTION, target=target, after=list(delta),
@@ -243,6 +281,9 @@ def propose_text_move(board, finding, selected, options, baseline):
         _, _, reason = evaluate_text_move(board, action, selected, options, baseline)
         if not reason:
             return dict(action, source_object=finding["object"],
-                        reason="8 方向 mil 网格最近安全位移；焊盘/阻焊、板边、其它文字及整板复检通过")
+                        reason="8 方向 mil 网格最近安全位移；焊盘/阻焊、板边、其它丝印及整板复检通过"
+                        "（文字 bbox 为近似值）"
+                        + note)
         reasons.add(reason)
-    return dict(action="manual_review", reason="2 mm 内无安全候选：" + "；".join(sorted(reasons)))
+    return dict(action="manual_review", reason="2 mm 内无安全候选：" + "；".join(sorted(reasons))
+                + note)
