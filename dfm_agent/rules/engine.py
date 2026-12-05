@@ -76,10 +76,18 @@ def _polygon_distance(first, second, first_box=None, second_box=None):
             _inside(p, first) for ring in second for p in ring
         ):
             return 0.0
-    return min(
-        (_segment_distance(a, b, c, d) for a, b in _ring_segments(first) for c, d in _ring_segments(second)),
-        default=float("inf"),
-    )
+    # Keep the exact minimum, but never evaluate edge pairs whose AABB
+    # lower bound exceeds it. The slack preserves segment/inside tolerances.
+    second_edges = [(c, d, _segment_box(c, d)) for c, d in _ring_segments(second)]
+    distance = float("inf")
+    for a, b in _ring_segments(first):
+        box = _segment_box(a, b)
+        for c, d, other_box in second_edges:
+            if _box_distance(box, other_box) <= distance + 1e-8:
+                distance = min(distance, _segment_distance(a, b, c, d))
+                if distance == 0:
+                    return 0.0
+    return distance
 
 
 def _polygon_box(rings):
@@ -101,6 +109,55 @@ def _box_distance(a, b):
     dx = max(0.0, a[0] - b[2], b[0] - a[2])
     dy = max(0.0, a[1] - b[3], b[1] - a[3])
     return math.hypot(dx, dy)
+
+
+class _BoxIndex:
+    """Conservative AABB grid; large envelopes use a bounded fallback list."""
+
+    def __init__(self, boxes, cell=2.0):
+        self.cell = cell
+        self.boxes = boxes
+        self.grid = defaultdict(list)
+        self.large = []
+        for i, box in enumerate(boxes):
+            if box is None:
+                continue
+            x0, y0, x1, y1 = self._bounds(box)
+            if (x1 - x0 + 1) * (y1 - y0 + 1) > 4096:
+                self.large.append(i)
+                continue
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    self.grid[x, y].append(i)
+
+    def _bounds(self, box):
+        return tuple(math.floor(v / self.cell) for v in box)
+
+    def query(self, box, margin=0.0):
+        if box is None:
+            return []
+        margin += 1e-8
+        expanded = (box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin)
+        x0, y0, x1, y1 = self._bounds(expanded)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > 4096:
+            candidates = range(len(self.boxes))
+        else:
+            candidates = set(self.large)
+            for x in range(x0, x1 + 1):
+                for y in range(y0, y1 + 1):
+                    candidates.update(self.grid.get((x, y), ()))
+        return sorted(i for i in candidates if self.boxes[i] is not None
+                      and _boxes_near(expanded, self.boxes[i]))
+
+
+def _pad_box(pad):
+    if pad.polygon:
+        return _polygon_box([pad.polygon])
+    # Enclose every legacy shape, including rotated rectangles, ellipses and
+    # missing-dimension defaults used by _pad_distance.
+    radius = math.hypot(pad.width or 0.5, pad.height or 0.5) / 2
+    x, y = pad.xy
+    return x - radius, y - radius, x + radius, y + radius
 
 
 def _hole_candidate_indices(grid, gx, gy):
@@ -400,6 +457,19 @@ def check(
             for y in range(math.floor(y0 / cell), math.floor(y1 / cell) + 1):
                 yield (x, y)
 
+    track_boxes = []
+    for track in board.tracks:
+        box = _polygon_box([track.points])
+        radius = track.width / 2
+        track_boxes.append((box[0] - radius, box[1] - radius,
+                            box[2] + radius, box[3] + radius) if box else None)
+    track_index = _BoxIndex(track_boxes)
+    pad_boxes = [_pad_box(pad) for pad in board.pads]
+    pad_index = _BoxIndex(pad_boxes)
+    pad_rings = [_copper_rings(pad.polygon) if pad.polygon else [] for pad in board.pads]
+    via_boxes = [(v.xy[0] - v.diameter / 2, v.xy[1] - v.diameter / 2,
+                  v.xy[0] + v.diameter / 2, v.xy[1] + v.diameter / 2) for v in board.vias]
+    via_index = _BoxIndex(via_boxes)
     tracks = []
     grid = defaultdict(list)
     outline_rings = _outline_rings(board.board_outline)
@@ -571,28 +641,33 @@ def check(
     if "clearance" in rules:
         from .manufacturing import _pad_core, _pad_gap
 
+        pad_cores = [_pad_core(p) for p in board.pads]
+
         # Only pads with supplied copper outlines opt in to these pairs. Pads
         # without polygon data retain the historical rule coverage/geometry.
         for pi, pad in enumerate(board.pads):
             if not pad.polygon:
                 continue
-            rings = _copper_rings(pad.polygon)
+            rings = pad_rings[pi]
             box = _polygon_box(rings)
-            for ti, track in enumerate(board.tracks):
+            for ti in track_index.query(box, rules["clearance"]["threshold_mm"]):
+                track = board.tracks[ti]
                 if not _layers_overlap(pad.layer, track.layer) or _same_net(pad.net, track.net):
                     continue
                 distance = min(
                     (_segment_polygon_distance(a, b, rings) for a, b in tracks[ti]), default=float("inf")
                 ) - track.width / 2
                 add(rules["clearance"], f"pad:{pi}/track:{ti}", distance, pad.xy)
-            for pj, other in enumerate(board.pads):
+            for pj in pad_index.query(box, rules["clearance"]["threshold_mm"]):
+                other = board.pads[pj]
                 if (
                     pj == pi or (other.polygon and pj < pi)
                     or not _layers_overlap(pad.layer, other.layer) or _same_net(pad.net, other.net)
-                    or _pad_core(other) is None
+                    or pad_cores[pj] is None
                 ):
                     continue
-                add(rules["clearance"], f"pad:{pi}/pad:{pj}", _pad_gap(pad, other), pad.xy)
+                add(rules["clearance"], f"pad:{pi}/pad:{pj}",
+                    _pad_gap(pad, other, pad_cores[pi], pad_cores[pj]), pad.xy)
             for _i, poly, other_rings, other_box, name in polygons:
                 if (
                     not _layers_overlap(pad.layer, poly.layer) or _same_net(pad.net, poly.net)
@@ -601,7 +676,8 @@ def check(
                     continue
                 distance = _polygon_distance(rings, other_rings, box, other_box)
                 add(rules["clearance"], f"pad:{pi}/{name}", distance, pad.xy)
-            for vi, via in enumerate(board.vias):
+            for vi in via_index.query(box, rules["clearance"]["threshold_mm"]):
+                via = board.vias[vi]
                 if (via.layer is not None and not _layers_overlap(pad.layer, via.layer)) or _same_net(pad.net, via.net):
                     continue
                 distance = _pad_distance(via.xy, pad) - via.diameter / 2
@@ -665,17 +741,19 @@ def check(
                 )
     if "via_track" in rules:
         for vi, via in enumerate(board.vias):
-            for ti, track in enumerate(board.tracks):
+            for ti in track_index.query(via_boxes[vi], rules["via_track"]["threshold_mm"]):
+                track = board.tracks[ti]
                 if via.net and track.net and via.net != track.net:
                     gap = min((_point_segment(via.xy, a, b) for a, b in tracks[ti]), default=float("inf"))
                     gap -= (via.diameter + track.width) / 2
                     add(rules["via_track"], f"via:{vi}/track:{ti}", gap, via.xy)
     if "pad_track" in rules:
         for pi, p in enumerate(board.pads):
-            for ti, t in enumerate(board.tracks):
+            for ti in track_index.query(pad_boxes[pi], rules["pad_track"]["threshold_mm"]):
+                t = board.tracks[ti]
                 if p.net and t.net and p.net != t.net and (p.layer == t.layer or p.layer == 12):
                     if p.polygon:
-                        rings = _copper_rings(p.polygon)
+                        rings = pad_rings[pi]
                         d = min(
                             (_segment_polygon_distance(a, b, rings) for a, b in tracks[ti]),
                             default=float("inf"),
@@ -713,7 +791,9 @@ def check(
         for xi, x in enumerate(board.texts):
             if x.layer not in (3, 4):
                 continue
-            for pi, p in enumerate(board.pads):
+            for pi in pad_index.query((x.xy[0], x.xy[1], x.xy[0], x.xy[1]),
+                                      rules["silk_pad"]["threshold_mm"] + (x.width or 0) / 2):
+                p = board.pads[pi]
                 if p.layer in (x.layer - 2, 12):
                     if x.width is None or x.height is None:
                         continue
@@ -748,14 +828,16 @@ def check(
                 and p.width
                 and p.height
                 and _pad_distance(point, p) <= t.width / 2 + 1e-6
-                for p in board.pads
+                for pi in pad_index.query((*point, *point), t.width / 2 + 1e-6)
+                for p in [board.pads[pi]]
             ):
                 return True
             if any(
                 v.layer in (None, 12, t.layer)
                 and _same_net(t.net, v.net)
                 and math.dist(point, v.xy) <= (v.diameter + t.width) / 2 + 1e-6
-                for v in board.vias
+                for vi in via_index.query((*point, *point), t.width / 2 + 1e-6)
+                for v in [board.vias[vi]]
             ):
                 return True
             for pour in board.pours:

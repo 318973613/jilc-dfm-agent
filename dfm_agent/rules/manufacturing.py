@@ -2,7 +2,16 @@
 
 import math
 
-from .engine import _box_distance, _classify, _copper_rings, _inside, _outline_rings, _ring_segments, _segment_distance
+from .engine import (
+    _box_distance,
+    _BoxIndex,
+    _classify,
+    _copper_rings,
+    _inside,
+    _outline_rings,
+    _ring_segments,
+    _segment_distance,
+)
 
 
 def _pad_core(pad):
@@ -43,9 +52,9 @@ def _unrotated_pad_core(pad):
     return None  # Do not invent copper geometry for custom pads/ellipses.
 
 
-def _pad_gap(a, b):
-    ac, ar = _pad_core(a)
-    bc, br = _pad_core(b)
+def _pad_gap(a, b, a_core=None, b_core=None):
+    ac, ar = _pad_core(a) if a_core is None else a_core
+    bc, br = _pad_core(b) if b_core is None else b_core
     if len(ac) > 2 and _inside(bc[0], [ac]) or len(bc) > 2 and _inside(ac[0], [bc]):
         return 0.0
     return max(
@@ -141,19 +150,26 @@ def violations(board, rules):
             and _pad_core(p) is not None
         ]
         boxes = {}
+        cores = {}
         for i, p in pads:
-            core, radius = _pad_core(p)
+            core, radius = cores[i] = _pad_core(p)
             boxes[i] = (
-                min(x for x, y in core) - radius, min(y for x, y in core) - radius,
-                max(x for x, y in core) + radius, max(y for x, y in core) + radius,
+                min(x for x, y in core) - radius,
+                min(y for x, y in core) - radius,
+                max(x for x, y in core) + radius,
+                max(y for x, y in core) + radius,
             )
-        for pos, (i, a) in enumerate(pads):
-            for j, b in pads[:pos]:
+        index = _BoxIndex([boxes.get(i) for i in range(len(board.pads))])
+        for i, a in pads:
+            for j in index.query(boxes[i], rule["threshold_mm"]):
+                if j >= i:
+                    continue
+                b = board.pads[j]
                 if a.layer != b.layer or not a.net or not b.net or a.net == b.net:
                     continue
                 if _box_distance(boxes[i], boxes[j]) >= rule["threshold_mm"]:
                     continue
-                gap = _pad_gap(a, b)
+                gap = _pad_gap(a, b, cores[i], cores[j])
                 if gap < rule["threshold_mm"] - 1e-6:
                     emit(
                         rule,

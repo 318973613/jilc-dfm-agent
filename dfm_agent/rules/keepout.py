@@ -6,6 +6,7 @@ SOURCE = "https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域"
 def violations(board, rule):
     from dfm_agent.rules.engine import (
         _boxes_near,
+        _BoxIndex,
         _copper_rings,
         _polygon_box,
         _polygon_distance,
@@ -52,6 +53,19 @@ def violations(board, rule):
             fills = [pour.get("points", [])]
         for rings in fills:
             objects.append(dict(id=pour.get("id", f"pour:{i}"), kind="COPPER", layer=pour["layer"], rings=rings))
+    # Normalize each object once per check, rather than once per region.
+    geometry = []
+    boxes = []
+    for obj in objects:
+        obj_rings = _copper_rings(obj.get("rings", []))
+        points = obj.get("points", [])
+        radius = obj.get("radius", 0)
+        obj_box = _polygon_box(obj_rings or [points])
+        geometry.append((obj_rings, points, radius, obj_box))
+        boxes.append(
+            (obj_box[0] - radius, obj_box[1] - radius, obj_box[2] + radius, obj_box[3] + radius) if obj_box else None
+        )
+    index = _BoxIndex(boxes)
     findings, seen = [], set()
     for region in info.get("regions", []):
         if region.get("region_type", "PROHIBIT") != "PROHIBIT":
@@ -60,7 +74,8 @@ def violations(board, rule):
         box = _polygon_box(rings)
         if not box:
             continue
-        for obj in objects:
+        for oi in index.query(box):
+            obj = objects[oi]
             kind, layer = obj["kind"], obj["layer"]
             kinds = {kind}
             if kind == "COPPER" and 15 <= layer <= 46:
@@ -72,10 +87,7 @@ def violations(board, rule):
             # Non-copper artwork is never a routed trace.
             if kind == "TRACK" and layer not in {1, 2, 12, *range(15, 47)}:
                 continue
-            obj_rings = _copper_rings(obj.get("rings", []))
-            points = obj.get("points", [])
-            radius = obj.get("radius", 0)
-            obj_box = _polygon_box(obj_rings or [points])
+            obj_rings, points, radius, obj_box = geometry[oi]
             if not obj_box or not _boxes_near(box, obj_box, radius):
                 continue
             if obj_rings:
