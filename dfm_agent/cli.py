@@ -353,9 +353,9 @@ def _main():
     for p in (p_check, p_fix):
         p.add_argument(
             "--format",
-            choices=["json", "text"],
+            choices=["json", "text", "sarif"] if p is p_check else ["json", "text"],
             default="json",
-            help="输出格式；text 为中文摘要，json 保留完整明细（默认）",
+            help="输出格式；text 为中文摘要，json 保留完整明细（默认）；check 支持 SARIF 2.1.0",
         )
     p_agent = sub.add_parser("agent", help="用自然语言请求检查并生成智能解读报告")
     p_agent.add_argument("project")
@@ -550,6 +550,10 @@ def _main():
             )
         result = _grouped_results(boards, values)
     result = _display_values(result)
+    if args.command == "check" and args.format == "sarif":
+        from dfm_agent.sarif import to_sarif
+
+        result = to_sarif(result, args.project, args.rules)
     if getattr(args, "format", "json") == "text":
         if len(boards) > 1:
             print(
