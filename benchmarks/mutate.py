@@ -30,6 +30,8 @@ RULES = (
     "keepout_violation",
     "solder_mask_bridge",
     "silk_outside_board",
+    "via_hole_spacing",
+    "drill_to_board_edge",
 )
 AUTO_RULES = ("min_track_width", "min_via_annular_ring", "min_pth_annular_ring")
 
@@ -115,7 +117,7 @@ def mutate(base, seed=20261204, n=3):
             return False
         return True
 
-    def place(edge=False, defective=False):
+    def place(edge=False, defective=False, edge_offset=None):
         for _ in range(100000):
             if edge:
                 a, b = rng.choice(edges)
@@ -128,6 +130,8 @@ def mutate(base, seed=20261204, n=3):
                 side = rng.choice((-1, 1))
                 normal = (-tangent[1] * side, tangent[0] * side)
                 offset = 0.2 if defective else 0.55  # width .2: copper gaps .1 / .45
+                if edge_offset is not None:
+                    offset = edge_offset
                 p = (x + offset * normal[0], y + offset * normal[1])
                 ends = [(p[0] + v * tangent[0], p[1] + v * tangent[1]) for v in (-0.6, 0.6)]
                 # Check the entire copper capsule stays in the board, even near corners.
@@ -192,7 +196,7 @@ def mutate(base, seed=20261204, n=3):
     # intended gap or position. Never derive ground truth from check().
     info = getattr(board, "parser_info", {})
     board.parser_info = info
-    for rule in RULES[7:]:
+    for rule in RULES[7:10]:
         for case in range(n):
             if rule == "keepout_violation":
                 (x, y), _ = place()
@@ -285,6 +289,46 @@ def mutate(base, seed=20261204, n=3):
                         threshold_mm=threshold,
                         **extra,
                     )
+                )
+    # Append drill fixtures last to preserve the seeded legacy fixtures. Drill
+    # truth uses hole radii, not the (larger) copper diameters or checker output.
+    for rule in RULES[10:]:
+        for defective in (True, False):
+            for _ in range(n):
+                gap = (0.15 if defective else 0.4) if rule == "via_hole_spacing" else (0.2 if defective else 0.5)
+                for _attempt in range(100000):
+                    p, _ = place(rule == "drill_to_board_edge", defective, edge_offset=gap + 0.15)
+                    points = (
+                        [(p[0] - (0.3 + gap) / 2, p[1]), (p[0] + (0.3 + gap) / 2, p[1])]
+                        if rule == "via_hole_spacing"
+                        else [p]
+                    )
+                    # Holes are through-layer objects. Check all existing holes,
+                    # including earlier injections, rather than just fixture_layer.
+                    holes = [(v.xy, v.hole) for v in board.vias]
+                    holes += [(v.xy, v.hole) for v in board.pads if v.hole and v.hole > 0]
+                    if all(
+                        inside(q, rings)
+                        and min(distance(q, a, b) for a, b in edges) > 0.25
+                        and all(math.dist(q, xy) - (0.3 + diameter) / 2 > 0.45 for xy, diameter in holes)
+                        for q in points
+                    ):
+                        break
+                else:
+                    raise ValueError(f"no free drill fixture location (seed={seed}, n={n})")
+                i = len(board.vias)
+                net = f"BENCH_{seed}_{len(labels)}"
+                board.vias.extend(Via(0.3, 0.5, net, q) for q in points)
+                obj = f"via:{i}"
+                if rule == "via_hole_spacing":
+                    obj += f"/via:{i + 1}"
+                    measured = math.dist(*points) - 0.3
+                    threshold = 0.254
+                else:
+                    measured = min(distance(p, a, b) for a, b in edges) - 0.15
+                    threshold = 0.3
+                labels.append(
+                    dict(object=obj, rule_id=rule, defective=defective, measured_mm=measured, threshold_mm=threshold)
                 )
     return board, labels
 

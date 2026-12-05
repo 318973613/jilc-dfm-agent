@@ -11,7 +11,7 @@
 
 ## 功能列表
 
-以下依据最近 10 个提交（截至 `40d162c`）核对。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
+以下于 2026-12-05 按 `git log -5`（截至 `28ebd84`）更新，保留此前功能证据。已验证只覆盖所列证据范围；部分验证表示已有实现或局部证据，完整目标尚未验收。
 
 | 功能 | 状态 | 仓库证据与边界 |
 | --- | --- | --- |
@@ -19,8 +19,11 @@
 | 现代 `.eprj3` 索引与命名字段记录解析（`f5290e9`） | 部分验证 | [解析器](dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py)；读取 `profile.pcbs` 与 `pcb/*.epcb2`，生成夹具通过，非真实工程全面兼容 |
 | `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
 | 规则检查与局部修复安全闸门 | 已验证 | [规则测试](tests/test_rules.py)、[禁止区域测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)、[增量复检测试](tests/test_fix_incremental.py)；新增阻焊桥按焊盘铜边距近似、板外丝印按包围盒近似 |
+| 钻孔孔壁间距与孔到板边（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[阈值与近似说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔对补充结构化证据，孔边 warning 借用铜边阈值，非官方钻孔制造限值 |
 | `.eprj2` 与 V3 `.epro2` 副本写回 | 已验证 | [SQLite 写回测试](tests/test_writer_eprj2.py)、[V3 写回测试](tests/test_writer_epro2.py)；仅支持可映射动作，非桌面验证 |
 | 一键体验与报告修复前后对比（`ef4eca7`、`ec0b4c9`） | 已验证 | [一键体验测试](tests/test_quickstart_cmd.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)、[演示说明](docs/demo.md)；草稿 111.4 秒，含桌面占位卡 |
+| EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)；本机运行 `try --format eprj3` 为 4→2，限原创合成工程，非真实工程全面兼容 |
+| 中文解说稿与本地配音混音（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)支持 `--voiceover-dir`；本次未生成配音成片，桌面实录与发布仍待完成 |
 | 十类变异基准与静态检查（`c315d12`、`b291406`） | 已验证 | [基准结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)、[ruff 配置](pyproject.toml)；标注范围内指标不代表真实全板准确率 |
 | MCP 五工具与官方格式 skill 联用说明（`21d6cdd`） | 部分验证 | [MCP 测试](tests/test_mcp_server.py)、[技能文件](skill/SKILL.md)、[联用说明](docs/mcp.md)；说明联用 easyeda-eprj3 / easyeda-cli，完整桌面链路未验证 |
 | Windows 保存、原生 DRC、Gerber | 待桌面验证 | [桌面入口](scripts/desktop/run_windows.ps1)、[验证记录](docs/desktop-verify.md)；mock 不代表实机成功 |
@@ -31,19 +34,31 @@
 在仓库根目录执行（Python 3.10+）：
 
 1. 安装：`pip install -e .`
-2. 运行离线演示：`dfm-agent try -o out/`
+2. 运行 EPRJ3 离线演示：`dfm-agent try --format eprj3 -o out/`。
 3. 用浏览器打开 `out/report.html`。
 
 无需 EDA 客户端、API 密钥或外部示例；命令生成原创演示工程，完成检查、修复试算、写回副本、复检及报告。再次运行请换一个输出目录，已有结果不会被覆盖。详见[快速上手](docs/quickstart.md)。
 
-2026-12-04 实际执行 `dfm-agent try -o /tmp/t`，最后四行原样摘录：
+默认不传 `--format` 时生成 EPRJ2；EPRJ3 生成最小文件夹工程。2026-12-05（UTC）本机实际执行以下等价模块命令：
+
+```bash
+python -m dfm_agent try --format eprj3 -o /tmp/x
+```
+
+实际输出最后两行原样摘录（退出码 0）：
 
 ```text
-[7/7] report：生成中文 HTML 报告
-HTML 报告已写入 /tmp/t/report.html
-完成：违规 6 → 4 条；原工程未改动，剩余项需人工复核。
-请打开 /tmp/t/report.html
+完成：违规 4 → 2 条；原工程未改动，剩余项需人工复核。
+请打开 /tmp/x/report.html
 ```
+
+演示配音解说见 [demo/narration.json](demo/narration.json)：11 项 `[开始秒, 时长上限, 中文解说]`。按顺序准备 `s00.mp3`–`s10.mp3`，放在 `demo/out/` 外的自有目录，再从仓库根目录运行：
+
+```bash
+python scripts/demo/make_demo.py --voiceover-dir /path/to/voiceovers
+```
+
+生成器依赖与示例工程准备见[演示说明](docs/demo.md)。脚本保留 `demo/out/demo_draft.mp4`，另生成 `demo/out/demo_voiced.mp4`；按 JSON 时间延迟混音，超长片段截断，缺段报错，不调用 TTS 服务。本次未运行混音或验收配音成片；稿中桌面 DRC、Gerber 等目标描述须在发布前用真实证据核实，当前仍有桌面占位卡。
 
 ## 架构与双路径
 ![当前代码中文架构图](docs/img/architecture.svg)
@@ -123,6 +138,10 @@ python -m pytest -q -rs
 
 `keepout_violation` 默认启用，在所有工艺档位均为 error：按 REGION 明确的禁止类型，检查同层或多层对象是否侵入禁止区域，边界接触也报错。覆盖走线、过孔、铜填充、实际覆铜缓存等；未填充的 POUR 边框不视为铜，禁止覆铜也不等于禁止走线。输出含 `object_id`、`region_id`、`object_type`、`source`；元件仅按放置原点近似判断，封装外形仍需编辑器复核。详见[禁止区域规则与局限](docs/rules.md#keepout_violation禁止区域)。
 
+钻孔规则以 [docs/rules.md](docs/rules.md#钻孔孔壁检查2026-12-05) 的阈值来源与近似说明为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm。两者按中心距减两个孔半径，同网也检查，每对仅报一次；新增 `objects` 证据含对象索引、孔中心及孔径。
+
+`drill_to_board_edge` 为 warning，按孔中心到闭合板框的最近距离减孔半径，与铜盘边规则独立；**近似借用 `copper_to_board_edge` 的 CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。来源为 `approximation:copper_to_board_edge`，优先复用自定义铜边阈值；证据含最近板边线段。无闭合板框则跳过；槽孔按圆孔近似，未建模槽方向、孔壁镀铜及盲埋孔跨度，不能替代原生 DRC 或制造审核。
+
 主 CLI 对多 PCB 工程默认逐板检查，可用 `--pcb` 按板名或从 1 开始的序号选择一块；`--process fpc` 按柔性板工艺阈值检查，铜厚可用 `--copper` 指定：
 
 ```bash
@@ -169,7 +188,7 @@ python -m pip install -e '.[dev]'
 python -m pytest -q -rs
 ```
 
-2026-12-04 在 Python 3.12.16 执行完整套件一次，pytest 实际输出为 **349 passed, 19 warnings in 33.51s**。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
+2026-12-05（UTC）本机实际执行 `python -m pytest -q`，输出为 **428 passed, 19 warnings in 59.20s**，退出码 0。警告是对未支持图元和旧多板兼容接口的显式诊断，不是测试失败；耗时随环境变化。
 
 本地复现缺少外部工程的 CI 场景可运行 `bash scripts/ci_local.sh`（先安装上述开发依赖）。[脚本](scripts/ci_local.sh)将 `DFM_EXAMPLE_PROJECTS`、`DFM_FIELDTEST` 指向不存在的临时路径，再执行 `python -m pytest -q -rs`；依赖外部工程的用例会跳过，跳过数量以实际输出为准。可追加 pytest 参数，例如 `bash scripts/ci_local.sh tests/test_cli_smoke.py`。
 
@@ -237,7 +256,7 @@ dfm-agent fix tests/fixtures/bad_board.json --dry-run --format text
 
 插件孔焊环规则只检查有孔且有尺寸的焊盘，尚未区分孔镀铜和槽孔。更多统计见[解析文档](docs/parser.md)。零违规不等于制造验收；`bad_board` 是故意违规的测试夹具，不属于上述官方示例。
 
-历史本地记录：`python -m pytest -q -rs` 为 **349 passed, 19 warnings in 33.51s**（2026-12-04，Python 3.12.16）。最新文档核对后的指定检查（2026-12-05）：`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **369 passed, 23 skipped in 23.26s**，两者退出码均为 0。23 项因外部工程缺失跳过，不算验证通过；这不是远端 CI 矩阵验收。
+本次本地检查（2026-12-05，UTC）：`python -m pytest -q` 为 **428 passed, 19 warnings in 59.20s**；`python -m ruff check .` 输出 `All checks passed!`；`bash scripts/ci_local.sh` 为 **405 passed, 23 skipped in 27.27s**，三者退出码均为 0。完整 pytest 使用本机可用样例；本地 CI 脚本刻意隐藏外部工程，23 项因此跳过，不算验证通过；这不是远端 CI 矩阵验收。
 
 ## 真实工程实测与近期修复
 
@@ -306,6 +325,9 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 | 现代 `.eprj3` 解析与完整兼容目标（`f5290e9`） | 部分验证 | [test_realistic_epcb2_container_is_decoded](tests/test_parser_eprj3.py) 与 `test_generated_eprj3_fixture_contains_the_expected_dfm_findings`；索引、命名字段记录、细线/间距/过孔告警有生成夹具证据，真实工程全覆盖未验收 |
 | 多 PCB 逐板检查、`--pcb` 与 FPC 阈值 | 已验证 | [多板 CLI 测试](tests/test_cli_multi.py)、[FPC 测试](tests/test_rules_fpc.py)；铜厚须按实际工艺提供 |
 | 禁止区域、阻焊桥、板外丝印 | 已验证 | [keepout 测试](tests/test_rules_keepout.py)、[制造规则测试](tests/test_rules_manufacturing.py)；阻焊桥未计实际开窗扩展，丝印为包围盒近似 |
+| 钻孔孔对证据与孔壁到板边筛查（`28ebd84`） | 已验证 | [钻孔测试](tests/test_rules_drill.py)、[规则说明](docs/rules.md#钻孔孔壁检查2026-12-05)；孔边阈值借用铜边，warning，官方专用限值待核实 |
+| EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](tests/test_quickstart_eprj3.py)、本页快速开始实跑 4→2；仅合成文件夹工程 |
+| 配音解说稿与 `--voiceover-dir`（`2c7bf36`） | 部分验证 | [解说稿](demo/narration.json)、[生成器](scripts/demo/make_demo.py)；本次未运行混音，桌面实录、内容核实与发布待完成 |
 | 局部线宽/过孔及插件孔焊环修复规划 | 已验证 | [修复测试](tests/test_fix.py)；内存试算、安全闸门、人工复核 |
 | `.eprj2` 离线写回新副本 | 已验证 | [写回测试](tests/test_writer_eprj2.py)；仅可映射的原生图元，封装内焊盘需人工处理 |
 | V3 `.epro2` 离线写回 | 已验证 | [test_v3_apply_changes_only_target_tokens_and_preserves_zip](tests/test_writer_epro2.py)；LINE/VIA 标量、归档保留、失败不发布 |
@@ -337,7 +359,7 @@ dfm-agent report tests/fixtures/bad_board.json --agent --vendor deepseek -o /tmp
 3. 实测 Gerber 落盘与文件清单校验，使用独立查看器复核，核对原生网表和连接性，补齐修复前后审计证据。
 4. 接入至少两家官方模型的真实兼容测试，改进报告，在现有变异基准之外补充真实工程标注，验证设计文档中的准确性、安全性和检查+导出性能目标。
 
-文档总入口见[文档导航](docs/index.md)，90 秒演示素材、分镜及命令见[演示脚本](docs/demo.md)。
+文档总入口见[文档导航](docs/index.md)，111.4 秒演示草稿、配音、分镜及命令见[演示脚本](docs/demo.md)。
 
 ## 许可证
 

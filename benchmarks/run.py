@@ -37,6 +37,7 @@ def code_hashes():
         "dfm_agent/rules/engine.py",
         "dfm_agent/rules/keepout.py",
         "dfm_agent/rules/manufacturing.py",
+        "dfm_agent/rules/drill.py",
         "dfm_agent/rules/jlc_default.json",
         "dfm_agent/fix/planner.py",
         "dfm_agent/fix/apply.py",
@@ -211,6 +212,17 @@ def markdown(data):
             "silk_outside_board：合格尺寸的单字符丝印完整移至板框最右侧之外至少 0.5mm，"
             "配对对照完整位于板内；标签为估算字形包围盒到板框的有符号间距，板外为负。"
         ),
+        (
+            "via_hole_spacing：同网圆形过孔对，孔径 0.3mm、铜直径 0.5mm，"
+            "孔壁间距 0.15mm（缺陷）/0.4mm（对照），阈值 0.254mm。"
+            "以中心距减两孔半径计算标签，未覆盖插件孔对及混合孔对的 pth_hole_spacing。"
+        ),
+        (
+            "drill_to_board_edge：孔径 0.3mm、铜直径 0.5mm 的圆形过孔，"
+            "孔壁到闭合板框最近线段距离为 0.2mm（缺陷）/0.5mm（对照）。"
+            "阈值 0.3mm 沿用默认 CNC 铜到板边值，属于待核实近似，并非独立确认的钻孔制造限制。"
+            "两类钻孔各板注入同数缺陷及对照，新增位置避开所有层既有孔；只评价圆孔。"
+        ),
         "标签根据注入尺寸与默认双层/1oz/CNC阈值构造，不查询检查器。JSON 记录对象索引、规则、尺寸及阈值。",
         (
             "以规则 ID + 对象（对象对忽略顺序）精确匹配。TP/FP/FN/TN "
@@ -308,6 +320,12 @@ def markdown(data):
             lines.append(f"- {name}：修复后有 {len(b['repair_regressions'])} 条新增/恶化告警；相关修复不计成功。")
     if not errors:
         lines.append("本次标注范围内未观察到漏检或误报；这不证明真实工程上无漏检/误报。")
+    for rule in ("via_hole_spacing", "drill_to_board_edge"):
+        m = data["aggregate"][rule]
+        lines.append(
+            f"{rule}：检出 {m['tp']}/{m['tp'] + m['fn']}（{pct(m['recall'])}），"
+            f"合格对照误报 {m['fp']}/{m['fp'] + m['tn']}。"
+        )
     for name, b in data["boards"].items():
         counts = Counter(v["rule_id"] for v in b["out_of_scope_violations"])
         detail = "、".join(f"`{rule}` {count} 条" for rule, count in sorted(counts.items())) or "无"

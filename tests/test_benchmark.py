@@ -122,6 +122,40 @@ def test_score_uses_object_and_rule_and_valid_controls():
     assert result["min_track_width"]["precision"] is None
 
 
+def test_drill_mutations_independent_geometry_and_scoring():
+    base = Board(board_outline=[[(0, 0), (80, 0), (80, 80), (0, 80), (0, 0)]])
+    board, labels = mutate(base, n=3)
+    other, other_labels = mutate(base, n=3)
+    assert board.to_dict() == other.to_dict() and labels == other_labels
+    edges = [(a, b) for ring in outline(base) for a, b in zip(ring, ring[1:], strict=False)]
+    drill_labels = [v for v in labels if v["rule_id"] in ("via_hole_spacing", "drill_to_board_edge")]
+    assert len(drill_labels) == 12
+    for v in drill_labels:
+        holes = [board.vias[int(part.split(":")[1])] for part in v["object"].split("/")]
+        assert all(h.hole == 0.3 and h.diameter == 0.5 for h in holes)
+        if v["rule_id"] == "via_hole_spacing":
+            a, b = holes
+            assert a.net == b.net
+            measured = math.dist(a.xy, b.xy) - (a.hole + b.hole) / 2
+            assert v["threshold_mm"] == 0.254
+        else:
+            (a,) = holes
+            measured = min(distance(a.xy, c, d) for c, d in edges) - a.hole / 2
+            assert v["threshold_mm"] == 0.3
+        assert measured == pytest.approx(v["measured_mm"])
+        assert v["defective"] == (measured < v["threshold_mm"])
+    predictions = check(board)["violations"]
+    result = score(drill_labels, predictions)
+    for rule in ("via_hole_spacing", "drill_to_board_edge"):
+        assert result[rule] == dict(tp=3, fp=0, fn=0, tn=3, precision=1, recall=1, f1=1)
+    # Dropped detections and false alarms must remain visible in the metrics.
+    predictions = [dict(v, object="/".join(reversed(v["object"].split("/")))) for v in drill_labels]
+    result = score(drill_labels, predictions)
+    assert result["via_hole_spacing"]["fp"] == 3
+    assert result["drill_to_board_edge"]["fp"] == 3
+    assert score(drill_labels, [])["via_hole_spacing"]["fn"] == 3
+
+
 def test_sparse_synthetic_performance_fixture():
     board = synthetic_board(23)
     assert len(board.tracks) == 23

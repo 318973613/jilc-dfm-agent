@@ -1,6 +1,6 @@
 # 评审速览
 
-核对日期：2026-12-05（UTC），最近 10 个提交截至 `40d162c`。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
+核对日期：2026-12-05（UTC），按 `git log -5` 核对最近 5 个提交，截至 `28ebd84`。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
 ## 要求与证据
 
@@ -11,7 +11,7 @@
 | 新立项、公开仓库与连续提交记录 | 部分验证 | [设计目标](design.md)、[README](../README.md)；本地历史有分步提交，公开可访问性与整个赛期连续性不能由本地测试证明 |
 | 中文 README、功能列表与目标验收表 | 已验证 | [功能列表](../README.md#功能列表)、[目标验收表](../README.md#目标验收表)；逐项标明状态和证据，设计目标不算已完成 |
 | 至少 3 个可运行测试案例，附安装、命令及预期 | 已验证 | [CLI subprocess 测试](../tests/test_cli_smoke.py)、[输入夹具](../tests/fixtures/bad_board.json)、[README 案例表](../README.md#至少-3-个可运行测试)；无需桌面或 key |
-| 视频展示用户、场景、真实过程、结果及异常 | 部分验证 | [生成器](../scripts/demo/make_demo.py)、[分镜与配音稿](demo.md)；111.4 秒静音草稿，含真实终端和报告截图；待桌面实录、配音、异常处理成片与外部发布，无已核验公开视频地址 |
+| 视频展示用户、场景、真实过程、结果及异常 | 部分验证 | [生成器](../scripts/demo/make_demo.py)、[解说 JSON](../demo/narration.json)、[分镜与混音说明](demo.md)；111.4 秒静音草稿，已实现 `--voiceover-dir` 本地混音；本次未生成配音成片，待桌面实录、解说内容核实、异常处理成片与外部发布，无已核验公开视频地址 |
 | README 与发布简介统一标签 | 部分验证 | [README](../README.md)、[生成器](../scripts/demo/make_demo.py)已含 `#嘉立创EDA AI生态热身赛`；发布简介待核验 |
 | 模型接入与可复现材料 | 部分验证 | [Codex CLI 0.174.0 / gpt-6.1-sol 真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)；MCP 检查 6 条、试算 5 条；本次未重跑，未固定后端快照、厂商直连与计数证明 |
 | 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；四家预设均未带 key 实测，不计兼容厂商 |
@@ -22,20 +22,27 @@
 
 仓库目前没有 LICENSE，公开可读不等于明确开源授权，见 [README 许可证说明](../README.md#许可证)。报名账号、赛道选择、原创权属与材料持续可访问性不由本地测试证明。
 
-## 最近 10 个提交的功能核对
+## 最近 5 个提交的功能核对
 
 | 提交与功能 | 状态 | 仓库证据及验收边界 |
 | --- | --- | --- |
+| `28ebd84`：钻孔证据与 EPRJ3 一键体验 | 已验证 | [钻孔测试](../tests/test_rules_drill.py)、[体验测试](../tests/test_quickstart_eprj3.py)；孔对阈值沿用，孔边 warning 借用铜边阈值，非官方钻孔制造限值；合成 EPRJ3 本机实跑 4→2，详见下文 |
+| `2c7bf36`：中文解说与本地混音、官方 EPRJ3 空白模板样例 | 部分验证 | [解说 JSON](../demo/narration.json)、[生成器](../scripts/demo/make_demo.py)、[模板记录](field-test.md)、[解析测试](../tests/test_parser_eprj3.py)；支持 `--voiceover-dir`，本次未验收混音成片；空白模板不证明真实布线工程全面兼容 |
+| `962eefc`：README 状态与目标验收表更新 | 已验证 | [功能列表](../README.md#功能列表)、[目标验收表](../README.md#目标验收表)；文档逐项指向证据，不等于完整目标验收 |
 | `40d162c`：EPRJ3 文件夹离线写回 | 部分验证 | [writer](../dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](../tests/test_writer_eprj3.py)、`test_fix_cli_dispatches_folder_project_writeback`；复制整目录，仅改 `pcb/*.epcb2` LINE `width` / VIA `viaDiameter`，原件和其余文件哈希不变，输出重解析复检；桌面重开未完成 |
 | `21d6cdd`：官方格式 skill 与两个官方技能联用 | 部分验证 | [skill/SKILL.md](../skill/SKILL.md)、[MCP 文档](mcp.md)；列明 easyeda-eprj3 / easyeda-cli 联用、失败处理；文档不等于实机成功 |
-| `f5290e9`：现代 EPRJ3 解析 | 部分验证 | [parser](../dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](../tests/test_parser_eprj3.py)、`test_generated_eprj3_fixture_contains_the_expected_dfm_findings`；覆盖 `profile.pcbs`、命名字段记录及目录/索引/epcb2 输入；生成夹具非真实工程全面兼容 |
-| `4d05763`：中文架构图与模块索引 | 已验证 | [架构 SVG](img/architecture.svg)、[文档导航](index.md)；图文存在，不证明桌面功能 |
-| `ec0b4c9`：评委一键体验开场 | 部分验证 | [生成器](../scripts/demo/make_demo.py)、[演示说明](demo.md)；111.4 秒草稿含真实报告截图，桌面占位与发布仍未完成 |
-| `c315d12`：新增三类变异注入与对照 | 已验证 | [存档结果](../benchmarks/results.json)、[test_new_mutations_geometry_controls_and_native_cache](../tests/test_benchmark.py)；现为十类标注规则，新增 keepout / 阻焊桥 / 板外丝印，不是全板准确率 |
-| `b291406`：ruff 与 CI lint | 已验证 | [ruff 配置](../pyproject.toml)、[CI](../.github/workflows/ci.yml)；本地检查与远端矩阵分别验收 |
-| `991f5d1`：阻焊桥与板外丝印规则 | 已验证 | [制造规则测试](../tests/test_rules_manufacturing.py)、[quickstart 存档](../samples/quickstart/check.json)；20 条含 6 条焊环与 14 条板外教程文字；阻焊桥按铜边距近似，丝印按包围盒近似 |
-| `8fcdee0`：评审要求与证据映射 | 已验证 | 本页与 [README 目标表](../README.md#目标验收表)；远端及赛事核对为历史材料 |
-| `ef4eca7`：报告修复前后对比 | 已验证 | [test_report_fixed_compares_persisted_values_and_rechecks](../tests/test_report_html.py)、`test_try_report_comparison_matches_two_checks_and_writeback`；按规则分组、前后值、独立复检与并排板图 |
+
+钻孔阈值来源与近似以 [rules.md](rules.md#钻孔孔壁检查2026-12-05) 为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm；中心距减两个孔半径，同网也检查，每对只报一次。新增 `objects` 数组含对象索引、孔中心及孔径，不冒充原生 ID。
+
+`drill_to_board_edge`（warning）按孔中心到闭合板框距离减孔半径，独立于铜盘边检查；**近似借用 `copper_to_board_edge`：CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。优先复用自定义铜边阈值，来源 `approximation:copper_to_board_edge`，附最近板边线段等证据。无闭合板框则跳过；槽孔按圆孔近似，未建模槽方向、孔壁镀铜及盲埋孔跨度，不代表完整制造检查。
+
+配音解说 [demo/narration.json](../demo/narration.json) 共 11 项 `[开始秒, 时长上限, 中文解说]`。在 `demo/out/` 外准备 `s00.mp3`–`s10.mp3`，按[生成依赖说明](demo.md#生成)准备环境，从仓库根目录执行：
+
+```bash
+python scripts/demo/make_demo.py --voiceover-dir /path/to/voiceovers
+```
+
+保留 `demo/out/demo_draft.mp4`，另输出 `demo/out/demo_voiced.mp4`；按 JSON 时间混音、截断超长片段，缺段报错，不调用 TTS 服务。本次未运行混音；解说中的桌面 DRC、Gerber 等目标描述须在发布前核实，当前占位画面不能证明完成。
 
 `40d162c` 提交说明记录官方格式校验前后 0 错误；[写回测试](../tests/test_writer_eprj3.py)只有找到客户端才调用该校验，断言为错误数不增加。无客户端时 pytest 通过不能证明执行过官方校验。单文件格式校验、工程结构验证、原生 DRC、网表和 Gerber 是不同的验收项。
 
@@ -72,11 +79,24 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本须走本地 `fix --ap
 前提：Python 3.10+，从仓库根目录执行；首次安装耗时取决于网络，3 分钟是体验预算。
 
 1. **0:00–0:30** 安装：`python -m pip install -e .`。
-2. **0:30–1:30** 执行：`python -m dfm_agent try -o out/judging-demo/`。使用全新目录，无需外部工程、桌面或 key。
-3. **1:30–2:30** 打开 `out/judging-demo/report.html`，查看原创合成工程、违规定位、实际副本修复前后对比、独立复检和人工复核项。预期 6→4，证据见 [test_try_command](../tests/test_quickstart_cmd.py)与 [报告对比测试](../tests/test_report_html.py)。
+2. **0:30–1:30** 执行：`dfm-agent try --format eprj3 -o out/judging-demo/`。使用全新目录，无需外部工程、桌面或 key；默认不传 `--format` 则生成 EPRJ2。
+3. **1:30–2:30** 打开 `out/judging-demo/report.html`，查看原创合成文件夹工程、违规定位、实际副本修复前后对比、独立复检和人工复核项。EPRJ3 预期 4→2，证据见 [体验测试](../tests/test_quickstart_eprj3.py)；默认 EPRJ2 为 6→4，见 [test_try_command](../tests/test_quickstart_cmd.py)。
 4. **2:30–3:00** 对照本页状态、[模型存档](../samples/mcp_e2e/codex_gpt-6.1-sol.md)与[视频分镜](demo.md)，确认待桌面、待 key 和待发布项。
 
 后续桌面路线按 [Windows 指南](user-guide-windows.md)在工程副本上执行，保存真实重开、原生 DRC、Gerber 落盘与查看器证据。
+
+2026-12-05（UTC）本机实际运行等价模块命令（退出码 0）：
+
+```bash
+python -m dfm_agent try --format eprj3 -o /tmp/x
+```
+
+实际输出最后两行原样摘录：
+
+```text
+完成：违规 4 → 2 条；原工程未改动，剩余项需人工复核。
+请打开 /tmp/x/report.html
+```
 
 ## 本次本地检查
 
@@ -84,7 +104,8 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本须走本地 `fix --ap
 
 | 检查命令 | 实际结果 |
 | --- | --- |
+| `python -m pytest -q` | `428 passed, 19 warnings in 59.20s` |
 | `python -m ruff check .` | `All checks passed!` |
-| `bash scripts/ci_local.sh` | `369 passed, 23 skipped in 23.26s` |
+| `bash scripts/ci_local.sh` | `405 passed, 23 skipped in 27.27s` |
 
-[本地脚本](../scripts/ci_local.sh)将外部工程目录指向不存在的临时路径；23 项因缺少外部样例跳过，跳过不计验证通过。EPRJ3 生成夹具测试属于本次通过范围，但可选官方格式校验分支未单独确认执行，不能记为本次官方校验通过。远端 Python 版本矩阵不由本地结果证明。
+完整 pytest 使用本机可用样例；19 条警告为未支持图元及旧多板接口诊断，非失败。[本地脚本](../scripts/ci_local.sh)将外部工程目录指向不存在的临时路径；23 项因缺少外部样例跳过，跳过不计验证通过。EPRJ3 生成夹具测试属于本次通过范围，但可选官方格式校验分支未单独确认执行，不能记为本次官方校验通过。远端 Python 版本矩阵不由本地结果证明；耗时随环境变化。
