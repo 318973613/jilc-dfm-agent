@@ -51,6 +51,22 @@ def _targets(text, member):
 
 def _patch_action(lines, targets, action):
     kind = action["action"]
+    if kind == "move":
+        staged = list(lines)
+        for target, points in action["after"].items():
+            category, raw = target.split(":")
+            index = int(raw)
+            if category not in {"track", "via"} or index < 0:
+                raise ValueError("位移目标无效")
+            line, _, _ = targets[category][index]
+            row = json.loads(staged[line])
+            if row[0] not in {"LINE", "VIA"}:
+                raise ValueError("位移仅支持 LINE/VIA")
+            fields = (5, 6, 7, 8) if category == "track" else (5, 6)
+            values = [v / SCALE_MM for point in points for v in point]
+            staged[line] = _patch_line(staged[line], [((f,), v) for f, v in zip(fields, values, strict=True)])
+        lines[:] = staged
+        return
     if kind not in ("neck_track", "increase_via_hole", "increase_via_diameter",
                     "increase_silk_width", "increase_silk_height", "move_silk_text"):
         raise ValueError(f"旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；{kind} 需在编辑器人工修改")

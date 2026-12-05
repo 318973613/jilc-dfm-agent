@@ -638,3 +638,32 @@ CLI 应用结果。完整调用脚本 `/tmp/dfm-via-hole-field.py`，逐项原�
 记录见 `/tmp/dfm-silk-move/try.log`。环境拒绝 `rm -rf` 命令后，使用 Python
 `shutil.rmtree('out')` 完成同一清理操作。未执行 git commit，未修改或还原
 `scripts/demo/`、`tests/test_demo_real_board.py` 或其他范围外源文件。
+
+## 人工确认建议位移 `--accept-moves`
+
+默认关闭：不执行 `manual_suggestions`，原有输出与演示仍保持 4→2。
+用户确认后可在试算或副本写回中接受 `status: computed` 的
+`copper_to_board_edge` / `drill_to_board_edge` 建议：
+
+```bash
+python -m dfm_agent fix board.eprj2 --dry-run --accept-moves
+python -m dfm_agent fix board.eprj2 --apply -o fixed.eprj2 --accept-moves track:1,via:1
+python -m dfm_agent try --accept-moves -o out_moves
+```
+
+不带值接受全部可执行建议；列表使用解析对象的 **从 0 开始**编号。
+位置参数宜放在开关之前，也可用 `--accept-moves=track:1,via:1`。
+`--dry-run` 仅试算；写回仍须 `--apply -o`，不能覆盖原文件。
+
+通过闸门的事务记为 `move`，包含实际量化后的坐标与同步跟随的对象。
+重合的同网走线端点和过孔同步移动，固定焊盘连接、走线内部连接或
+拓扑变化无法证明安全时拒绝。坐标统一按原生 mil 精度量化，所有受影响
+对象均须位于板框内并满足板边阈值；增量复检接口对坐标事务采用整板
+回退，覆盖孔距等所有规则，禁止新增违规。副本写回后重新解析并独立核对
+坐标、拓扑、板边和违规；输入工程不改动。
+
+建议只证明单条几何约束，确认不代表跳过安全闸门。例如当前演示的过孔
+建议满足孔壁板边距离，但铜盘仍不满足板边距离，故真实结果为 **4→1**，
+输出保留拒绝原因，不扩大位移凑数。启用位移的演示生成修复副本的独立
+HTML 报告，前后明细见 `check_before.json`、`check_after.json`、`fix_apply.json`；
+现有 HTML 尺寸变化对比不支持坐标变化。

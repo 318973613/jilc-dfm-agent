@@ -1,5 +1,6 @@
 """Item-level writeback rejection and bounded restaging from the original."""
 
+import math
 from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
@@ -59,9 +60,28 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
     report = check(after, rules, layers, copper, profile=profile, edge=edge, process=process)
     baseline = check(before, rules, layers, copper, profile=profile, edge=edge, process=process)
     failures = {}
+    from dfm_agent.fix.accept_moves import edge_reason, topology
+
+    move_actions = [a for a in actions if a["action"] == "move"]
+    if move_actions:
+        resolved = resolve_profile(after, profile, layers)[0]
+        _, selected = load_rules(rules, layers, copper, resolved, edge, process)
+        for action in move_actions:
+            reason = edge_reason(after, action["after"], selected)
+            if topology(before) != topology(after):
+                reason = "连通性闸门：写回后拓扑改变"
+            for target, points in action["after"].items():
+                kind, index = target.split(":")
+                obj = getattr(after, "tracks" if kind == "track" else "vias")[int(index)]
+                actual = obj.points if kind == "track" else [obj.xy]
+                if len(actual) != len(points) or any(math.dist(a, b) > 1e-9
+                                                     for a, b in zip(actual, points, strict=True)):
+                    reason = "写回复检坐标与计划不符"
+            if reason:
+                failures[id(action)] = (action, action["rule_id"] + "：" + reason)
 
     def reject(action, reason):
-        rule = ((action.get("rule_id") if action["action"] in (NECK_ACTION, MOVE_ACTION) else None)
+        rule = ((action.get("rule_id") if action["action"] in (NECK_ACTION, MOVE_ACTION, "move") else None)
                 or rule_for_action[action["action"]])
         failures[id(action)] = (action, f"{rule}：{reason}")
 
@@ -108,7 +128,7 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
             verify_written_vias(after, before, [action], rules, layers, copper, profile, edge, process)
         except ValueError as exc:
             reject(action, str(exc))
-        expected = rule_for_action[action["action"]]
+        expected = action.get("rule_id") if action["action"] == "move" else rule_for_action[action["action"]]
         remaining = next(
             (v for v in report["violations"]
              if v["rule_id"] == expected and action["target"] in v["object"].split("/")),

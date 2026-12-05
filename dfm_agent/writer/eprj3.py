@@ -162,6 +162,12 @@ def write_applied_actions(
                 category, raw_index = target.split(":", 1)
                 index = int(raw_index)
                 kind = action.get("action")
+                if action["action"] == "move":
+                    from .moves import patch_properties
+
+                    patch_properties(lines, entry["targets"], action, _patch_property)
+                    mapped[key].append(action)
+                    continue
                 if action["action"] == "increase_via_hole":
                     if category != "via" or int(index) < 0:
                         raise ValueError("增孔目标类别或序号不匹配")

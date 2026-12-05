@@ -170,6 +170,7 @@ def _fix_board(board, args):
         edge=args.edge,
         process=args.process,
         max_auto_actions=args.max_auto_actions,
+        accept_moves=getattr(args, "accept_moves", None),
     )
     result = {
         "plan": fix_plan,
@@ -209,6 +210,8 @@ def _display_values(value):
 def _mm_text(value):
     if value is None:
         return "待人工确定"
+    if isinstance(value, dict) and value and all(k.startswith(("track:", "via:")) for k in value):
+        return json.dumps(value, ensure_ascii=False) + " mm"
     if isinstance(value, (list, tuple)):
         return " × ".join(f"{v:.4f}" for v in value) + " mm"
     return f"{value:.4f} mm"
@@ -297,7 +300,9 @@ def _text_summary(command, result):
         from dfm_agent.fix.suggestions import suggestion_text
 
         if result.get("manual_suggestions"):
-            lines.append("人工处理建议（仅展示，不自动移动）：")
+            lines.append("人工处理建议（已确认项的执行结果见上）：" if any(
+                a["action"] == "move" for a in verification["actions"]
+            ) else "人工处理建议（仅展示，不自动移动）：")
             lines.extend("- " + suggestion_text(item) for item in result["manual_suggestions"])
     hidden_count = len(findings) - len(visible_findings) if command == "fix" else len(findings) - limit
     if hidden_count > 0:
@@ -378,6 +383,9 @@ def _main():
     p_fix.add_argument("--apply", action="store_true", help="将通过安全闸门的动作写入工程副本")
     p_fix.add_argument("-o", "--output", help="副本输出路径；需与 --apply 一起使用")
     p_fix.add_argument("--force", action="store_true", help="覆盖已存在的输出副本，不能覆盖输入工程")
+    for p in (p_fix, p_try):
+        p.add_argument("--accept-moves", nargs="?", const="", default=None, metavar="TARGETS",
+                       help="人工确认建议位移；无值接受全部，或指定 track:1,via:1（从 0 开始）")
     p_fix.add_argument("--rules")
     p_fix.add_argument("--layers", type=int, default=2)
     p_fix.add_argument("--copper", default="1oz")
@@ -453,7 +461,12 @@ def _main():
     if args.command == "try":
         from dfm_agent.quickstart import run_quickstart
 
-        run_quickstart(args.output, args.format)
+        if args.accept_moves is None:
+            run_quickstart(args.output, args.format)
+        else:
+            from dfm_agent.fix.accepted_try import run
+
+            run(args.output, args.format, args.accept_moves)
         return
     if args.command == "fix":
         if args.apply and args.dry_run:

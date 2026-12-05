@@ -29,3 +29,10 @@ def planned_mm(board, value):
     check, including standalone/JSON Boards with no native writeback format.
     """
     return written_mm(value) if getattr(board, "pcb_index", None) is not None else value
+
+
+def coordinate_mm(value):
+    """Signed board coordinate at the same native mil precision as dimensions."""
+    if not math.isfinite(value):
+        raise ValueError('坐标必须是有限数值')
+    return math.copysign(written_mm(abs(value)), value)

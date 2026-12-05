@@ -17,6 +17,7 @@ from .verification import attach_verified_report, retry_writeback, validate_writ
 
 _SCALE_MM = 0.0254
 _RULE_FOR_ACTION = {
+    "move": "copper_to_board_edge",
     "widen_track": "min_track_width",
     "neck_track": "min_clearance",
     "increase_via_diameter": "min_via_annular_ring",
@@ -111,7 +112,23 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
             index = int(raw_index)
         except (ValueError, TypeError):
             raise ValueError(f"无法定位已应用动作目标：{target}") from None
-        if kind in ("widen_track", "neck_track") and category == "track" and 0 <= index < len(tracks):
+        if kind == "move":
+            # Patch the entire connected endpoint transaction atomically.
+            moved_lines = list(lines)
+            for moved_target, points in action["after"].items():
+                moved_kind, moved_index = moved_target.split(":")
+                mi = int(moved_index)
+                if mi < 0 or moved_kind not in {"track", "via"}:
+                    raise ValueError("位移目标无效")
+                line_index, primitive = (tracks if moved_kind == "track" else vias)[mi]
+                if primitive not in {"LINE", "VIA"} or len(points) != (2 if moved_kind == "track" else 1):
+                    raise ValueError("位移仅支持原生 LINE/VIA")
+                fields = (5, 6, 7, 8) if moved_kind == "track" else (5, 6)
+                values = [v / _SCALE_MM for point in points for v in point]
+                moved_lines[line_index] = _patch_line(moved_lines[line_index],
+                                                     [((f,), v) for f, v in zip(fields, values, strict=True)])
+            lines = moved_lines
+        elif kind in ("widen_track", "neck_track") and category == "track" and 0 <= index < len(tracks):
             line_index, primitive = tracks[index]
             if primitive != "LINE":
                 raise ValueError(f"{target} 是 ARC 曲线；当前写回仅支持 LINE 线宽")

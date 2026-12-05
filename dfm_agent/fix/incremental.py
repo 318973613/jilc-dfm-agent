@@ -191,6 +191,10 @@ class IncrementalCheck:
                 findings.append(v)
         return [v for v in current if not affected(v)] + findings
 
+    def recheck_moves(self, candidate):
+        """Coordinate changes invalidate every rule dependency; use full fallback."""
+        return check(candidate, *self.args)["violations"]
+
     def nearby(self, box, margin):
         if box is None:
             return set()

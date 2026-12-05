@@ -63,7 +63,11 @@ def apply_plan(
     max_auto_actions=None,
     _report=None,
     tier=None,
+    accept_moves=None,
 ):
+    from .accept_moves import EDGE_RULES, edge_reason, propose, selection, topology
+
+    accepted = selection(accept_moves)
     tier = resolve_tier(tier)
     profile = resolve_profile(board, profile, layers)[0]
     validate_limit(max_auto_actions)
@@ -223,6 +227,37 @@ def apply_plan(
             result["reason"] = (f"丝印文字平移动作无效：{exc}" if kind == MOVE_ACTION else
                                 f"收窄动作无效：{exc}" if kind == NECK_ACTION else "动作目标无效")
         results.append(result)
+    if accepted is None or accepted:
+        for suggestion in fix_plan.get("manual_suggestions", []):
+            target = suggestion.get("object")
+            if (suggestion.get("status") != "computed" or suggestion.get("rule_id") not in EDGE_RULES
+                    or (accepted is not None and target not in accepted)):
+                continue
+            result = next((r for r in results if r["target"] == target
+                           and r.get("rule_id") == suggestion["rule_id"]), None)
+            if result is None:
+                continue
+            try:
+                if max_auto_actions is not None and attempted >= max_auto_actions:
+                    raise ValueError(LIMIT_REASON)
+                attempted += 1
+                candidate, updates = propose(working, suggestion)
+                reason = edge_reason(candidate, updates, selected)
+                if reason:
+                    raise ValueError(reason)
+                after = verifier.recheck_moves(candidate)
+                added_moves = new_violations(current, after)
+                if added_moves:
+                    raise ValueError(gate_reason(added_moves))
+                if any(v["object"] == target and v["rule_id"] == suggestion["rule_id"] for v in after):
+                    raise ValueError("位移未消除目标违规")
+                result.update(action="move", status="applied", after=updates,
+                              reason="用户已确认建议位移；连通性、板框及复检闸门通过")
+                working, current = candidate, after
+                for changed in updates:
+                    verifier.accept(working, changed)
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                result.update(status="manual_review", reason=str(exc))
     final = check(working, rules_path, layers, copper, profile, edge, process)["violations"]
     added = new_violations(initial, final)
     final_via_reason = next(
@@ -294,7 +329,9 @@ def apply_plan(
         "actions": results,
         "violations_before": len(initial),
         "violations_after": len(final),
-        "network_unchanged": connectivity(expected) == connectivity(working),
+        "network_unchanged": (topology(expected) == topology(working) if any(
+            r["action"] == "move" and r["status"] == "applied" for r in results
+        ) else connectivity(expected) == connectivity(working)),
         "remaining_violations": final,
     }
 
