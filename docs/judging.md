@@ -71,6 +71,7 @@ PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
 | 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；上述 Codex / gpt-6.1-sol 两份记录属同一模型厂商，不计多厂商兼容；四家预设均未带 key 实测 |
 | 离线多格式解析、规则检查与有限副本写回 | 离线已验证，桌面DRC待验证 | [实板端到端报告](field-fix.md)、[修复机制与格式边界](fix.md)：8 个公开开源工程 1398→481，903 项写回复检确认，原文件 SHA-256 8/8 不变；本轮覆盖旧版 `.epro` 与 V3 `.epro2`，`.eprj2` / 现代 `.eprj3` 另见修复说明，独立 `.epru` 不支持写回；限可映射安全动作，无全面兼容结论 |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（22 项）](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
+| 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](../tests/test_diff.py)；本次仅同步文档，未重跑 |
 | 桌面修改、保存、重开与原生 DRC | 待桌面验证 | [Windows 入口](../scripts/desktop/run_windows.ps1)、[runner](../dfm_agent/desktop.py)、[桌面记录](desktop-verify.md)；mock / dry-run 不代表实机闭环 |
 | Gerber 落盘与独立查看器复核 | 待桌面验证 | [runner](../dfm_agent/desktop.py)、[桌面说明](desktop-verify.md)；尚无真实导出内容复核证据 |
 | 对照立项目标、代码、测试与视频验收 | 部分验证 | [目标表](../README.md#目标验收表)、[报告测试](../tests/test_report_html.py)、[变异基准](benchmark.md)；桌面、视频、厂商材料尚未齐全；未做实板制造验收 |
@@ -200,6 +201,7 @@ python -m dfm_agent try --format eprj3 -o /tmp/x
 | `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](../dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](../tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
 | 规则检查与局部修复安全闸门 | 已验证 | [规则测试](../tests/test_rules.py)、[禁止区域测试](../tests/test_rules_keepout.py)、[制造规则测试](../tests/test_rules_manufacturing.py)、[增量复检测试](../tests/test_fix_incremental.py)；新增阻焊桥按焊盘铜边距近似、板外丝印按包围盒近似 |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（22 项）](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
+| 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](../tests/test_diff.py)；本次仅同步文档，未重跑 |
 | 可选锐角启发式与报告小节（`677ec5e`、`25c7581`、`5dde051`） | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[报告测试](../tests/test_report_heuristics.py)、[逐条复核](../docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；过滤 T 型汇合、极短端段、角度残差与重叠铜带，本机只读重跑 8 工程 10 PCB 命中 211→5；HTML 单列启发式、SVG 标顶点，不计违规总数，非制造验收 |
 | 钻孔孔壁间距与孔到板边（`28ebd84`） | 已验证 | [钻孔测试](../tests/test_rules_drill.py)、[阈值与近似说明](../docs/rules.md#钻孔孔壁检查2026-12-05)；孔对补充结构化证据，孔边 warning 借用铜边阈值，非官方钻孔制造限值 |
 | `.eprj2` 与 V3 `.epro2` 副本写回 | 已验证 | [SQLite 写回测试](../tests/test_writer_eprj2.py)、[V3 写回测试](../tests/test_writer_epro2.py)；仅支持可映射动作，非桌面验证 |
