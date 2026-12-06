@@ -1,4 +1,9 @@
-"""Conservative, width-only LINE necking with independent copper proofs (mm)."""
+"""Width-only necking of one native LINE, including a segment of a route (mm).
+
+The parser retains each native LINE as a separate track, so a connected route
+needs no splitting or index remapping. Multi-point tracks are ARC samples, not
+native LINE segments; never infer writable segments from those samples.
+"""
 
 import math
 from copy import copy
@@ -38,10 +43,19 @@ def _thresholds(selected):
 
 
 def _line(board, index):
+    if index < 0:
+        raise ValueError("走线序号必须非负")
     track = board.tracks[index]
-    if (index < 0 or len(track.points) != 2 or math.dist(*track.points) == 0
+    if (len(track.points) != 2 or math.dist(*track.points) == 0
             or track.layer not in (1, 2, *range(15, 47))):
-        raise ValueError("仅支持铜层非零长度整段 LINE，不支持 ARC/折线")
+        raise ValueError("仅支持铜层非零长度原生 LINE 单段；ARC/无原生段映射的多点轨迹保留人工")
+    # Invalid/degenerate ARC sweeps can be flattened to just two points too.
+    # Only those arcs need comparing; ordinary arcs already failed above.
+    if any((not 0 < abs(arc["angle"]) < 360 or math.dist(arc["start"], arc["end"]) < 1e-12)
+           and (arc["net"], arc["layer"], arc["start"], arc["end"])
+           == (track.net, track.layer, track.points[0], track.points[-1])
+           for arc in board.arcs):
+        raise ValueError("原生 ARC 即使仅有两点也不支持 LINE 收窄，保留人工")
     if not track.net:
         raise ValueError("走线网络缺失，无法证明连通性")
     if not all(math.isfinite(v) for p in track.points for v in p) or not math.isfinite(track.width):
@@ -223,7 +237,8 @@ def propose_neck(board, finding, selected, args, current):
                           before=track.width, after=width)
             _, _, reason = evaluate_neck(board, action, selected, args, current)
             if not reason:
-                return dict(action, reason="整段 LINE 仅收窄线宽至推荐间距 + 1µm；铜间距、线宽和连通闸门通过；" + RISK)
+                return dict(action, reason="原生 LINE 单段仅收窄线宽至推荐间距 + 1µm（折线其它段不变）；"
+                            "铜间距、线宽和连通闸门通过；" + RISK)
             failures.append(f"{target}：{reason}")
         except (ValueError, IndexError, TypeError, KeyError) as exc:
             failures.append(f"{target}：{exc}")
