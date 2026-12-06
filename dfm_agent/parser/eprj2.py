@@ -210,6 +210,24 @@ def _pad(r, component=None, net=None):
         polygon,
     )
     pad.rotation_degrees = angle % 180
+    if hole:
+        # Native PAD[9] = [type, width, height]; PAD[14] is hole's
+        # rotation relative to PAD[8], independent of copper quarter turns.
+        pad.hole_shape = str(hole[0]).upper()
+        pad.hole_width_mm = number(hole[1]) * SCALE_MM
+        pad.hole_height_mm = number(hole[2]) * SCALE_MM
+        marker = r[11] if len(r) > 11 and isinstance(r[11], dict) else {}
+        relative = marker.get("__v3_hole_angle__", r[14] if len(r) > 14 else 0)
+        drill_angle = number(r[8]) + number(0 if relative is None else relative)
+        if component is not None and int(component[3]) == 2:
+            drill_angle = -drill_angle
+        pad.hole_rotation_degrees = (drill_angle + (number(component[6]) if component else 0)) % 180
+        offset = marker.get("__v3_hole_offset__", r[12:14] if len(r) > 13 else [0, 0])
+        hx, hy = _transform(
+            number(r[6]) + number(0 if offset[0] is None else offset[0]),
+            number(r[7]) + number(0 if offset[1] is None else offset[1]), component,
+        )
+        pad.hole_xy = (hx * SCALE_MM, hy * SCALE_MM)
     mask_expansions = []
     if len(r) > 17:
         mask_expansions.extend(

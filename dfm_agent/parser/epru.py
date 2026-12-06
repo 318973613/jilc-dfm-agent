@@ -93,6 +93,8 @@ def _pad_row(head, value):
         geometry,
         {
             "__v3_drill_identity__": value,
+            "__v3_hole_angle__": value.get("relativeAngle", 0),
+            "__v3_hole_offset__": [value.get("padOffsetX", 0), value.get("padOffsetY", 0)],
             "__v3_plated__": value.get("plated"),
             "__v3_solder_expansion__": [value.get("topSolderExpansion"), value.get("bottomSolderExpansion")],
         },
