@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from copy import deepcopy
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from dfm_agent.manual_guide import build_guide
-from dfm_agent.models import Board, Track
+from dfm_agent.models import Board, Pad, Track
 from dfm_agent.parser import parse
 from dfm_agent.report_html import _manual_guide_html, create_report
 from dfm_agent.rules.engine import check
@@ -130,6 +131,25 @@ def test_guide_escapes_all_dynamic_text(monkeypatch):
 
 def test_unknown_remaining_is_not_reported_as_zero():
     assert _manual_guide_html(None, None, [], {}) == ""
+
+
+@pytest.mark.parametrize("x", [0, .3, 4])
+def test_report_reuses_joint_hole_steps_without_changing_findings(x):
+    pad = Pad("GND", 12, (x, 5), "ROUND", .95, .95, .75, "J1")
+    pad.plated, pad.hole_shape = True, "ROUND"
+    board = Board(pads=[pad], board_outline=[[(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]])
+    report = check(board)
+    original = deepcopy(report)
+    guide = build_guide(board, as_is=True)
+    assert guide["hole_card_count"] == 1
+    text = "\n".join(GuideParser(_manual_guide_html(board, report["violations"], [], report)).text)
+    for item in guide["items"]:
+        assert all(step in text for step in item["manual_steps"])
+        assert all(reason in text for reason in item["cannot_auto_fix"])
+    if guide["hole_cards"][0]["castellated_candidate"]:
+        assert "向板内移动" not in text
+        assert "下单选择半孔工艺" in text
+    assert report == original
 
 
 def test_zero_auto_budget_keeps_auto_fixable_findings_in_guide(tmp_path):

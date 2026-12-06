@@ -347,17 +347,28 @@ def _manual_guide_html(board, remaining, actions, report):
         _, selected = guide.load_rules(profile=report["profile"], edge=report["edge"], process=report["process"],
                                       copper=report["copper"])
         suggestions = guide.manual_suggestions(board, remaining, aligned, selected)
+    items = []
+    for violation, action, suggestion in zip(remaining, aligned, suggestions, strict=True):
+        objects = guide._objects(board, violation) if board is not None else []
+        items.append({**violation, "objects": objects,
+                      "manual_steps": guide._steps(violation, objects, suggestion),
+                      "cannot_auto_fix": guide._reasons(action["reason"], suggestion.get("reason", "")),
+                      "suggestion": suggestion})
+    if board is not None:
+        # Apply the same joint hole advice as build_guide on the final geometry.
+        # Work on copies so the authoritative findings remain unchanged.
+        guide._hole_cards(board, items)
     categories = Counter(v["rule_id"] for v in remaining)
     rows = []
     for rule, count in sorted(categories.items()):
         example = next(v for v in remaining if v["rule_id"] == rule)
         rows.append(
             f'<tr><td>{_e(RULE_NAMES.get(rule, rule))}</td><td>{count}</td>'
-            f'<td>{_e(guide._steps(example, [], {})[1])}</td></tr>'
+            f'<td>{_e("先确认半孔意图与机械约束，再按联合处置卡复核。" if rule in guide._HOLE_RULES else guide._steps(example, [], {})[1])}</td></tr>'
         )
     cards = []
-    for number, (item, action, suggestion) in enumerate(zip(remaining, aligned, suggestions, strict=True), 1):
-        objects = guide._objects(board, item) if board is not None else []
+    for number, item in enumerate(items, 1):
+        objects = item["objects"]
         locations = []
         for obj in objects:
             locations.append(
@@ -375,8 +386,8 @@ def _manual_guide_html(board, remaining, actions, report):
             locations.append('</li>')
         location = (position(guide._points([item["location"]])[0]) if item.get("location") is not None
                     else "未提供（请按对象定位）")
-        steps = guide._steps(item, objects, suggestion)
-        reason = "；".join(guide._reasons(action["reason"], suggestion.get("reason", "")))
+        steps = item["manual_steps"]
+        reason = "；".join(item["cannot_auto_fix"])
         cards.append(
             f'<details class="rule-card" data-guide-item="{number}"><summary class="rule-heading">'
             f'{number}. {_e(RULE_NAMES.get(item["rule_id"], item["rule_id"]))} — {_e(item["object"])}'
