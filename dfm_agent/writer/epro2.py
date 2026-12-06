@@ -67,18 +67,34 @@ def _pad_targets(lines, boards):
     Ambiguous identical records remain manual work.
     """
     records = []
+    scope = None
+    attrs, devices = {}, {}
     for i, line in enumerate(lines):
         if not line.strip():
             continue
         head, payload = line.split("||", 1)
-        if json.loads(head.lstrip("\ufeff")).get("type") == "PAD":
-            records.append((i, json.loads(payload.rstrip("| \r\n\t"))))
+        header = json.loads(head.lstrip("\ufeff"))
+        raw = json.loads(payload.rstrip("| \r\n\t") or "{}")
+        kind = header.get("type")
+        if kind == "DOCHEAD":
+            scope = (raw.get("docType"), str(raw.get("uuid", "")))
+        elif kind == "ATTR" and scope:
+            attrs[(scope, str(raw.get("parentId")), raw.get("key"))] = raw.get("value")
+        elif kind == "META" and scope and scope[0] == "DEVICE":
+            devices[scope[1]] = raw.get("attributes", {}).get("Footprint")
+        elif kind == "PAD":
+            records.append((i, scope, raw))
     targets = {}
     for board in boards:
         for index, pad in enumerate(board.pads):
             identity = json.loads(pad._drill_identity)
             value = identity[1][-1].get("__v3_drill_identity__")
-            matches = [i for i, raw in records if raw == value]
+            scope = ("PCB", str(board.pcb_id))
+            if pad.component:
+                fp = attrs.get((scope, pad.component, "Footprint")) or devices.get(
+                    str(attrs.get((scope, pad.component, "Device"), "")))
+                scope = ("FOOTPRINT", str(fp))
+            matches = [i for i, doc, raw in records if doc == scope and raw == value]
             if len(matches) != 1:
                 continue
             component = identity[2]

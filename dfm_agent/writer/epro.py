@@ -14,7 +14,8 @@ from dfm_agent.parser.archive import MAX_MEMBER, MAX_TOTAL, _sections
 from dfm_agent.rules.engine import check
 
 from .eprj2 import _RULE_FOR_ACTION, _attach_writeback, _object_counts, _patch_line, _safe_destination
-from .epro2 import _rewrite_zip
+from .epro2 import _rewrite_zip, _verify_pad_sizes
+from .legacy_pads import patch_size, targets_for_archive
 from .verification import attach_verified_report, retry_writeback, validate_written
 
 
@@ -151,6 +152,10 @@ def write_applied_actions(
             raise ValueError("工程包解压大小超限，拒绝写回")
         meta = json.loads(archive.read("project.json").decode("utf-8-sig"))
         docs = {(i, str(uid)): f"PCB/{uid}.epcb" for i, uid in enumerate(meta["pcbs"], 1)}
+        pad_documents, pad_targets = {}, {}
+        if any(a.get("status") == "applied" and a["action"] == "increase_pad_size"
+               for _, result in pairs for a in result["verification"]["actions"]):
+            pad_documents, pad_targets = targets_for_archive(archive, meta, originals.values())
         staged, mapped, skipped, baselines = {}, {}, {}, {}
         applied_count = 0
         for board, result in pairs:
@@ -170,7 +175,10 @@ def write_applied_actions(
                     continue
                 applied_count += 1
                 try:
-                    _patch_action(lines, targets, action)
+                    if action["action"] == "increase_pad_size":
+                        patch_size(pad_documents, pad_targets, board, action, pairs)
+                    else:
+                        _patch_action(lines, targets, action)
                 except (ValueError, KeyError, IndexError, TypeError, OverflowError) as exc:
                     reason = f"{_RULE_FOR_ACTION.get(action.get('action'), action.get('action'))}：需人工（{exc}）"
                     skipped[key].append(dict(target=action.get("target"), action=action.get("action"), reason=reason))
@@ -178,6 +186,18 @@ def write_applied_actions(
                 mapped[key].append(action)
             payload = "".join(lines).encode("utf-8")
             if payload != original:
+                staged[member] = payload
+        for member, pad_lines in pad_documents.items():
+            payload = "".join(pad_lines).encode("utf-8")
+            if payload != archive.read(member):
+                # Merge scalar PCB edits when standalone pads share the member.
+                if member in staged:
+                    scalar = staged[member].decode("utf-8").splitlines(keepends=True)
+                    original_lines = archive.read(member).decode("utf-8").splitlines(keepends=True)
+                    for i, line in enumerate(pad_lines):
+                        if line != original_lines[i]:
+                            scalar[i] = line
+                    payload = "".join(scalar).encode("utf-8")
                 staged[member] = payload
     if applied_count and not any(mapped.values()):
         for board, result in pairs:
@@ -205,6 +225,7 @@ def write_applied_actions(
             after = reparsed[key]
             if _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
+            _verify_pad_sizes(before, after, mapped.get(key, []))
             reports[key] = validate_written(
                 key, before, after, mapped.get(key, []), check, _RULE_FOR_ACTION,
                 (rules, layers, copper, profile, edge, process),
