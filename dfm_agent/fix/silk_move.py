@@ -63,8 +63,20 @@ def needs_silk_move(board, target):
 
 
 def silk_translation(board, target, margin):
-    """Return the minimum Euclidean delta that puts all geometry inside margin."""
+    """Return a rounded shortest delta that retains the original margin proof."""
     constraints = _constraints(board, target, margin)
+    for inset in (0.0, 2e-6):
+        # A six-decimal delta can round out of the feasible half-planes. Keep
+        # already feasible moves unchanged; otherwise solve slightly inward.
+        # 2e-6 exceeds the worst unit-normal rounding error (sqrt(2) * 0.5e-6).
+        delta = _shortest_translation([(nx, ny, bound + inset) for nx, ny, bound in constraints])
+        rounded = [round(v, 6) for v in delta]
+        if all(nx * rounded[0] + ny * rounded[1] >= bound - 1e-10 for nx, ny, bound in constraints):
+            return rounded
+    raise ValueError("量化后的平移未达到丝印板边距")
+
+
+def _shortest_translation(constraints):
     candidates = [(0.0, 0.0)]
     for nx, ny, bound in constraints:
         candidates.append((nx * bound, ny * bound))
@@ -80,8 +92,7 @@ def silk_translation(board, target, margin):
     ]
     if not feasible:
         raise ValueError("对象尺寸与板框边距约束无可行平移")
-    dx, dy = min(feasible, key=lambda delta: math.hypot(*delta))
-    return [round(dx, 6), round(dy, 6)]
+    return min(feasible, key=lambda delta: math.hypot(*delta))
 
 
 def silk_move_is_valid(board, target, margin):
