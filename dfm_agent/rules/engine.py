@@ -725,8 +725,9 @@ def check(
                 distance = _pad_distance(via.xy, pad) - via.diameter / 2
                 add(rules["clearance"], f"pad:{pi}/via:{vi}", distance, pad.xy)
     # Drill-to-drill uses center distance less radii; via and through-hole pads have separate thresholds.
-    holes = [(v.xy, v.hole / 2, "via", i) for i, v in enumerate(board.vias)]
-    holes += [(p.xy, p.hole / 2, "pad", i) for i, p in enumerate(board.pads) if _has_pad_drill(p)]
+    from .drill import physical_holes
+
+    holes = physical_holes(board)
     for i, v in enumerate(board.vias):
         if "via_hole" in rules:
             add(rules["via_hole"], f"via:{i}", v.hole, v.xy)

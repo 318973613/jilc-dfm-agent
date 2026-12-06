@@ -230,6 +230,11 @@ def _pad(r, component=None, net=None):
         # distinguish the board sides. Negative values shrink an opening and
         # therefore do not enlarge this bound.
         pad.mask_expansion_mm = max(0.0, *(number(value) * SCALE_MM for value in mask_expansions))
+    # Keep native hole shape, both axes, span/plating and unknown tail fields.
+    # Component placement participates too; source object IDs do not.
+    pad._drill_identity = json.dumps(
+        ["eprj2-pad", r[:1] + r[2:], component[:1] + component[2:] if component else None], sort_keys=True
+    )
     return pad
 
 
@@ -497,6 +502,9 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                             (number(r[5]) * SCALE_MM, number(r[6]) * SCALE_MM),
                         )
                     )
+                    # Do not infer a through span or plating from absent fields.
+                    # Preserve the native layer and all tail fields losslessly.
+                    board.vias[-1]._drill_identity = json.dumps(["eprj2-via", r[:1] + r[2:]], sort_keys=True)
                 elif k == "PAD":
                     board.pads.append(_pad(r))
                 elif k == "COMPONENT":

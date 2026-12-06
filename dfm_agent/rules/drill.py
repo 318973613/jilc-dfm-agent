@@ -1,6 +1,39 @@
 """Drill wall to board outline screening; circular holes only (mm)."""
 
+import json
+
 from .engine import _has_pad_drill, _inside, _outline_rings, _point_segment
+
+
+def physical_holes(board):
+    """Return first source representatives, without changing board objects.
+
+    Only parser-backed, exactly identical records can alias. Native identity
+    retains every field except the source object ID, including unknown fields;
+    current model attributes also participate so edits cannot reuse stale
+    identity. Missing identity is deliberately not inferred from xy/diameter.
+    No tolerance, net-based exemption or cross-kind merging is applied.
+    """
+    seen = set()
+    holes = []
+    for kind, objects in (("via", board.vias), ("pad", board.pads)):
+        for index, obj in enumerate(objects):
+            if kind == "pad" and not _has_pad_drill(obj):
+                continue
+            key = None
+            if getattr(obj, "_drill_identity", None) is not None:
+                try:
+                    attributes = {k: v for k, v in vars(obj).items() if k != "source_id"}
+                    key = (kind, json.dumps(attributes, sort_keys=True, allow_nan=False))
+                except (TypeError, ValueError):
+                    # Unserializable/unknown runtime attributes cannot prove identity.
+                    pass
+            if key is not None:
+                if key in seen:
+                    continue
+                seen.add(key)
+            holes.append((obj.xy, obj.hole / 2, kind, index))
+    return holes
 
 
 def violations(board, rules):
@@ -13,8 +46,7 @@ def violations(board, rules):
         return []
     # Reuse the resolved copper limit, including CNC/V-cut and custom profiles.
     threshold = rules.get("edge_clearance", rule)["threshold_mm"]
-    holes = [(f"via:{i}", v.xy, v.hole) for i, v in enumerate(board.vias) if v.hole > 0]
-    holes += [(f"pad:{i}", p.xy, p.hole) for i, p in enumerate(board.pads) if _has_pad_drill(p)]
+    holes = [(f"{kind}:{i}", xy, 2 * radius) for xy, radius, kind, i in physical_holes(board) if radius > 0]
     result = []
     for object_id, xy, diameter in holes:
         a, b = min(edges, key=lambda edge: _point_segment(xy, *edge))

@@ -92,6 +92,7 @@ def _pad_row(head, value):
         [hole_type, hole_width, hole_height],
         geometry,
         {
+            "__v3_drill_identity__": value,
             "__v3_plated__": value.get("plated"),
             "__v3_solder_expansion__": [value.get("topSolderExpansion"), value.get("bottomSolderExpansion")],
         },
@@ -147,6 +148,7 @@ def _array_record(head, value):
             value.get("centerY", 0),
             value.get("holeDiameter", 0),
             value.get("viaDiameter", 0),
+            {"__v3_drill_identity__": value},
         ]
     if kind == "PAD":
         return _pad_row(head, value)
