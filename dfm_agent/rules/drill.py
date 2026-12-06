@@ -1,6 +1,6 @@
 """Drill wall to board outline screening; circular holes only (mm)."""
 
-from .engine import _has_pad_drill, _inside, _outline_rings, _point_segment, _ring_segments
+from .engine import _has_pad_drill, _inside, _outline_rings, _point_segment
 
 
 def violations(board, rules):
@@ -8,9 +8,9 @@ def violations(board, rules):
     if not rule:
         return []
     rings = _outline_rings(board.board_outline)
-    if not rings:
+    edges = [(a, b) for path in board.board_outline for a, b in zip(path, path[1:], strict=False)]
+    if not edges:
         return []
-    edges = _ring_segments(rings)
     # Reuse the resolved copper limit, including CNC/V-cut and custom profiles.
     threshold = rules.get("edge_clearance", rule)["threshold_mm"]
     holes = [(f"via:{i}", v.xy, v.hole) for i, v in enumerate(board.vias) if v.hole > 0]
@@ -20,7 +20,7 @@ def violations(board, rules):
         a, b = min(edges, key=lambda edge: _point_segment(xy, *edge))
         center_distance = _point_segment(xy, a, b)
         # Signed distance also flags holes wholly outside the board or in cutouts.
-        distance = (center_distance if _inside(xy, rings) else -center_distance) - diameter / 2
+        distance = (center_distance if not rings or _inside(xy, rings) else -center_distance) - diameter / 2
         if distance < threshold - 1e-6:
             result.append(
                 {

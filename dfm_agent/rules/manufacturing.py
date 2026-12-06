@@ -184,9 +184,9 @@ def violations(board, rules):
                     )
 
     rings = _outline_rings(board.board_outline)
-    if not rings:
+    edges = [(a, b) for path in board.board_outline for a, b in zip(path, path[1:], strict=False)]
+    if not edges:
         return result
-    edges = _ring_segments(rings)
     for i, text in enumerate(board.texts):
         if text.layer not in (3, 4):
             continue
@@ -194,7 +194,7 @@ def violations(board, rules):
         if box is None:
             continue
         rect = _rectangle(box)
-        outside = _box_outside(rect, rings)
+        outside = bool(rings) and _box_outside(rect, rings)
         key = "silk_outside_board" if outside else "silk_on_board_edge"
         rule = rules.get(key)
         if not rule:

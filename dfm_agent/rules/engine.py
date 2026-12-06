@@ -218,9 +218,10 @@ def _copper_rings(value):
     return rings
 
 
-def _outline_rings(paths):
+def _outline_chains(paths):
+    """Join either chain end within 1e-6 mm; retain real gaps and source paths."""
     pending = [list(p) for p in paths if len(p) > 1]
-    rings = []
+    rings, unclosed = [], []
     while pending:
         p = pending.pop()
         while math.dist(p[0], p[-1]) > 1e-6:
@@ -230,13 +231,31 @@ def _outline_rings(paths):
                 if math.dist(p[-1], q[-1]) < 1e-6:
                     q = q[::-1]
                     break
+                # An open chain may start in the middle of the supplied
+                # fragments. Grow its head too, independent of path ordering.
+                if math.dist(p[0], q[-1]) < 1e-6:
+                    p = p[::-1]
+                    q = q[::-1]
+                    break
+                if math.dist(p[0], q[0]) < 1e-6:
+                    p = p[::-1]
+                    break
             else:
                 break
             p.extend(q[1:])
             pending.pop(_i)
         if math.dist(p[0], p[-1]) < 1e-6:
             rings.append(p)
-    return rings
+        else:
+            unclosed.append(p)
+    return rings, unclosed
+
+
+def _outline_rings(paths):
+    # Closed cutouts alone cannot establish board material when the outer
+    # boundary is incomplete. Never infer containment from a partial subset.
+    rings, unclosed = _outline_chains(paths)
+    return [] if unclosed else rings
 
 
 def _pad_distance(point, pad):
@@ -473,7 +492,27 @@ def check(
     via_index = _BoxIndex(via_boxes)
     tracks = []
     grid = defaultdict(list)
-    outline_rings = _outline_rings(board.board_outline)
+    closed_rings, unclosed = _outline_chains(board.board_outline)
+    outline_rings = [] if unclosed else closed_rings
+    if unclosed:
+        violations.append({
+            "rule_id": "unclosed_board_outline",
+            "severity": "error",
+            "object": "board_outline",
+            "tier": "invalid_geometry",
+            "measured_mm": None,
+            "threshold_mm": None,
+            "limit": None,
+            "limit_mm": None,
+            "limit_source_url": None,
+            "consequence": "板框未闭合；板内外检查不完整，需修复源板框后复检，不能据此认定设计通过。",
+            "source": "board_outline",
+            "location": unclosed[0][0],
+            "open_chain_count": len(unclosed),
+            "closed_ring_count": len(closed_rings),
+            "open_chain_endpoints_mm": [[p[0], p[-1]] for p in unclosed],
+            "message": "板框未闭合，无法确定板内外；仅检查到已知板边的距离，请修复板框后重新检查",
+        })
     edges = [(a, b) for poly in board.board_outline for a, b in zip(poly, poly[1:], strict=False)]
     edge_boxes = [_segment_box(a, b) for a, b in edges]
     edge_limit = rules.get("edge_clearance", {}).get("threshold_mm", 0.0)
@@ -540,9 +579,11 @@ def check(
         box = _polygon_box(poly_rings)
         if poly_rings and box:
             polygons.append((i, poly, poly_rings, box, _polygon_name(poly, i)))
-    if "edge_clearance" in rules and outline_rings and edges:
+    if "edge_clearance" in rules and edges:
         for _i, _poly, poly_rings, _box, name in polygons:
-            outside = any(not _inside(point, outline_rings) for ring in poly_rings for point in ring)
+            outside = bool(outline_rings) and any(
+                not _inside(point, outline_rings) for ring in poly_rings for point in ring
+            )
             if outside:
                 dist = min(
                     (_segment_distance(a, b, p, q) for a, b in _ring_segments(poly_rings) for p, q in edges),
