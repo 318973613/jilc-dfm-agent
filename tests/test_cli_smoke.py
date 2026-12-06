@@ -59,6 +59,10 @@ def cli(request, tmp_path):
     return invoke
 
 
+def test_cli_version(cli):
+    assert cli("--version") == "dfm-agent 0.4.0\n"
+
+
 def test_cli_stats(cli):
     result = json.loads(cli("stats", BOARD))
     assert result["units"] == "mm"

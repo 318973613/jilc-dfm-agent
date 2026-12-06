@@ -1,5 +1,7 @@
 <h1 align="center">AI 辅助 DFM 检查与自动修复 Agent</h1>
 
+当前版本：**v0.4.0**。变更见 [CHANGELOG](CHANGELOG.md#v0402026-12-07)；运行 `dfm-agent --version` 查看安装版本。
+
 路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
 
 > **在线体验（已上线）：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)

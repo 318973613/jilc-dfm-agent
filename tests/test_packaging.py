@@ -110,6 +110,8 @@ def test_wheel_install_and_console_commands():
                 "-c",
                 "import json, sys, dfm_agent; from pathlib import Path; "
                 "from importlib.resources import files; "
+                "from importlib.metadata import version; "
+                "assert version('dfm-agent') == dfm_agent.__version__ == '0.4.0'; "
                 "assert Path(dfm_agent.__file__).is_relative_to(Path(sys.prefix)); "
                 f"resources = {RESOURCES!r}; "
                 "[json.loads(files('dfm_agent').joinpath(*p.split('/')[1:]).read_text(encoding='utf-8')) "
@@ -119,6 +121,7 @@ def test_wheel_install_and_console_commands():
         )
         assert str(venv) in probe.stdout
         assert "usage:" in run([cli, "--help"], outside).stdout.lower()
+        assert run([cli, "--version"], outside).stdout == "dfm-agent 0.4.0\n"
         for output, options, suffix in (("out", [], "eprj2"), ("out3", ["--format", "eprj3"], "eprj3")):
             run([cli, "try", *options, "-o", output], outside)
             destination = outside / output

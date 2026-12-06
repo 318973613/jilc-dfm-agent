@@ -136,6 +136,7 @@ def test_initialize_list_check_bad_board(session):
     init = client.initialize()
     assert init["capabilities"] == {"tools": {"listChanged": False}}
     assert init["serverInfo"]["name"] == "dfm-agent"
+    assert init["serverInfo"]["version"] == "0.4.0"
     tools = client.request("tools/list")["result"]["tools"]
     assert len(tools) == 8
     assert {t["name"] for t in tools} == {

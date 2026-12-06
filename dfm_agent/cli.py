@@ -3,6 +3,7 @@ import json
 import os
 import sys
 
+from dfm_agent import __version__
 from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
 from dfm_agent.parser import parse as _parse_project
@@ -394,6 +395,7 @@ def stats(board):
 
 def _main():
     parser = argparse.ArgumentParser(prog="python -m dfm_agent")
+    parser.add_argument("--version", action="version", version=f"dfm-agent {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     p_doctor = sub.add_parser("doctor", help="检查 Python、可选依赖、Codex、桌面客户端、密钥及示例目录")
     p_doctor.add_argument("--format", choices=["table", "json"], default="table", help="输出格式（默认 table）")

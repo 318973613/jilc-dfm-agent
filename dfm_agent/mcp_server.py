@@ -22,6 +22,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from dfm_agent import __version__
 from dfm_agent.cli import _grouped_results, stats
 from dfm_agent.diff import compare as compare_projects
 from dfm_agent.diff import render as render_diff
@@ -624,7 +625,7 @@ class Server:
                 result = {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "dfm-agent", "version": "0.1.0"},
+                    "serverInfo": {"name": "dfm-agent", "version": __version__},
                     "instructions": "Offline DFM only. Inputs are read-only. Fix plans are dry-run. "
                     "Write new SVG/HTML files or repaired project copies only under the configured output directory. "
                     "Offline checks do not replace native desktop DRC.",
