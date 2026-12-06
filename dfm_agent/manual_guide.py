@@ -298,13 +298,218 @@ def render_markdown(guide):
     return "\n".join(lines) + "\n"
 
 
+# Keep the report palette in sync visually without coupling the two renderers.
+_GUIDE_CSS = """
+:root{color-scheme:light dark;--ink:#20252e;--muted:#626b79;--line:#e1e5eb;--accent:#176b57;
+--soft:#f6f8fa;--surface:#fff;--canvas:#f0f3f6;--warn:#9a5700;--bad:#bd3343;--blue:#355ec5}
+*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);
+font:14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1280px;margin:auto;padding:28px 36px;overflow-wrap:anywhere}
+header,section{background:var(--surface);border:1px solid var(--line);border-radius:12px;
+padding:28px;margin-bottom:20px;min-width:0}header{border-top:3px solid var(--accent)}
+h1{font-size:30px;line-height:1.3;letter-spacing:-.8px;margin:0 0 12px}
+h2{font-size:20px;margin:0 0 16px}h3{font-size:16px;margin:0}h4{font-size:14px;margin:20px 0 8px}
+p{margin:8px 0}a{color:var(--blue);text-underline-offset:3px}.muted,small,dt{color:var(--muted)}
+.eyebrow{color:var(--accent);letter-spacing:2px;font-size:12px;font-weight:700}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0}
+.metric{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:18px}
+.metric strong{display:block;font-size:48px;line-height:1.3;font-variant-numeric:tabular-nums}
+.metric:nth-child(2) strong{color:var(--accent)}.metric:last-child strong,.below-limit{color:var(--bad)}
+.notice{border-left:3px solid var(--accent);background:var(--soft);padding:12px 16px;margin-top:16px}
+.config{display:flex;flex-wrap:wrap;gap:8px 24px;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:13px;table-layout:fixed}
+th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{background:var(--soft);color:var(--muted);font-weight:500}th:nth-child(1){width:23%}
+th:nth-child(2){width:9%}th:nth-child(3){width:16%}
+.category{scroll-margin-top:16px}.category-heading{display:flex;flex-wrap:wrap;align-items:baseline;
+justify-content:space-between;gap:8px}.category-heading h3{font-size:18px}
+.finding{border:1px solid var(--line);border-radius:8px;margin-top:14px}
+summary{cursor:pointer;padding:16px;background:var(--soft);border-radius:8px}
+summary::marker{color:var(--accent)}.item-title{font-weight:600}.badge{display:inline-block;
+font-size:12px;border-radius:5px;padding:2px 8px;margin:4px;background:var(--surface);color:var(--warn)}
+.badge.below-limit{color:var(--bad)}.finding-body{padding:4px 20px 20px}
+.location{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:16px 0}
+code{font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}
+button{font:inherit;color:var(--accent);border:1px solid var(--line);background:var(--surface);
+border-radius:6px;min-height:44px;padding:8px 12px;cursor:pointer}button:disabled{color:var(--muted);cursor:default}
+.copy-status{color:var(--muted);font-size:12px}.manual-copy{width:100%;font:inherit;color:var(--ink);
+background:var(--soft);border:1px solid var(--line);padding:8px}
+.object{background:var(--soft);border-radius:6px;padding:12px 16px;margin:10px 0}
+.object p{white-space:pre-wrap}dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+gap:12px;margin:16px 0}dd{margin:4px 0 0}li{padding:4px 0}ol,ul{padding-left:24px}
+.evidence{border-top:1px solid var(--line);padding-top:12px}.evidence p{white-space:pre-wrap}
+:focus-visible{outline:3px solid var(--blue);outline-offset:4px}footer{color:var(--muted);padding:8px 0 24px}
+@media(prefers-color-scheme:dark){:root{--ink:#e2e7ef;--muted:#a3adba;--line:#343d49;--accent:#6ed6b6;
+--soft:#222a35;--surface:#1b222c;--canvas:#141a22;--warn:#f2bd67;--bad:#ff9099;--blue:#9db8ff}}
+@media(max-width:700px){main{padding:12px}header,section{padding:20px 16px}h1{font-size:24px}
+.metrics{gap:8px}.metric{padding:12px 8px}.metric strong{font-size:34px}.metric span{font-size:12px}
+dl{grid-template-columns:1fr}.finding-body{padding:4px 12px 16px}summary{padding:12px}
+table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{padding:10px 0;border-bottom:1px solid var(--line)}
+td{display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;padding:5px 0;border:0}
+td::before{content:attr(data-label);color:var(--muted)}}
+@media print{body{background:#fff}main{max-width:none;padding:0}header,section{border-radius:0}
+button,.copy-status{display:none}details:not([open])>*:not(summary){display:block}}
+"""
+
+_GUIDE_JS = """
+document.querySelectorAll('[data-copy]').forEach(function(button) {
+  button.addEventListener('click', async function() {
+    var location = button.closest('.location');
+    var status = location.querySelector('.copy-status');
+    var text = button.dataset.copy;
+    var copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (error) { /* Local files may deny clipboard permission; use the fallback. */ }
+    if (!copied) {
+      var field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('aria-label', '定位坐标（可手动复制）');
+      field.className = 'manual-copy';
+      location.appendChild(field);
+      field.focus();
+      field.select();
+      try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+      if (copied) { field.remove(); button.focus(); }
+      else {
+        var previous = location.querySelectorAll('.manual-copy');
+        previous.forEach(function(other) { if (other !== field) other.remove(); });
+      }
+    }
+    status.textContent = copied ? '已复制定位坐标' : '请选中坐标并手动复制';
+  });
+});
+"""
+
+
+def render_html(guides):
+    """Render one offline document with independent PCB sections and escaped data."""
+    def e(value):
+        return html.escape(str(value), quote=True)
+
+    def pos(value):
+        if not value:
+            return "未提供（请按对象定位）"
+        return (f"({', '.join(_number(x) for x in value['mm'])}) mm / "
+                f"({', '.join(_number(x) for x in value['mil'])}) mil")
+
+    blocks = ['<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
+              '<meta name="viewport" content="width=device-width, initial-scale=1">',
+              '<title>人工修复清单 · dfm-agent</title><style>', _GUIDE_CSS, '</style></head><body><main>']
+    for pcb_index, guide in enumerate(guides, 1):
+        rows = guide["summary"]["workload_order"]
+        prefix = f"pcb-{pcb_index}"
+        blocks.extend([
+            f'<article aria-labelledby="{prefix}"><header><p class="eyebrow">DFM AGENT / 人工修复清单</p>',
+            f'<h1 id="{prefix}">{e(guide["pcb"])}</h1>',
+            f'<p class="muted">修复试算前 {e(guide["violations_before"])} 条；以下为最终复检的剩余违规。</p>',
+            '<div class="metrics">',
+        ])
+        for label, value in [("剩余条数", guide["total"]), ("类别数", len(rows)),
+                             ("低于加工极限", guide["summary"]["tiers"].get("below_limit", 0))]:
+            blocks.append(f'<div class="metric"><strong>{e(value)}</strong><span>{label}</span></div>')
+        blocks.append('</div><div class="config">' + ''.join(
+            f'<span>{label}：{e(guide[key])}</span>' for label, key in
+            [("规则配置", "profile"), ("铜厚", "copper"), ("板边", "edge"), ("工艺", "process")]) + '</div>')
+        blocks.append('<div class="notice">仅试算，不写回工程。请打开与输入一致的 PCB；'
+                      '先在工程副本中落实已通过的自动修复，'
+                      '再执行此清单；修改后重新检查。坐标沿用解析器原始轴向；对象索引从 0 开始，不等于编辑器原生 ID。'
+                      '违规定位点不声称是最小间距点；对象另列坐标/折点（超过 6 个时仅列前 3 个及总数）。'
+                      '加工后果原样引用剩余违规的 consequence 字段，缺失值不推断。</div>')
+        if guide.get("diagnostics"):
+            blocks.append('<p class="notice">覆盖范围提示（请在编辑器 DRC 中复核）：' +
+                          e(_coverage_notes(guide["diagnostics"])) + '</p>')
+        if guide.get("accept_moves") is not None:
+            blocks.append('<p class="notice">位移试算：已人工确认 ' +
+                          e(guide["accept_moves"] or "全部可接受建议") + '，下列仅列确认位移后的剩余违规。</p>')
+        blocks.append('</header><section><h2>按类别汇总</h2><table><thead><tr>'
+                      '<th>类别</th><th>条数</th><th>严重度</th><th>人工操作要点</th></tr></thead><tbody>')
+        for index, row in enumerate(rows, 1):
+            blocks.append(f'<tr><td data-label="类别"><a href="#{prefix}-category-{index}">' +
+                          e(row["rule_name"]) + '</a></td>' + ''.join(
+                              f'<td data-label="{label}">{e(value)}</td>' for label, value in
+                              [("条数", row["count"]), ("严重度", '、'.join(row["severity"])),
+                               ("人工操作要点", row["operation"])]) + '</tr>')
+        blocks.append('</tbody></table></section>')
+        for index, row in enumerate(rows, 1):
+            blocks.append(f'<section class="category" id="{prefix}-category-{index}">'
+                          '<div class="category-heading"><h3>' + e(row["rule_name"]) +
+                          f'</h3><span class="muted">{e(row["count"])} 条 · {e(row["effort"])}</span></div>')
+            for number, item in enumerate(guide["items"], 1):
+                if item["rule_id"] != row["rule_id"]:
+                    continue
+                below = item.get("tier") == "below_limit"
+                tier = "低于加工极限（优先）" if below else "推荐值/人工复核"
+                badge = 'badge below-limit' if below else 'badge'
+                blocks.append(f'<details class="finding" id="{prefix}-item-{number}"><summary>'
+                              f'<span class="item-title">{number}. {e(item["object"])}</span> '
+                              f'<span class="{badge}">{tier}</span>'
+                              f'<span class="badge">{e(item.get("severity", "未提供"))}</span></summary>'
+                              '<div class="finding-body"><div class="location"><div><b>违规定位</b><br><code>' +
+                              e(pos(item["position"])) + '</code></div>')
+                coordinate = pos(item["position"])
+                copy_attr = f'data-copy="{e(coordinate)}"' if item["position"] else 'disabled'
+                blocks.append(f'<button type="button" {copy_attr}>复制定位坐标</button>'
+                              '<span class="copy-status" role="status" aria-live="polite">' +
+                              ('' if item["position"] else '无定位坐标，请按对象定位') + '</span></div>')
+                for obj in item["objects"]:
+                    blocks.append('<div class="object"><p>' + e(
+                        f"{obj['type']} · ID/索引 {obj['reference']}；原生 ID {obj['source_id'] or '未提供'}；"
+                        f"网络 {obj['net'] or '未提供'}；层 {obj['layer'] if obj['layer'] is not None else '未提供'}；"
+                        f"元件 {obj['component'] or '未提供'}") + '</p>')
+                    points = obj["positions"]
+                    if points:
+                        shown = points[:3] if len(points) > 6 else points
+                        suffix = f"；共 {len(points)} 个折点（仅列前 3 个）" if len(points) > 6 else ""
+                        blocks.append('<p>对象坐标/折点：<code>' +
+                                      e(' → '.join(pos(p) for p in shown) + suffix) + '</code></p>')
+                    blocks.append('</div>')
+                def measure(value, angle=item["rule_id"] == "acute_trace_angle"):
+                    if angle:
+                        return _number(value) + ' °'
+                    return _distance(value)
+
+                limit = measure(item["limit_mm"]) if item.get("limit_mm") is not None else "无独立加工极限依据"
+                blocks.append('<dl>' + ''.join(f'<div><dt>{label}</dt><dd>{e(value)}</dd></div>' for label, value in
+                                              [("实测值", measure(item.get("measured_mm"))),
+                                               ("推荐阈值", measure(item.get("threshold_mm"))),
+                                               ("加工极限", limit)]) + '</dl>')
+                blocks.append('<h4>不能自动修复的原因</h4><p>' +
+                              e('；'.join(_reasons(*item["cannot_auto_fix"]))) + '</p><h4>人工操作</h4><ol>' +
+                              ''.join(f'<li>{e(step)}</li>' for step in item["manual_steps"]) + '</ol>')
+                blocks.append('<div class="evidence">' + ''.join(
+                    f'<p><b>{label}：</b>{e(value)}</p>' for label, value in [
+                        ("加工后果", item.get("consequence") or "未提供；请核对规则来源"),
+                        ("规则来源", item.get("source", "未提供")),
+                        ("加工极限来源", item.get("limit_source_url") or "无独立依据"),
+                        ("规则说明", item["rule_note"] or "未提供"),
+                        ("近似/证据限制", item.get("approximation") or "无额外说明")]) +
+                    '</div></div></details>')
+            blocks.append('</section>')
+        if not guide["items"]:
+            blocks.append('<section><h2>无剩余违规</h2><p>当前检查范围内无待处理条目。</p></section>')
+        blocks.append('<section><h2>汇总与预计人工工作量排序</h2><p class="muted">'
+                      '按操作类型由高到低、同档按条数排序，仅为相对优先排期；不估算工时。'
+                      '严重度以各条标记为准，低于加工极限优先处理。多条违规可能来自同一对象或一次修改，'
+                      '条数不是独立编辑次数。</p><ol>' + ''.join(
+                          '<li>' + e(f"{r['rule_name']}（{r['rule_id']}）：{r['count']} 条；{r['effort']}。") + '</li>'
+                          for r in rows) + '</ol></section></article>')
+    blocks.append('<footer>由 dfm-agent 本地生成 · 离线可用。检查结论受输入几何与规则覆盖范围限制，'
+                  '不等同于原生 DRC 或制造验收。</footer></main><script type="text/javascript">' +
+                  _GUIDE_JS + '</script></body></html>\n')
+    return '\n'.join(blocks)
+
+
 def register_command(subparsers):
     """Keep command implementation and options out of the shared CLI."""
     parser = subparsers.add_parser("guide", help="对修复试算后的剩余违规生成人工修复清单（不改工程）")
     parser.add_argument("project", help="工程路径或 Board JSON")
     parser.add_argument("--pcb", help="PCB 名称或从 1 开始的序号；默认各板独立生成")
     parser.add_argument("-o", "--output", help="输出 .md/.html；--format json 可写 .json；默认输出到标准输出")
-    parser.add_argument("--format", choices=["md", "json"], default=None)
+    parser.add_argument("--format", choices=["md", "json", "html"], default=None)
     parser.add_argument("--accept-moves", nargs="?", const="", default=None, metavar="TARGETS",
                         help="人工确认建议位移；无值接受全部，或指定 track:1,via:1（从 0 开始）")
     parser.set_defaults(guide_handler=run_cli)
@@ -326,46 +531,15 @@ def run_cli(args):
     else:
         boards = parse_all(source, args.pcb)
     guides = [build_guide(b, accept_moves=args.accept_moves) for b in boards]
-    fmt = args.format or ("json" if output and output.suffix.lower() == ".json" else "md")
+    fmt = args.format or ({".json": "json", ".html": "html", ".htm": "html"}.get(
+        output.suffix.lower(), "md") if output else "md")
     if fmt == "json":
         content = json.dumps({"source": str(source), "pcbs": guides,
                               "total": sum(g["total"] for g in guides)}, ensure_ascii=False, indent=2) + "\n"
+    elif fmt == "html":
+        content = render_html(guides)
     else:
         content = "\n".join(render_markdown(g) for g in guides)
-        if output and output.suffix.lower() in {".html", ".htm"}:
-            blocks = []
-            in_table = False
-            for line in content.splitlines():
-                if line.startswith("| ---"):
-                    continue
-                if line.startswith("| "):
-                    tag = "td" if in_table else "th"
-                    if not in_table:
-                        blocks.append("<table>")
-                        in_table = True
-                    cells = line[2:-2].split(" | ")
-                    blocks.append("<tr>" + "".join(
-                        f"<{tag}>" + html.escape(cell.replace(r"\|", "|")) + f"</{tag}>"
-                        for cell in cells) + "</tr>")
-                    continue
-                if in_table:
-                    blocks.append("</table>")
-                    in_table = False
-                if not line:
-                    continue
-                if line.startswith("#"):
-                    level = len(line) - len(line.lstrip("#"))
-                    tag = f"h{min(level, 6)}"
-                    line = line[level:].strip()
-                else:
-                    tag = "p"
-                blocks.append(f"<{tag}>" + html.escape(line) + f"</{tag}>")
-            content = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
-                       '<title>人工修复清单</title><style>body{max-width:72em;margin:2em auto;padding:1em;'
-                       'font:16px/1.7 sans-serif;overflow-wrap:anywhere}h2{border-bottom:2px solid #ccc}'
-                       'h3{margin-top:2em}p{white-space:pre-wrap}table{border-collapse:collapse}'
-                       'th,td{border:1px solid #ccc;padding:.4em;text-align:left}</style><body>'
-                       + "\n".join(blocks) + '</body></html>\n')
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(content, encoding="utf-8")

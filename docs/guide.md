@@ -5,7 +5,7 @@
 ```bash
 dfm-agent guide tests/fixtures/bad_board.json
 dfm-agent guide demo.eprj3 --pcb 1 -o guide.md
-dfm-agent guide demo.eprj2 -o guide.html
+dfm-agent guide demo.eprj2 --format html -o guide.html
 dfm-agent guide demo.eprj2 --format json -o guide.json
 python -m dfm_agent guide demo.eprj2 --pcb 1
 dfm-agent guide demo.eprj2 --accept-moves -o guide_moves.md
@@ -13,6 +13,15 @@ dfm-agent guide demo.eprj2 --accept-moves track:1,via:1 -o guide_selected.md
 ```
 
 支持现有解析器可读取的工程以及 Board JSON。`--pcb` 使用从 1 开始的板序号或板名；不指定时各板独立试算，在同一文件中分别列出。默认输出 Markdown 到标准输出；`.html` 输出可直接浏览的独立 HTML；`--format json` 输出完整结构数据，`.json` 后缀也可自动选择 JSON。显式 `--format` 优先于文件后缀。
+
+HTML 单页沿用报告的配色与卡片样式，内嵌 CSS / JavaScript，无外部字体、脚本或网络请求，可离线打开；支持系统深色模式与移动端阅读。`--format html` 也可输出到标准输出，`.html` / `.htm` 后缀可自动选择 HTML。
+
+| 页面区域 | 说明 |
+| --- | --- |
+| 顶部摘要卡 | 每块 PCB 独立显示剩余条数、类别数、低于加工极限条数及试算配置。 |
+| 类别汇总表 | 显示条数、严重度与操作要点，点击类别跳转到对应分组；手机上转为逐行卡片。 |
+| 折叠条目 | 按类别汇集，点击每条展开完整证据与人工步骤；低于加工极限的条目明确标为优先。 |
+| 复制定位坐标 | 复制该条违规定位点的 mm / mil 坐标，保留解析器轴向；无定位点时禁用。浏览器拒绝自动复制时显示可选中的坐标供手动复制。 |
 
 `--accept-moves` 与 `try` / `fix` 复用同一套确认位移与安全闸门逻辑：不带值接受所有可接受建议，也可指定从 0 开始的 `track:N,via:N`。仍仅在内存中试算，不写回工程；执行清单前须在工程副本中落实相同的已通过动作。
 
@@ -22,7 +31,7 @@ dfm-agent guide demo.eprj2 --accept-moves track:1,via:1 -o guide_selected.md
 
 先在工程副本上落实 `fix` 已通过的动作，再按清单处理剩余问题。若只希望从已经写回的工程生成清单，可将修复副本作为输入。若人工更改了布局，应重新生成清单，不要继续使用旧坐标。
 
-正文优先列出 `below_limit`，随后是其余严重度，再按规则类别分组。每条包含：
+Markdown 正文优先列出 `below_limit`，随后是其余严重度，再按规则类别分组；HTML 按汇总表的类别顺序分组，类别内优先列出低于加工极限的条目。每条包含：
 
 - 规则中文名、类型、对象索引、可用的原生 ID、网络、层、元件及对象坐标。
 - 违规定位点与对象折点（超过 6 个时仅显示前 3 个及总数，违规定位点始终保留；JSON 保留完整折点），单位为 mm，同时给出 mil（1 mil = 0.0254 mm）。坐标沿用解析器轴向。`track:26` 等对象索引从 0 开始，与编辑器原生 ID 不同；未提供原生 ID 时可按网络、层和坐标定位。
@@ -39,6 +48,6 @@ dfm-agent guide demo.eprj2 --accept-moves track:1,via:1 -o guide_selected.md
 
 末尾列出各规则数量及预计工作量的相对排序：封装/布局/开窗调整优先排期，其次局部重布线、标识或规格调整，最后属性调整；同档按条数降序排列。不估算分钟、工时或精确编辑次数。一个对象可能有多条违规，一次编辑也可能消除多条违规。此排序用于排期，处理严重度仍以正文为准。
 
-Python 接口：`build_guide(board)` 返回单板字典，`render_markdown(guide)` 生成 Markdown。可通过关键字传入现有 `rules_path`、`profile`、`edge`、`process`、`copper`、`accept_moves`（默认 `None`，空字符串表示全部确认）；CLI 使用现有默认配置（自动层数、1oz、CNC、standard）。JSON 顶层包含输入 `source`、独立单板 `pcbs` 数组和总条数 `total`。每板包含 `items`、试算前数量、配置及 `summary`；每条保留原始违规证据并增加 `objects`、`position`、`cannot_auto_fix`、`suggestion`、`manual_steps` 等字段。
+Python 接口：`build_guide(board)` 返回单板字典，`render_markdown(guide)` 生成 Markdown，`render_html(guides)` 将单板字典列表渲染为一个独立 HTML 页面。可通过关键字传入现有 `rules_path`、`profile`、`edge`、`process`、`copper`、`accept_moves`（默认 `None`，空字符串表示全部确认）；CLI 使用现有默认配置（自动层数、1oz、CNC、standard）。JSON 顶层包含输入 `source`、独立单板 `pcbs` 数组和总条数 `total`。每板包含 `items`、试算前数量、配置及 `summary`；每条保留原始违规证据并增加 `objects`、`position`、`cannot_auto_fix`、`suggestion`、`manual_steps` 等字段。
 
 清单覆盖现有检查器可计算的范围，不代表未解析图元或未建模工艺已通过制造审核；解析警告与规则中的近似说明仍适用。
