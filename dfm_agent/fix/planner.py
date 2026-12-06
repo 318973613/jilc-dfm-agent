@@ -5,6 +5,7 @@ from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
+from .pad_clearance import pad_resize_has_clearance as _pad_resize_has_clearance
 from .quantization import planned_mm
 from .silk_move import needs_silk_move, propose_text_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
@@ -88,41 +89,6 @@ def _point_segment_distance(p, a, b):
         return math.dist(p, a)
     t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
     return math.dist(p, (a[0] + t * dx, a[1] + t * dy))
-
-
-def _pad_resize_has_clearance(board, index, width, height, clearance):
-    """Conservative circular-envelope gate for enlarging a PTH pad."""
-    pad = board.pads[index]
-    pad_radius = math.hypot(width / 2, height / 2)
-    for other in board.pads:
-        if other is pad or (pad.net and other.net and pad.net == other.net):
-            continue
-        other_width, other_height = other.width or 0.5, other.height or 0.5
-        other_radius = math.hypot(other_width / 2, other_height / 2)
-        if math.dist(pad.xy, other.xy) - pad_radius - other_radius < clearance - 1e-9:
-            return False
-    for via in board.vias:
-        if pad.net and via.net and pad.net == via.net:
-            continue
-        if math.dist(pad.xy, via.xy) - pad_radius - via.diameter / 2 < clearance - 1e-9:
-            return False
-    for track in board.tracks:
-        if pad.net and track.net and pad.net == track.net:
-            continue
-        distance = min(
-            (_point_segment_distance(pad.xy, a, b) for a, b in zip(track.points, track.points[1:], strict=False)),
-            default=float("inf"),
-        )
-        if distance - pad_radius - track.width / 2 < clearance - 1e-9:
-            return False
-    for pour in board.pours:
-        if pad.net and pour.get("net") and pad.net == pour.get("net"):
-            continue
-        if pad.layer == 12 or pour.get("layer") == pad.layer:
-            # A pour boundary is not enough to prove the resized pad keeps
-            # clearance from the actual filled copper.
-            return False
-    return True
 
 
 def new_violations(before, after):

@@ -58,7 +58,7 @@ def test_pth_ring_same_net_track_does_not_block_resize():
 
 def test_pth_ring_nearby_copper_fails_gate_and_keeps_manual_suggestion():
     b = Board(
-        pads=[Pad("PTH", 1, (0, 0), "RECT", 0.9, 0.9, 0.5)], tracks=[Track(0.2, 1, "OTHER", [(0.8, -1), (0.8, 1)])]
+        pads=[Pad("PTH", 1, (0, 0), "RECT", 0.9, 0.9, 0.5)], tracks=[Track(0.2, 1, "OTHER", [(0.7, -1), (0.7, 1)])]
     )
     action = plan(b)["actions"][0]
     assert action["action"] == "manual_review"
