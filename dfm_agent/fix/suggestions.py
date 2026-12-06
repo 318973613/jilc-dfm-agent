@@ -372,7 +372,9 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
         added = new_violations(baseline, findings)
         # A newly routed segment must not retain any foreign-copper violation,
         # even if that pair already appeared in the baseline.
-        added += [v for v in findings if v["rule_id"] in CLEARANCE_MOVE_RULES and v not in added]
+        added += [
+            v for v in _clearance_findings_for_tracks(findings, {index}) if v not in added
+        ]
         if added:
             failure = "插入后新增违规：" + ", ".join(v["rule_id"]+"/"+v["object"] for v in added[:3])
             continue
@@ -383,6 +385,16 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
                 "delta_mm": delta, "delta_mil": [v/MIL_MM for v in delta]}, reference
     raise ValueError(anchor_reason + "；" + (failure or "插入后仍冲突")
                      + (f"；跨顶点方案不可用：{chain_failure}" if chain_failure else ""))
+
+
+def _clearance_findings_for_tracks(findings, track_indices):
+    """Return spacing findings that still involve a track changed by this jog."""
+    changed = {f"track:{index}" for index in track_indices}
+    return [
+        finding for finding in findings
+        if finding["rule_id"] in CLEARANCE_MOVE_RULES
+        and changed.intersection(finding["object"].split("/"))
+    ]
 
 
 def _collinear_track_chain(board, index):
@@ -620,7 +632,9 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
                 baseline = verifier.recheck_moves(board)
             findings = verifier.recheck_moves(candidate)
         added = new_violations(baseline, findings)
-        added += [v for v in findings if v["rule_id"] in CLEARANCE_MOVE_RULES and v not in added]
+        added += [
+            v for v in _clearance_findings_for_tracks(findings, chain["indices"]) if v not in added
+        ]
         if added:
             failure = "插入后新增违规：" + ", ".join(v["rule_id"] + "/" + v["object"] for v in added[:3])
             continue

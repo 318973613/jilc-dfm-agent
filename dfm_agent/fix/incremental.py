@@ -137,6 +137,11 @@ class IncrementalCheck:
         self.isolated_ids = {r["id"] for r in selected if r["kind"] == "isolated_track"}
 
     def recheck(self, before, candidate, current, target):
+        # Some callers bootstrap a baseline with an empty findings list. There
+        # is then no complete report from which to retain unaffected findings.
+        # Coordinate edits also exceed the size-only dependency model below.
+        if not current or connectivity(before) != connectivity(candidate):
+            return check(candidate, *self.args)["violations"]
         kind, number = target.split(":")
         if kind == "text":
             return self.recheck_text(candidate, current, target)

@@ -46,6 +46,30 @@ def test_jog_is_opt_in_and_keeps_endpoints_and_contacts():
     assert b == original
 
 
+@pytest.mark.parametrize('chain', [False, True])
+def test_jog_ignores_existing_spacing_conflicts_on_unchanged_routes(chain):
+    from dfm_agent.fix.suggestions import manual_suggestions
+
+    b = chain_board() if chain else board()
+    b.tracks.extend([
+        Track(.2, 1, 'C', [(2, 8), (4, 8)]),
+        Track(.2, 1, 'D', [(2, 8.25), (4, 8.25)]),
+    ])
+    before = check(b)['violations']
+    unrelated_object = 'track:2/track:3' if chain else 'track:1/track:2'
+    unrelated = next(v for v in before if v['rule_id'] == 'min_clearance'
+                     and v['object'] == unrelated_object)
+    target = next(v for v in before if v['rule_id'] == 'pad_track_clearance'
+                  and v['object'] == 'pad:1/track:0')
+    _, selected = load_rules()
+
+    advice = manual_suggestions(b, [target], [{'action': 'manual_review'}], selected)[0]
+    assert advice['status'] == 'computed'
+    fixed, _ = propose(b, advice)
+    assert any(v['rule_id'] == unrelated['rule_id'] and v['object'] == unrelated['object']
+               for v in check(fixed)['violations'])
+
+
 @pytest.mark.parametrize('failure', ['endpoint', 'angle', 'margin'])
 def test_jog_independent_gates(failure):
     b = board()

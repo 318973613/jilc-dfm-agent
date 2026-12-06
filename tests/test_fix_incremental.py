@@ -125,3 +125,37 @@ def test_candidates_do_not_invoke_full_board_check(monkeypatch):
 
 def test_empty_track_geometry_still_rechecks_width(monkeypatch):
     compare_trials(Board(tracks=[Track(0.08, 1, "N", [])]), monkeypatch)
+
+
+def test_empty_baseline_keeps_unrelated_findings():
+    board = Board(tracks=[
+        Track(0.2, 1, "A", [(0, 0), (2, 0)]),
+        Track(0.08, 1, "B", [(20, 0), (22, 0)]),
+    ])
+    verifier = IncrementalCheck(board)
+    actual = verifier.recheck(board, board, [], "track:0")
+    assert normalized(actual) == normalized(check(board)["violations"])
+    assert any(v["object"] == "track:1" for v in actual)
+
+
+def test_coordinate_edit_rechecks_non_size_rules_and_old_neighbors():
+    from copy import deepcopy
+
+    board = Board(tracks=[
+        Track(0.2, 1, "A", [(0, 0), (0.5, 0)]),
+        Track(0.2, 1, "A", [(0.5, 0), (0.9, 0)]),
+        Track(0.08, 1, "B", [(30, 0), (32, 0)]),
+    ])
+    board.parser_info = {"regions": [{
+        "id": "no-routing", "layer": 1, "prohibit_types": ["TRACK"],
+        "rings": [[(9, -1), (12, -1), (12, 1), (9, 1), (9, -1)]],
+    }]}
+    candidate = deepcopy(board)
+    candidate.tracks[0].points = [(10, 0), (11, 0), (10.5, 0.2)]
+    current = check(board)["violations"]
+    assert current  # Exercise coordinate invalidation with a populated baseline.
+    actual = IncrementalCheck(board).recheck(board, candidate, current, "track:0")
+    full = check(candidate)["violations"]
+    assert normalized(actual) == normalized(full)
+    assert any(v["rule_id"] == "isolated_short_trace" and v["object"] == "track:1" for v in full)
+    assert any(v["rule_id"] == "keepout_violation" for v in full)
