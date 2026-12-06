@@ -365,6 +365,12 @@ def _main():
     p_stats = sub.add_parser("stats", help="统计工程图元数量、层数与最小尺寸")
     p_stats.add_argument("project")
     p_stats.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_diff = sub.add_parser("diff", help="对比两个工程版本的新增、已解决和仍存在违规")
+    p_diff.add_argument("old_project", help="旧版本工程路径")
+    p_diff.add_argument("new_project", help="新版本工程路径")
+    p_diff.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_diff.add_argument("--format", choices=["md", "json", "html"], default="md", help="输出格式（默认 md）")
+    p_diff.add_argument("-o", "--output", help="报告输出路径；省略时打印到标准输出")
     p_check = sub.add_parser("check", help="按工艺规则离线检查工程并输出违规")
     p_check.add_argument("project")
     p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
@@ -451,6 +457,10 @@ def _main():
 
     register_command(sub)
     args = parser.parse_args()
+    if args.command == "diff":
+        from dfm_agent.diff import run_diff
+
+        raise SystemExit(run_diff(args.old_project, args.new_project, args.pcb, args.format, args.output))
     if args.command == "guide":
         args.guide_handler(args)
         return
