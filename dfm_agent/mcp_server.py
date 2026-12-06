@@ -33,7 +33,8 @@ from dfm_agent.parser.common import select_boards
 from dfm_agent.render import render_svg
 from dfm_agent.report_coverage import check_with_coverage as check
 from dfm_agent.report_html import create_report
-from dfm_agent.rules.engine import recommendation_policy
+from dfm_agent.rules.castellated import castellated_policy
+from dfm_agent.rules.engine import load_rules, process_findings, recommendation_policy
 from dfm_agent.writer import write_applied_actions
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -63,11 +64,17 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
     if rules:
         properties.update(
             profile={"type": "string", "enum": ["auto", "2layer", "4layer", "6layer"],
-                     "default": "auto" if name == "dfm_manual_guide" else "2layer"},
+                     "default": "auto" if name in ("dfm_check", "dfm_manual_guide") else "2layer"},
             edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"},
             process={"type": "string", "enum": ["standard", "fpc"], "default": "standard"},
         )
     if name != "dfm_stats":
+        properties["process_option"] = {
+            "type": "string", "enum": ["castellated"],
+            "description": "显式启用金属化半孔专用复核；省略时关闭专用替代。",
+        }
+        if name == "dfm_manual_guide":
+            properties["edge"] = {"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"}
         properties["net_canonicalize"] = {"type": "boolean", "default": False}
         if name != "dfm_diff":
             properties["recommend_source"] = {
@@ -78,7 +85,9 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
         # Preserve each tool's legacy flat parameter list while exposing applicable
         # CLI policies through standard JSON Schema patternProperties.
         pattern_properties["^net_canonicalize$"] = properties.pop("net_canonicalize")
+        pattern_properties["^process_option$"] = properties.pop("process_option")
         if name == "dfm_manual_guide":
+            pattern_properties["^edge$"] = properties.pop("edge")
             pattern_properties["^recommend_source$"] = properties.pop("recommend_source")
     if name == "dfm_check":
         properties["strict_coverage"] = {
@@ -391,11 +400,11 @@ class Server:
 
     def call(self, name, args):
         self._arguments(name, args)
-        # Scope both policies across parsing, planning, verification and writing.
+        # Scope policies across parsing, planning, verification and writing.
         # Reset even on tool failure so a long-lived server cannot leak options.
         with net_policy(args.get("net_canonicalize", False)), recommendation_policy(
             args.get("recommend_source", "serviceguide")
-        ):
+        ), castellated_policy(args.get("process_option") == "castellated"):
             return self._call(name, args)
 
     def _call(self, name, args):
@@ -416,7 +425,7 @@ class Server:
             if name in ("dfm_render_svg", "dfm_report_html"):
                 output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
             options = {
-                "profile": args.get("profile", "auto" if name == "dfm_manual_guide" else "2layer"),
+                "profile": args.get("profile", "auto" if name in ("dfm_check", "dfm_manual_guide") else "2layer"),
                 "edge": args.get("edge", "cnc"),
                 "process": args.get("process", "standard"),
             }
@@ -443,6 +452,15 @@ class Server:
                     }
                     if args.get("tier", "all") == "limit":
                         checked["violations"] = [v for v in checked["violations"] if v.get("tier") == "below_limit"]
+                        # Match CLI: restore process review/conflict findings after
+                        # filtering ordinary findings, using the shared pipeline.
+                        _, definitions = load_rules(
+                            profile=checked["profile"], edge=options["edge"], process=options["process"]
+                        )
+                        checked["violations"] = process_findings(
+                            board, checked["violations"], {r["kind"]: r for r in definitions},
+                            options["process"], options["edge"],
+                        )
                     if args.get("strict_coverage", False):
                         checked["gate_failed"] = not checked["coverage"]["complete"]
                     checks.append(checked)

@@ -47,12 +47,12 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 | --- | --- | --- |
 | `dfm_stats` | `{"project":"board.eprj2"}` | 对象数、铜层、最小线宽和孔径 |
 | `dfm_check` | `{"project":"board.eprj2","profile":"2layer","edge":"cnc","process":"standard","tier":"all","strict_coverage":false,"net_canonicalize":false,"recommend_source":"serviceguide"}` | 违规对象、测量值、阈值、规则来源及 `coverage`（多板含逐板与汇总） |
-| `dfm_diff` | `{"old_project":"before.eprj2","new_project":"after.eprj2","format":"json"}`；可选 `pcb`、`format`（json/md，默认 json）、`net_canonicalize` | 用户改板后查看已解决问题、仍存在问题和新引入问题；只读，不写文件 |
-| `dfm_fix_plan` | project、profile/edge/process；两项策略参数（见下表） | 仅内存试算的动作、验证闸门、人工复核项 |
-| `dfm_fix_apply_copy` | project、profile/edge/process、两项策略参数，加 `"output":"board-fixed.eprj2"`；用户明确确认位移后才可加 `accept_moves` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
-| `dfm_manual_guide` | `{"project":"board-fixed.eprj2","format":"json"}`；可选 `pcb`、布尔 `accept_moves`（默认 false）、`net_canonicalize`、`recommend_source` | 自动修复试算后剩余违规的分类汇总、对象定位、人工操作清单；不落盘 |
-| `dfm_render_svg` | project、profile/edge/process、两项策略参数，加 `"output":"board-check.svg"` | 几何位置和违规编号 |
-| `dfm_report_html` | project、profile/edge/process、两项策略参数，加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
+| `dfm_diff` | `{"old_project":"before.eprj2","new_project":"after.eprj2","format":"json"}`；可选 `pcb`、`format`（json/md，默认 json）、`net_canonicalize`、`process_option` | 用户改板后查看已解决问题、仍存在问题和新引入问题；只读，不写文件 |
+| `dfm_fix_plan` | project、profile/edge/process、process_option；两项策略参数（见下表） | 仅内存试算的动作、验证闸门、人工复核项 |
+| `dfm_fix_apply_copy` | project、profile/edge/process、process_option、两项策略参数，加 `"output":"board-fixed.eprj2"`；用户明确确认位移后才可加 `accept_moves` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
+| `dfm_manual_guide` | `{"project":"board-fixed.eprj2","format":"json"}`；可选 `pcb`、`edge`、`process_option`、布尔 `accept_moves`（默认 false）、`net_canonicalize`、`recommend_source` | 自动修复试算后剩余违规的分类汇总、对象定位、人工操作清单；不落盘 |
+| `dfm_render_svg` | project、profile/edge/process、process_option、两项策略参数，加 `"output":"board-check.svg"` | 几何位置和违规编号 |
+| `dfm_report_html` | project、profile/edge/process、process_option、两项策略参数，加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
 
 检查 `result.isError`；为 true 时先处理路径、解析或写入错误。为 false 时读取
 `structuredContent`（`content[].text` 也含同一 JSON；人工清单 `format=md` 时为 Markdown）。
@@ -68,7 +68,7 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 已有修复副本时传其路径；仅 dry-run 时传源工程并说明清单基于内存试算。
 工具复用 CLI `dfm-agent guide`，不写回任何文件、不创建输出目录，也不接受 `output`。
 `pcb` 为名称或从 1 开始的序号字符串，省略时逐板生成；采用 guide 的自动层数 profile
-和默认工艺，不接受 profile/edge/process 覆盖。`format` 默认 `json`，返回 `source`、`pcbs`、`total`；
+和默认工艺，支持 edge=cnc/vcut，不接受 profile/process 覆盖。`format` 默认 `json`，返回 `source`、`pcbs`、`total`；
 展示各板的 `summary.categories` / `workload_order`、对象定位、不能自动修复的原因和
 `manual_steps`。需要可直接展示的正文时传 `format="md"`，JSON 数据仍在 `structuredContent`。
 `accept_moves` 仅接受布尔，默认 false；仅在用户已明确确认全部建议位移后才传 true，
@@ -94,7 +94,7 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 
 ### 覆盖、网络身份、推荐来源与半孔选项
 
-- `--process-option castellated` 适用于 CLI `check/fix/guide/diff/report/try`，默认不开启专用替代；CNC 下仅满足条件的候选替代普通孔边/插件孔焊环项，warning 级人工复核不是制造通过。V割识别候选即报告 `castellated_requires_cnc` error，保留普通检查，`--tier limit` 也报告。全板 edge 无法表示逐边加工；确认半孔边 CNC 方案，不禁止非半孔边 V割拼板。初检、候选整板安全复检及副本复检需沿用同一策略。指定 summary 未验证 MCP 的同名参数，MCP 半孔参数支持标为**部分验证**；需要该选项时使用 CLI，不把 CLI 支持外推到 MCP。
+- `--process-option castellated` 适用于 CLI `check/fix/guide/diff/report/try`，默认不开启专用替代；CNC 下仅满足条件的候选替代普通孔边/插件孔焊环项，warning 级人工复核不是制造通过。V割识别候选即报告 `castellated_requires_cnc` error，保留普通检查，`--tier limit` 也报告。全板 edge 无法表示逐边加工；确认半孔边 CNC 方案，不禁止非半孔边 V割拼板。初检、候选整板安全复检及副本复检需沿用同一策略。MCP 对应参数 `process_option="castellated"`（除 stats 外）及 `edge="cnc"/"vcut"`（除 stats/diff 外）**已验证**，复用半孔规则与引擎 post_processors。codex251 真实 JSONL stdio 握手验证 fieldtest3 05，省略 profile（默认 auto）时默认/半孔/V割为 828/788/908，与 CLI 一致；后续默认请求恢复 828。显式 profile=2layer 时为 846/806/926，与 CLI 显式双层一致。
 - 默认文字修复包含 `move_silk_text` 与增高＋平移原子事务 `increase_silk_height_move`：8 方向、1 mil 网格、欧氏位移≤2 mm，量化后全闸门、整板复检及副本重解析一致性验证。`--accept-moves` 仍用于铜图元建议位移。字体 bbox 仍为近似，未知几何保守拒绝。
 - `check --strict-coverage` 在覆盖不完整时先输出结果再退出 1，默认退出行为不变；这不是制造违规或解析失败，须结合 `coverage` 判断。
 - `--net-canonicalize` 适用于 `check/fix/guide/diff/report`，默认关闭。默认仅给有唯一 NET 声明证据的电气间距项标注 `net_identity: suspected_same_net` / `net_identity_evidence`，逐板 `net_name_conflicts` 汇总身份差异；开启后仅在检查副本内使用本板 NET 表唯一 casefold 匹配。缺表、无匹配或声明歧义不推断，不写回源网络名。检查、候选验证和复检需保持同一选项。
@@ -114,12 +114,13 @@ MCP 使用下列参数，默认保持现有行为；策略覆盖一次调用的�
 | `net_canonicalize` | 除 `dfm_stats` 外全部工具 | false；仅检查模型内归一化，不写回网络名 |
 | `recommend_source` | 除 `dfm_stats`、`dfm_diff` 外全部工具 | serviceguide；可选 capability |
 | `strict_coverage` | 仅 `dfm_check` | false；true 时逐板和汇总返回 `gate_failed = !coverage.complete`，仍为 `isError=false`，不以进程退出码表达；false 或省略不增加该字段 |
-| `profile` | 除 stats/diff/manual_guide 外全部工具 | 2layer；可选 auto/2layer/4layer/6layer |
-| `edge` | 除 stats/diff/manual_guide 外全部工具 | cnc；可选 vcut |
+| `profile` | 除 stats/diff/manual_guide 外全部工具 | check 默认 auto（与 CLI check 一致），其余 2layer；可选 auto/2layer/4layer/6layer |
+| `edge` | 除 stats/diff 外全部工具 | cnc；可选 vcut |
+| `process_option` | 除 `dfm_stats` 外全部工具 | 省略时关闭专用替代；可选 castellated，与 CLI `--process-option castellated` 一致 |
 | `process` | 除 stats/diff/manual_guide 外全部工具 | standard；可选 fpc |
 
 例如 `dfm_check` 参数：`{"project":"board.eprj2","profile":"4layer","recommend_source":"capability","strict_coverage":true}`。
-`dfm_diff` 保持自身自动层数配置；CLI diff 支持 net canonicalization，不提供 recommend-source。`dfm_manual_guide` 沿用 CLI guide 的 auto profile 与默认工艺，不接受 profile/edge/process 覆盖。
+`dfm_diff` 保持自身自动层数/CNC/standard 配置，不接受 edge；CLI diff 支持 net canonicalization，不提供 recommend-source。`dfm_manual_guide` 沿用 CLI guide 的 auto profile 与默认工艺，支持 edge=cnc/vcut，不接受 profile/process 覆盖。
 详见[规则说明](../docs/rules.md)、[MCP 参数表](../docs/mcp.md#cli-新增策略与-mcp-参数边界)。
 
 ## 结果解读
@@ -295,7 +296,7 @@ Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用�
 3. 需用户明确确认后才可传入 `accept_moves` 调用 `dfm_fix_apply_copy`：`true` 接受全部建议，
    `["track:1", "via:1"]` 这样的对象 ID 列表仅接受指定对象。
    ID 从 0 开始，按每个 PCB 分别匹配；多 PCB 工程应展示 `pcb_index` 并明确同名 ID 的影响。
-   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge/process 及两项策略参数；
+   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge/process、process_option 及两项策略参数；
    若工程或建议变化，重新展示并确认。
 4. 读取 `applied_actions`、`manual_actions` 和磁盘复检数量。接受位移复用 CLI
    `--accept-moves` 的 `apply_plan` 逻辑，仍须通过连通性、板框、新增违规及 writer 写回闸门；

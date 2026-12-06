@@ -5,10 +5,12 @@ from functools import wraps
 import pytest
 
 from dfm_agent import mcp_server as mcp
-from dfm_agent.models import Board
+from dfm_agent.models import Board, Track
 from dfm_agent.net_identity import canonicalization, net_policy
 from dfm_agent.quickstart import generate_demo
+from dfm_agent.rules.castellated import castellated_policy, process_option
 from dfm_agent.rules.engine import recommendation_policy, recommendation_source
+from tests.test_castellated import half_hole_project  # noqa: F401
 from tests.test_mcp_server import Client, value
 from tests.test_net_identity import board as identity_board
 from tests.test_recommend_source import board_with_ring
@@ -88,7 +90,8 @@ def test_rule_options_and_existing_defaults(project, monkeypatch, name, options)
         monkeypatch.setattr(mcp, symbol, spy(getattr(mcp, symbol)))
     result = server.call(name, {**arguments(name, source), **options})
     assert result["isError"] is False, result
-    expected = options or {"profile": "2layer", "edge": "cnc", "process": "standard"}
+    expected = options or {"profile": "auto" if name == "dfm_check" else "2layer",
+                           "edge": "cnc", "process": "standard"}
     assert observed and all(item == expected for item in observed)
 
 
@@ -188,7 +191,7 @@ def test_schema_matches_defaults_and_tool_boundaries():
             assert "recommend_source" not in props
         assert ("strict_coverage" in props) is (name == "dfm_check")
         if name in PROFILE_TOOLS:
-            assert props["profile"]["default"] == "2layer"
+            assert props["profile"]["default"] == ("auto" if name == "dfm_check" else "2layer")
             assert props["edge"]["default"] == "cnc"
             assert props["process"]["default"] == "standard"
         elif name == "dfm_manual_guide":
@@ -219,3 +222,129 @@ def test_policy_restored_after_tool_failure(project, monkeypatch):
         assert result["isError"] is True
         assert canonicalization.get() is False
         assert recommendation_source.get() == "serviceguide"
+
+
+@pytest.mark.parametrize("name", POLICY_TOOLS)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_castellated_policy_reaches_workflows_and_restores(project, monkeypatch, name, enabled):
+    server, source = project
+    observed = []
+
+    def spy(function):
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            observed.append(process_option.get())
+            return function(*args, **kwargs)
+        return wrapped
+
+    for symbol in ("check", "plan", "apply_plan", "write_applied_actions", "build_guide",
+                   "compare_projects", "create_report"):
+        monkeypatch.setattr(mcp, symbol, spy(getattr(mcp, symbol)))
+    options = {"process_option": "castellated"} if enabled else {}
+    with castellated_policy(not enabled):
+        result = server.call(name, {**arguments(name, source), **options})
+        assert process_option.get() is (not enabled)
+    assert result["isError"] is False, result
+    assert observed and all(item is enabled for item in observed)
+
+
+@pytest.mark.parametrize("name", POLICY_TOOLS)
+@pytest.mark.parametrize("bad", [None, True, [], "standard", "CASTELLATED"])
+def test_invalid_process_option_is_rpc_error(project, name, bad):
+    server, source = project
+    with pytest.raises(mcp.RpcError) as error:
+        server.call(name, {**arguments(name, source), "process_option": bad})
+    assert error.value.code == -32602
+    assert not server.output_dir.exists()
+
+
+def test_castellated_policy_restores_after_failure(project, monkeypatch):
+    server, source = project
+
+    def fail(*args, **kwargs):
+        assert process_option.get() is True
+        raise ValueError("deliberate failure")
+
+    monkeypatch.setattr(mcp, "check", fail)
+    with castellated_policy(False):
+        result = server.call("dfm_check", {"project": source.name, "process_option": "castellated"})
+        assert result["isError"] is True
+        assert process_option.get() is False
+
+
+def test_stdio_native_half_hole_workflows_and_recovery(half_hole_project, tmp_path):  # noqa: F811
+    source = tmp_path / "inputs" / half_hole_project.name
+    source.parent.mkdir()
+    half_hole_project.rename(source)
+    original = source.read_bytes()
+    client = Client(source.parent, tmp_path / "outputs")
+    try:
+        client.initialize()
+        tools = client.request("tools/list")["result"]["tools"]
+        for tool in tools:
+            schema = tool["inputSchema"]
+            props = {**schema["properties"], **schema.get("patternProperties", {})}
+            spec = props.get("process_option", props.get("^process_option$"))
+            assert bool(spec) is (tool["name"] != "dfm_stats")
+            if spec:
+                assert spec["enum"] == ["castellated"]
+                assert "process_option" not in schema["required"]
+        base = value(client.call("dfm_check", project=source.name))
+        options = {"project": source.name, "process_option": "castellated"}
+        checked = value(client.call("dfm_check", **options))
+        assert [v["rule_id"] for v in checked["violations"]] == ["castellated_hole_review"]
+        limit = value(client.call("dfm_check", **options, tier="limit"))
+        assert limit["violations"] == checked["violations"]
+        fixed = value(client.call("dfm_fix_plan", **options))
+        assert fixed["verification"]["remaining_violations"] == checked["violations"]
+        copied = value(client.call("dfm_fix_apply_copy", **options, output="copy.eprj2"))
+        assert copied["violations_before"] == copied["violations_after"] == 1
+        assert copied["desktop_verified"] is False
+        assert copied["output"] == str(tmp_path / "outputs" / "copy.eprj2")
+        rechecked = value(client.call("dfm_check", project="copy.eprj2", process_option="castellated"))
+        assert rechecked["violations"] == checked["violations"]
+        guide = value(client.call("dfm_manual_guide", **options))
+        assert guide["pcbs"][0]["items"][0]["rule_id"] == "castellated_hole_review"
+        diff = value(client.call("dfm_diff", old_project=source.name, new_project="copy.eprj2",
+                                 process_option="castellated"))
+        assert diff["counts"] == {"added": 0, "resolved": 0, "persisting": 1}
+        assert diff["persisting"][0]["rule_id"] == "castellated_hole_review"
+        for tool, filename in (("dfm_render_svg", "half.svg"), ("dfm_report_html", "half.html")):
+            rendered = value(client.call(tool, **options, output=filename))
+            document = (tmp_path / "outputs" / filename).read_text()
+            assert rendered["bytes"] > 0
+            assert "castellated_hole_review" in document or "半孔专用工艺复核" in document
+        for enabled in ({}, {"process_option": "castellated"}):
+            for tier in ("all", "limit"):
+                vcut = value(client.call("dfm_check", project=source.name, edge="vcut", tier=tier, **enabled))
+                conflict = next(v for v in vcut["violations"] if v["rule_id"] == "castellated_requires_cnc")
+                assert conflict["severity"] == "error"
+            guide = value(client.call("dfm_manual_guide", project=source.name, edge="vcut", **enabled))
+            assert guide["pcbs"][0]["edge"] == "vcut"
+            assert "castellated_requires_cnc" in guide["pcbs"][0]["summary"]["categories"]
+        assert value(client.call("dfm_check", project=source.name)) == base
+    finally:
+        client.close()
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("bad", [None, True, [], "laser", "CNC"])
+def test_manual_guide_rejects_invalid_edge(project, bad):
+    server, source = project
+    with pytest.raises(mcp.RpcError) as error:
+        server.call("dfm_manual_guide", {"project": source.name, "edge": bad})
+    assert error.value.code == -32602
+
+
+def test_check_default_profile_matches_cli_auto_and_explicit_override(tmp_path):
+    source = tmp_path / "four-layer.json"
+    Board(tracks=[Track(.1016, layer, "N", [(0, y), (10, y)])
+                  for y, layer in enumerate((1, 2, 15, 16))]).to_json(source)
+    server = mcp.Server(tmp_path, tmp_path / "outputs")
+    auto = server.call("dfm_check", {"project": source.name})["structuredContent"]
+    explicit = server.call("dfm_check", {"project": source.name, "profile": "2layer"})["structuredContent"]
+    assert auto["profile"] == "4layer"
+    assert auto["profile_source"] == "auto(检测到4层)"
+    assert explicit["profile"] == "2layer" and explicit["profile_source"] == "user"
+    assert not any(v["rule_id"] == "min_track_width" for v in auto["violations"])
+    assert any(v["rule_id"] == "min_track_width" for v in explicit["violations"])
