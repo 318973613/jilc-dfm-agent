@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-06T09:05:05.416243+00:00",
+  "generated_at": "2026-12-06T12:17:23.660849+00:00",
   "directory": "/workspace/work/fieldtest",
   "projects": {
     "01-OpenEMG_v0.01_DualBoard.epro2": {
       "check": {
-        "seconds": 3.857423479999852,
+        "seconds": 8.018639793999682,
         "violations": 406,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 101.35575241100014,
+        "seconds": 267.92933135400017,
         "violations": 48,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 80.04233992599984,
+        "seconds": 180.58202837700082,
         "violations": 48,
         "returncode": 0,
         "error": null
@@ -25,19 +25,19 @@
     },
     "02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2": {
       "check": {
-        "seconds": 2.0029716799999733,
+        "seconds": 5.384764174999873,
         "violations": 164,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 104.05871361300024,
+        "seconds": 270.58697986800144,
         "violations": 57,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 117.06153753199987,
+        "seconds": 216.64839900800143,
         "violations": 57,
         "returncode": 0,
         "error": null
@@ -45,19 +45,19 @@
     },
     "03-AFE-30P.epro": {
       "check": {
-        "seconds": 1.1936221179998938,
+        "seconds": 2.6960094690002734,
         "violations": 145,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 22.98482359300033,
+        "seconds": 49.27507912600049,
         "violations": 4,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 23.027422097,
+        "seconds": 47.63038629100083,
         "violations": 4,
         "returncode": 0,
         "error": null
@@ -65,19 +65,19 @@
     },
     "04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2": {
       "check": {
-        "seconds": 3.6447453089999726,
+        "seconds": 5.8350956559988845,
         "violations": 340,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 71.0736468719997,
+        "seconds": 112.5005493259996,
         "violations": 61,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 96.7952213589997,
+        "seconds": 109.01049546899958,
         "violations": 61,
         "returncode": 0,
         "error": null
@@ -85,19 +85,19 @@
     },
     "05-ADS1292-2ch-R9-原理图+PCB+3D.epro2": {
       "check": {
-        "seconds": 0.47378563300026144,
+        "seconds": 0.5307044309993216,
         "violations": 7,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 2.04728790199988,
+        "seconds": 2.2137600000005477,
         "violations": 5,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 2.037852603000374,
+        "seconds": 2.1084306230004586,
         "violations": 5,
         "returncode": 0,
         "error": null
@@ -105,19 +105,19 @@
     },
     "06-F04-八通道软板-原理图+PCB.epro2": {
       "check": {
-        "seconds": 1.9479845979999482,
+        "seconds": 1.9636761249985284,
         "violations": 253,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 84.65092078900034,
+        "seconds": 85.72604251400116,
         "violations": 225,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 84.7330121480004,
+        "seconds": 85.96751693699844,
         "violations": 225,
         "returncode": 0,
         "error": null
@@ -125,19 +125,19 @@
     },
     "07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2": {
       "check": {
-        "seconds": 0.16536277399973187,
+        "seconds": 0.2174845479985379,
         "violations": 4,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 0.19688088599968978,
+        "seconds": 0.25917555899832223,
         "violations": 3,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 0.20031720399992992,
+        "seconds": 0.4580475099992327,
         "violations": 3,
         "returncode": 0,
         "error": null
@@ -145,39 +145,39 @@
     },
     "08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro": {
       "check": {
-        "seconds": 3.764566837000075,
+        "seconds": 3.858776967999802,
         "violations": 83,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 47.76205031600011,
-        "violations": 80,
+        "seconds": 53.205644265000956,
+        "violations": 76,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 48.39004266200027,
-        "violations": 80,
+        "seconds": 54.6987569060002,
+        "violations": 76,
         "returncode": 0,
         "error": null
       }
     },
     "1.epru": {
       "check": {
-        "seconds": 3.7430401589999747,
+        "seconds": 4.001707740999336,
         "violations": 406,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 109.81171268299977,
+        "seconds": 105.5057210089999,
         "violations": 48,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 65.97474452200004,
+        "seconds": 68.75308335499903,
         "violations": 48,
         "returncode": 0,
         "error": null
@@ -185,19 +185,19 @@
     },
     "2.epru": {
       "check": {
-        "seconds": 1.9942258150003909,
+        "seconds": 2.0336610329995892,
         "violations": 164,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 106.4949482789998,
+        "seconds": 105.47450269399997,
         "violations": 57,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 104.09208352800033,
+        "seconds": 104.28287151699988,
         "violations": 57,
         "returncode": 0,
         "error": null
@@ -205,19 +205,19 @@
     },
     "4.epru": {
       "check": {
-        "seconds": 3.7092945260001216,
+        "seconds": 3.700865327999054,
         "violations": 340,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 71.12535520399979,
+        "seconds": 71.22177639700021,
         "violations": 61,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 99.41592226399962,
+        "seconds": 96.86533594600041,
         "violations": 61,
         "returncode": 0,
         "error": null
@@ -225,19 +225,19 @@
     },
     "5.epru": {
       "check": {
-        "seconds": 0.48018327099998714,
+        "seconds": 0.46503640899936727,
         "violations": 7,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 2.0712995330000012,
+        "seconds": 2.076403779001339,
         "violations": 5,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 2.0719485939998776,
+        "seconds": 2.0469269410004927,
         "violations": 5,
         "returncode": 0,
         "error": null
@@ -245,19 +245,19 @@
     },
     "6.epru": {
       "check": {
-        "seconds": 1.9674957829997766,
+        "seconds": 1.9403139490004833,
         "violations": 253,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 85.8810835129998,
+        "seconds": 84.54571608799961,
         "violations": 225,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 85.36902028500026,
+        "seconds": 84.6570210989994,
         "violations": 225,
         "returncode": 0,
         "error": null
@@ -265,19 +265,19 @@
     },
     "7.epru": {
       "check": {
-        "seconds": 0.14912107500003913,
+        "seconds": 0.15701500700015458,
         "violations": 4,
         "returncode": 0,
         "error": null
       },
       "fix": {
-        "seconds": 0.19113629599996784,
+        "seconds": 0.3238243890009471,
         "violations": 3,
         "returncode": 0,
         "error": null
       },
       "guide": {
-        "seconds": 0.18294787700006054,
+        "seconds": 0.21766692399978638,
         "violations": 3,
         "returncode": 0,
         "error": null

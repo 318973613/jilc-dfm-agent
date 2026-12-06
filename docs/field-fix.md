@@ -1,6 +1,8 @@
 # 真实工程离线修复报告
 
-本版采用 commit `c234e51` 上 `python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4` 的完整实测输出。上一版修前为 1398、默认修复后为 481、确认位移后为 478；差异来自 `d2ab42e` 的板框未闭合处理：01 OpenEMG 的 PCB(1) 源板框存在 9.35 mm 真实缺口，新增 `unclosed_board_outline` 1 条与 `silk_on_board_edge` 3 条（402→406）；板框未知时丝印平移无法证明安全，2 条 `min_silk_height` 修复改为人工（42→48）。
+本版为当前 HEAD `66b4c2a5668644fd8de68e85a574201c40a42ef3` 的实跑。默认报告由 `python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 -o docs/field-fix.md` 生成；末节来自单独的 `--accept-moves` 对照运行。两次默认统计已逐工程核对一致。运行期间其他批次共享 CPU，耗时包含并行竞争。
+
+本轮以 `66b4c2a` 重跑：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
 
 本次 8 个工程违规总数：修前 1402 → 修后 487。  
 成功写回并经副本复检确认消除目标违规的动作共 901 项。  
@@ -20,16 +22,16 @@
 
 | 板子 | 格式 | 修复前 | 修复后 | 成功写回项 | 人工项 Top 原因 | 原文件 SHA-256 是否不变 | 耗时 |
 | --- | --- | ---: | --- | --- | --- | --- | ---: |
-| `01-OpenEMG_v0.01_DualBoard.epro2` | `.epro2` | 406（143 / 262） | 48（26 / 21）；副本已复检 | 357 项：`min_silk_height` 114, `min_via_annular_ring` 234, `pad_track_clearance` 9 | 共 49 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×12；silk_pad_overlap：无法安全平移文字：板框缺失或包含多轮廓/挖孔，无法证明安全平移 ×8；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×4 | 是 | 239.57s |
-| `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2` | `.epro2` | 164（14 / 150） | 57（14 / 43）；副本已复检 | 107 项：`min_via_hole` 107 | 共 57 项；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×17；drill_to_board_edge：孔到板边距离不足，需人工移动孔并复核连接与机械安装 ×12；copper_to_board_edge：铜到板边距离不足，需人工调整铜或板框并复核电气连接 ×9 | 是 | 227.46s |
-| `03-AFE-30P.epro` | `.epro` | 145（4 / 141） | 5（4 / 1）；副本已复检 | 140 项：`min_via_annular_ring` 140 | 共 5 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×4；silk_outside_board：需人工（旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；translate_silk 需在编辑器人工修改） ×1 | 是 | 68.29s |
-| `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `.epro2` | 340（11 / 329） | 61（0 / 61）；副本已复检 | 279 项：`min_silk_height` 11, `min_silk_width` 3, `min_via_annular_ring` 265 | 共 61 项；keepout_violation：禁布区内存在图元，需人工确认禁布用途并移动或重新布线 ×9；via_hole_spacing：钻孔间距修复需要移动过孔并重新布线 ×5；pad_track_clearance：track:546：同网铺铜连接无法独立证明，需人工复核 ×4 | 是 | 176.61s |
-| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `.epro2` | 7（5 / 2） | 5（5 / 0）；副本已复检 | 2 项：`pad_track_clearance` 2 | 共 5 项；pad_track_clearance：track:117：收窄后线宽 0.0579550333 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:111：收窄后线宽 0.0579558818 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:279：收窄后线宽 0.050883824 mm 低于推荐 min_track_width 0.09 mm ×1 | 是 | 7.34s |
-| `06-F04-八通道软板-原理图+PCB.epro2` | `.epro2` | 253（28 / 225） | 225（28 / 197）；副本已复检 | 15 项：`min_clearance` 15 | 共 238 项；min_clearance：收窄线宽必须为有限正数且小于当前线宽 ×13；min_clearance：track:3：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm；track:126：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm ×1；min_clearance：track:38：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm；track:100：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm ×1 | 是 | 173.35s |
-| `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `.epro2` | 4（3 / 1） | 3（3 / 0）；副本已复检 | 1 项：`min_silk_width` 1 | 共 3 项；pad_track_clearance：track:16：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；pad_track_clearance：track:22：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；min_silk_height：整板复检新增违规，需人工复核：silk_outside_board (text:0) ×1 | 是 | 1.12s |
-| `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro` | `.epro` | 83（10 / 73） | 83（10 / 73）；无安全可写动作，未生成副本 | 0 | 共 83 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×18；silk_on_board_edge：丝印靠近板边，需人工确认标识位置和可读性 ×9；silk_outside_board：平移后仍未达到丝印板边距 ×4 | 是 | 84.40s |
+| `01-OpenEMG_v0.01_DualBoard.epro2` | `.epro2` | 406（143 / 262） | 48（26 / 21）；副本已复检 | 357 项：`min_silk_height` 114, `min_via_annular_ring` 234, `pad_track_clearance` 9 | 共 49 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×12；silk_pad_overlap：无法安全平移文字：板框缺失或包含多轮廓/挖孔，无法证明安全平移 ×8；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×4 | 是 | 1139.21s |
+| `02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2` | `.epro2` | 164（14 / 150） | 57（14 / 43）；副本已复检 | 107 项：`min_via_hole` 107 | 共 57 项；via_board_edge：过孔到板边距离不足，需人工移动过孔并重新布线 ×17；drill_to_board_edge：孔到板边距离不足，需人工移动孔并复核连接与机械安装 ×12；copper_to_board_edge：铜到板边距离不足，需人工调整铜或板框并复核电气连接 ×9 | 是 | 1080.14s |
+| `03-AFE-30P.epro` | `.epro` | 145（4 / 141） | 5（4 / 1）；副本已复检 | 140 项：`min_via_annular_ring` 140 | 共 5 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×4；silk_outside_board：需人工（旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；translate_silk 需在编辑器人工修改） ×1 | 是 | 356.12s |
+| `04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2` | `.epro2` | 340（11 / 329） | 61（0 / 61）；副本已复检 | 279 项：`min_silk_height` 11, `min_silk_width` 3, `min_via_annular_ring` 265 | 共 61 项；keepout_violation：禁布区内存在图元，需人工确认禁布用途并移动或重新布线 ×9；via_hole_spacing：钻孔间距修复需要移动过孔并重新布线 ×5；pad_track_clearance：track:546：同网铺铜连接无法独立证明，需人工复核 ×4 | 是 | 901.24s |
+| `05-ADS1292-2ch-R9-原理图+PCB+3D.epro2` | `.epro2` | 7（5 / 2） | 5（5 / 0）；副本已复检 | 2 项：`pad_track_clearance` 2 | 共 5 项；pad_track_clearance：track:117：收窄后线宽 0.0579550333 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:111：收窄后线宽 0.0579558818 mm 低于推荐 min_track_width 0.09 mm ×1；pad_track_clearance：track:279：收窄后线宽 0.050883824 mm 低于推荐 min_track_width 0.09 mm ×1 | 是 | 40.29s |
+| `06-F04-八通道软板-原理图+PCB.epro2` | `.epro2` | 253（28 / 225） | 225（28 / 197）；副本已复检 | 15 项：`min_clearance` 15 | 共 238 项；min_clearance：收窄线宽必须为有限正数且小于当前线宽 ×13；min_clearance：track:3：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm；track:126：收窄后线宽 0.0935093834 mm 低于推荐 min_track_width 0.127 mm ×1；min_clearance：track:38：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm；track:100：收窄后线宽 0.0934906219 mm 低于推荐 min_track_width 0.127 mm ×1 | 是 | 761.44s |
+| `07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` | `.epro2` | 4（3 / 1） | 3（3 / 0）；副本已复检 | 1 项：`min_silk_width` 1 | 共 3 项；pad_track_clearance：track:16：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；pad_track_clearance：track:22：收窄后线宽 0.0282196253 mm 低于推荐 min_track_width 0.127 mm ×1；min_silk_height：整板复检新增违规，需人工复核：silk_outside_board (text:0) ×1 | 是 | 5.87s |
+| `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro` | `.epro` | 83（10 / 73） | 83（10 / 73）；无安全可写动作，未生成副本 | 0 | 共 83 项；min_pth_annular_ring：建议增大焊盘外径；邻近铜间距闸门未通过，需人工复核 ×18；silk_on_board_edge：丝印靠近板边，需人工确认标识位置和可读性 ×9；silk_outside_board：需人工（旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；translate_silk 需在编辑器人工修改） ×7 | 是 | 284.13s |
 
-本批工程并行数：4；整批墙钟耗时：262.13s（逐工程耗时包含并行竞争）。
+本批工程并行数：4；整批墙钟耗时：1191.26s（逐工程耗时包含并行竞争）。
 
 ## 分规则档位计数
 
@@ -99,8 +101,6 @@ python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --output d
 
 ## 人工确认位移（非默认）
 
-`--accept-moves` 为非默认选项，需人工确认后使用。以下为 commit `c234e51` 的实测结果。
-
 确认位移后违规总数：484；被闸门拒绝的位移数：0。
 两种模式分别从原工程执行 fix --apply；本节额外启用 --accept-moves，仍执行连通性、板框、新增违规与写回闸门，并以副本复检计数。未生成副本且写回器确认无可写动作时沿用修前计数。
 拒绝数按 CLI 实际尝试的已计算板边位移建议逐动作统计（同一目标不同规则分别计数），包含验证回滚与写回拒绝；无法计算或 CLI 不支持执行的建议不计入拒绝数。
@@ -122,8 +122,9 @@ python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --output d
 | --- | ---: |
 | 无 | 0 |
 
-复现命令（需外部工程）：
+
+复现命令：
 
 ```bash
-python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --accept-moves --output /workspace/work/field-fix-moves.md
+python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --accept-moves -o /workspace/work/c233/field-fix-moves.md
 ```

@@ -1,10 +1,10 @@
 # 第二批公开工程离线复测
 
-复测日期：2026-12-06（UTC）。代码 HEAD：`c234e519d4484c01434ced3d5d99aeb390a4d64c`。上一轮代码：`f35a9564382a43fd27af9c3f319d945b7edd0e5f`；对照记录为 `/workspace/work/fieldtest2/results.md`。
+复测日期：2026-12-06（UTC）。代码 HEAD：`66b4c2a5668644fd8de68e85a574201c40a42ef3`。上一轮代码：`c234e519d4484c01434ced3d5d99aeb390a4d64c`；对照记录为 `/workspace/work/fieldtest2/rerun/summary.json`。
 
 **工程文件不在本仓库内再分发。所有数字均为离线试算，未经桌面 DRC；不能据此认定可直接投产。** 来源与许可证依据本地 `SOURCES.md`、`manifest.json` 及下载的许可证原文；许可证为仓库声明，独立工程权属以原作者声明为准。
 
-输入为 `/workspace/work/fieldtest2/downloads/` 的原始文件；有效工程为 02–10，共 9 个。使用当前工作目录源码、默认规则、auto profile、standard / 1oz / cnc，不启用 heuristics，不传入 accept-moves。每条命令独立限时 300 秒，超时杀死进程组；耗时为 wall-clock 秒，包含启动、解析和 JSON 输出，逐项串行执行。
+输入为 `/workspace/work/fieldtest2/downloads/` 的原始文件；有效工程为 02–10，共 9 个。使用当前工作目录源码、默认规则、auto profile、standard / 1oz / cnc，不启用 heuristics，不传入 accept-moves。每条命令独立限时 300 秒，超时杀死进程组；耗时为 wall-clock 秒，包含启动、解析和 JSON 输出，逐项串行执行。本轮其他批次同时运行，耗时包含共享 CPU 竞争，不据此推断代码性能变化。
 
 ```sh
 python -m dfm_agent check <project> --format json
@@ -13,23 +13,23 @@ python -m dfm_agent fix <project> --dry-run --format json
 
 单 PCB 取根级 `violations`；多 PCB 必须逐项累加 `pcbs[].check.violations`。试算剩余取根级或 `pcbs[].check.verification.violations_after`，并与 `remaining_violations` 长度核对。两档为互斥的 `below_limit`（低于加工极限）和 `below_recommended`（低于推荐值）；`invalid_geometry` 独列，因此总数不一定等于前两档之和。试算未写回工程。
 
-原始 stdout、stderr、命令、退出码、开始时间、耗时及辅助盘点均在 [rerun](/workspace/work/fieldtest2/rerun/)，索引为 [results.json](/workspace/work/fieldtest2/rerun/results.json)，汇总为 [summary.json](/workspace/work/fieldtest2/rerun/summary.json)。环境设置 `PYTHONDONTWRITEBYTECODE=1`，临时目录和缓存均指向 rerun。
+原始 stdout、stderr、命令、退出码、开始时间、耗时及辅助盘点均在 [本轮日志](/workspace/work/c233/fieldtest2/)，索引为 [results.json](/workspace/work/c233/fieldtest2/results.json)，汇总为 [summary.json](/workspace/work/c233/fieldtest2/summary.json)。环境设置 `PYTHONDONTWRITEBYTECODE=1`，临时目录和缓存均指向本轮日志目录。
 
 |ID|工程|PCB 数|低于加工极限|低于推荐值|无效几何|check 总数|试算剩余|check / fix 秒|
 |---|---|---:|---:|---:|---:|---:|---:|---|
-|02|ProPrj_USB_FLARM_UPDATER_2026-05-29.epro|1|5|6|0|11|7|0.371 / 1.073|
-|03|Daaga1.3V.epro|1|38|9|1|48|48|26.554 / 61.629|
-|04|ProPrj_ESP32S3_USB_2026-05-20.epro2|1|6|18|0|24|12|0.867 / 60.148|
-|05|single-channel-bldc-esc.epro2|1|19|88|0|107|13|0.572 / 9.845|
-|06|ip5310-power-bank-module.epro2|1|19|15|0|34|17|0.217 / 2.471|
-|07|uart-to-can-gps-adapter.epro2|1|36|16|0|52|11|0.216 / 2.422|
-|08|src.epro2|1|4|70|0|74|10|0.316 / 16.364|
-|09|ldo-breakout.eprj3|1|10|13|0|23|2|0.170 / 0.216|
-|10|RA6E2.eprj3|4|245|141|0|386|236|28.074 / 71.569|
+|02|ProPrj_USB_FLARM_UPDATER_2026-05-29.epro|1|5|6|0|11|6|0.840 / 2.382|
+|03|Daaga1.3V.epro|1|23|9|1|33|33|49.027 / 149.275|
+|04|ProPrj_ESP32S3_USB_2026-05-20.epro2|1|6|18|0|24|8|2.196 / 165.404|
+|05|single-channel-bldc-esc.epro2|1|19|88|0|107|13|1.542 / 26.222|
+|06|ip5310-power-bank-module.epro2|1|19|15|0|34|17|0.636 / 6.458|
+|07|uart-to-can-gps-adapter.epro2|1|36|16|0|52|11|0.641 / 6.528|
+|08|src.epro2|1|4|70|0|74|10|0.827 / 43.317|
+|09|ldo-breakout.eprj3|1|10|13|0|23|2|0.382 / 0.630|
+|10|RA6E2.eprj3|4|245|141|0|386|214|71.436 / 183.278|
 
-有效工程合计 12 块 PCB；check 共 759 条，试算剩余 356 条。02–10 的 18 次 check / fix 命令均完成且退出码为 0；无超时。
+有效工程合计 12 块 PCB；check 共 744 条，试算剩余 314 条。02–10 的 18 次 check / fix 命令均完成且退出码为 0；无超时。
 
-本批次 01 的补跑耗时：check 0.171 秒、fix 0.170 秒，均为受控空工程拒绝，退出码 2；辅助 inventory 退出码 1 的异常栈同样源自空工程拒绝，不属于正式 CLI 未捕获异常。
+本批次 01 的补跑耗时：check 0.376 秒、fix 0.275 秒，均为受控空工程拒绝，退出码 2；辅助 inventory 退出码 1 的异常栈同样源自空工程拒绝，不属于正式 CLI 未捕获异常。
 
 ## 固定来源与许可证
 
@@ -46,7 +46,7 @@ python -m dfm_agent fix <project> --dry-run --format json
 |09|[v0id-byte/lceda-pcb-automation / ldo-breakout.eprj3](https://github.com/v0id-byte/lceda-pcb-automation/blob/8edf100a2abbc4928f33e6a9d5257c7d7bd1c307/examples/ldo-breakout/routed/ldo-breakout/ldo-breakout.eprj3)|[MIT](https://github.com/v0id-byte/lceda-pcb-automation/blob/8edf100a2abbc4928f33e6a9d5257c7d7bd1c307/LICENSE)|
 |10|[easyeda/easyeda-viewer / RA6E2.eprj3](https://github.com/easyeda/easyeda-viewer/blob/6277485e405449557185f5112fc6ba69defc21f0/samples/RA6E2-eprj3/RA6E2.eprj3)|[Apache-2.0](https://github.com/easyeda/easyeda-viewer/blob/6277485e405449557185f5112fc6ba69defc21f0/LICENSE)|
 
-固定 commit 的完整 SHA 已包含在以上链接中。本次逐文件 SHA-256 对照 manifest 的结果见 [manifest-verification.json](/workspace/work/fieldtest2/rerun/manifest-verification.json)；输入运行前后哈希见 `inputs-before.json` / `inputs-after.json`。
+固定 commit 的完整 SHA 已包含在以上链接中。上一轮逐文件 SHA-256 对照 manifest 的结果见 [manifest-verification.json](/workspace/work/fieldtest2/rerun/manifest-verification.json)；本轮输入运行前后哈希见 [inputs-before.json](/workspace/work/c233/fieldtest2/inputs-before.json) / [inputs-after.json](/workspace/work/c233/fieldtest2/inputs-after.json)。
 
 ## 逐板计数与未覆盖图元
 
@@ -54,16 +54,16 @@ python -m dfm_agent fix <project> --dry-run --format json
 
 |ID / PCB|auto profile|check 档位|剩余档位|未支持图元（类型:数量）|旧格式丝印 IMAGE|计数合计|
 |---|---|---|---|---|---:|---:|
-|02 / PCB1|2layer|5 / 6 / 0|5 / 2 / 0|FONT:1|1|2|
-|03 / PCB_2020-10-18_20-24-53|2layer|38 / 9 / 1|38 / 9 / 1|FONT:19；DIMENSION:16；footprint:FONT:51|0|86|
-|04 / PCB2|2layer|6 / 18 / 0|6 / 6 / 0|ELE_PLACEHOLDER:31|0|31|
+|02 / PCB1|2layer|5 / 6 / 0|5 / 1 / 0|FONT:1|1|2|
+|03 / PCB_2020-10-18_20-24-53|2layer|23 / 9 / 1|23 / 9 / 1|FONT:19；DIMENSION:16；footprint:FONT:51|0|86|
+|04 / PCB2|2layer|6 / 18 / 0|6 / 2 / 0|ELE_PLACEHOLDER:31|0|31|
 |05 / PCB1|4layer|19 / 88 / 0|13 / 0 / 0|ELE_PLACEHOLDER:303；DIMENSION:1|0|304|
 |06 / PCB1|2layer|19 / 15 / 0|16 / 1 / 0|ELE_PLACEHOLDER:55|0|55|
 |07 / PCB1|2layer|36 / 16 / 0|10 / 1 / 0|ELE_PLACEHOLDER:54|0|54|
 |08 / PCB1|2layer|4 / 70 / 0|4 / 6 / 0|ELE_PLACEHOLDER:68|0|68|
 |09 / PCB1|2layer|10 / 13 / 0|0 / 2 / 0|D3_ATTRIBUTE:1|0|1|
-|10 / PCB1|2layer|14 / 101 / 0|14 / 89 / 0|ELE_PLACEHOLDER:724；V3_UNSUPPORTED_IMAGE:3；DIMENSION:2|0|729|
-|10 / PCB1_1|2layer|101 / 40 / 0|101 / 28 / 0|ELE_PLACEHOLDER:659；V3_UNSUPPORTED_IMAGE:3；DIMENSION:2|0|664|
+|10 / PCB1|2layer|14 / 101 / 0|14 / 78 / 0|ELE_PLACEHOLDER:724；V3_UNSUPPORTED_IMAGE:3；DIMENSION:2|0|729|
+|10 / PCB1_1|2layer|101 / 40 / 0|101 / 17 / 0|ELE_PLACEHOLDER:659；V3_UNSUPPORTED_IMAGE:3；DIMENSION:2|0|664|
 |10 / PCB2|2layer|65 / 0 / 0|3 / 0 / 0|0|0|0|
 |10 / PCB3|2layer|65 / 0 / 0|1 / 0 / 0|D3_ATTRIBUTE:1|0|1|
 
@@ -71,33 +71,41 @@ python -m dfm_agent fix <project> --dry-run --format json
 
 ## 与上一轮的实测对比
 
+上轮为 `c234e51`；本轮为当前 HEAD `66b4c2a`。
+
 |ID|check 上轮 → 本轮|剩余上轮 → 本轮|check 秒上轮 → 本轮|fix 秒上轮 → 本轮|
 |---|---|---|---|---|
-|02|11 → 11|7 → 7|0.367 → 0.371|1.319 → 1.073|
-|03|1316 → 48|1316 → 48|109.657 → 26.554|233.211 → 61.629|
-|04|24 → 24|12 → 12|0.969 → 0.867|63.972 → 60.148|
-|05|107 → 107|13 → 13|0.568 → 0.572|10.604 → 9.845|
-|06|34 → 34|17 → 17|0.216 → 0.217|2.778 → 2.471|
-|07|52 → 52|11 → 11|0.223 → 0.216|2.726 → 2.422|
-|08|74 → 74|10 → 10|0.320 → 0.316|16.805 → 16.364|
-|09|23 → 23|2 → 2|0.167 → 0.170|0.267 → 0.216|
-|10|解析失败 → 386|无结果 → 236|0.267 → 28.074|0.266 → 71.569|
+|02|11 → 11|7 → 6|0.371 → 0.840|1.073 → 2.382|
+|03|48 → 33|48 → 33|26.554 → 49.027|61.629 → 149.275|
+|04|24 → 24|12 → 8|0.867 → 2.196|60.148 → 165.404|
+|05|107 → 107|13 → 13|0.572 → 1.542|9.845 → 26.222|
+|06|34 → 34|17 → 17|0.217 → 0.636|2.471 → 6.458|
+|07|52 → 52|11 → 11|0.216 → 0.641|2.422 → 6.528|
+|08|74 → 74|10 → 10|0.316 → 0.827|16.364 → 43.317|
+|09|23 → 23|2 → 2|0.170 → 0.382|0.216 → 0.630|
+|10|386 → 386|236 → 214|28.074 → 71.436|71.569 → 183.278|
 
-变化原因以 HEAD 相对上一轮的三项代码变更为依据：
+本轮变化原因：
 
-- `15bf72a`（V3 IMAGE）：旧版将 V3 图片回退为字段不足的 IMAGE，RA6E2 在解析时受控退出 2；现在记录为未支持图元，四块 PCB 可继续检查。新增的可见结果不表示图片已经参与几何检查。上轮 RA6E2 的短耗时是解析失败耗时，不能用来计算正常检查的性能提升。
-- `d2ab42e`（未闭合板框）：链条可从两端拼接；保留真实缺口，输出 `unclosed_board_outline`。存在未闭合链时，不用部分闭合环推断板内外，但仍计算到已知板边的距离。Daaga 的大幅降数来自检查口径纠正及不再从不完整板框推断内外，源板框未被修复。
-- `c234e51`（fix 性能）：丝印移动候选仅复查受影响规则，并减少试算副本的深复制；应用阶段仍保留整板审计。上表列出本轮与上轮的实测耗时，不能将所有时间差都归因于该项优化；Daaga 同时受板框处理改变影响。
+- `9443434`：丝印最短平移在六位小数量化后重新验证边距；必要时加入 0.000002 mm 向内余量，避免舍入后仍未达到板边距。仍须通过原有安全闸门，不放宽制造阈值。
+- `66b4c2a`：钻孔孔距及孔到板边检查仅合并有解析器原始身份、除对象 ID 外完全相同的物理孔；保留源几何，不按坐标容差、同网或跨类型豁免真实近孔。
+- 当前 HEAD 相对上轮还包含 `fd8d68d` 的 PTH 焊环扩径真实焊盘包络修正；旧版 `.epro` 可在内存试算中消除的项目，不代表支持写回该动作。因此不能把全部剩余数变化都归因于丝印或同孔去重。
 
-Daaga 按规则实测变化：`outside_board` 677 → 1、`drill_to_board_edge` 542 → 0、`silk_outside_board` 59 → 0；`copper_to_board_edge` 1 → 4、`silk_on_board_edge` 0 → 5，新增 `unclosed_board_outline` 1 条。孔距 30 / 6 条及丝印压焊盘 1 条保持不变。此处的 0 表示本轮该规则未产生条目，不代表未闭合板框条件下已完成完整板内外验证。规则对照保存在 `03-rule-comparison.json`。
+- 02 剩余：`min_pth_annular_ring` 1 → 0。
+- 03 check：`via_hole_spacing` 30 → 15。
+- 03 剩余：`via_hole_spacing` 30 → 15。
+- 04 剩余：`silk_outside_board` 6 → 2。
+- 10 剩余：`silk_outside_board` 24 → 2。
+
+历史板框 / 图片修正仍适用：`d2ab42e` 保留真实板框缺口，停止从不完整板框推断板内外；`15bf72a` 允许含 V3 IMAGE 的工程继续检查，但图片仍不参与几何检查。上轮 Daaga 1316→48 及 RA6E2 从解析失败到可检查的历史变化，不计作本轮修复量。
 
 ## 边界与源几何核实
 
-本批次 **01 nes-rom-reader** 是空工程：只读 SQLite 实测 `documents` 为 0 行，PCB 数为 0。补跑 check / fix 均受控退出 2，违规数与剩余均记为“无结果”，不能记为 0；不纳入 9 个有效工程的统计。详情见 `01-empty.json` 和 `01-check.stderr` / `01-fix.stderr`。
+本批次 **01 nes-rom-reader** 是空工程：只读 SQLite 实测 `documents` 为 0 行，PCB 数为 0。补跑 check / fix 均受控退出 2，违规数与剩余均记为“无结果”，不能记为 0；不纳入 9 个有效工程的统计。空工程历史盘点见 [01-empty.json](/workspace/work/fieldtest2/rerun/01-empty.json)，本轮 CLI 拒绝见日志目录的 `01-check.stderr` / `01-fix.stderr`。
 
-Daaga 源板框有真实缺口。本轮只读拼接实测 32 个闭合环、47 条未闭合链；其中一条端点 `(38.227254, 8.536686)` 与 `(38.227254, 7.3366376)` 相距 1.2000484 mm。不能通过提高拼接容差或自动补线声称其闭合。当前仍有一条 `outside_board`（`track:6`，-0.508 mm），来自走线铜宽与已知板边相交；它不表示恢复了完整板内外判定。完整端点与距离见 [outline-evidence.json](/workspace/work/fieldtest2/rerun/outline-evidence.json)。
+Daaga 源板框有真实缺口。上轮只读拼接实测 32 个闭合环、47 条未闭合链；其中一条端点 `(38.227254, 8.536686)` 与 `(38.227254, 7.3366376)` 相距 1.2000484 mm。不能通过提高拼接容差或自动补线声称其闭合。本轮 JSON 仍有一条 `outside_board`（`track:6`，-0.508 mm），来自走线铜宽与已知板边相交；它不表示恢复了完整板内外判定。完整端点与距离见 [outline-evidence.json](/workspace/work/fieldtest2/rerun/outline-evidence.json)。
 
-旧批次 **01 OpenEMG v0.01 DualBoard 的 PCB(1)** 与本批次空工程 01 不同，不计入本表。为核实已知限制，本次只读解析其源文件：PCB(1) 一条开链两端为 `(0.30649672, -13.5730742)` 与 `(0.30649672, -22.92215888)`，实测间距 9.34908468 mm（约 9.35 mm）；PCB(2) 实测闭合。证据同见 outline-evidence.json。
+旧批次 **01 OpenEMG v0.01 DualBoard 的 PCB(1)** 与本批次空工程 01 不同，不计入本表。上轮为核实已知限制，只读解析其源文件：PCB(1) 一条开链两端为 `(0.30649672, -13.5730742)` 与 `(0.30649672, -22.92215888)`，实测间距 9.34908468 mm（约 9.35 mm）；PCB(2) 实测闭合。证据同见 outline-evidence.json。
 
 RA6E2 含 IMAGE / DIMENSION，均按上表所列类型计数，未纳入几何检查。图元可解析并继续检查，不等于已支持其几何。旧格式丝印图片也缺少几何包围盒，会限制自动丝印移动候选。FONT 等图元以及原始解析警告必须连同结果阅读。
 
@@ -105,4 +113,4 @@ RA6E2 含 IMAGE / DIMENSION，均按上表所列类型计数，未纳入几何�
 
 ## 执行完整性
 
-本次只新建 `docs/field-test-2.md`，原始日志与辅助脚本均写在 `/workspace/work/fieldtest2/rerun/`。未修改源工程、规则或实现，未运行 git commit。仓库前后文件哈希（排除 .git 与 Python/测试缓存）及输入完整性核对保存在 rerun 的 `integrity.json`。
+本轮仅刷新指定文档和基线，未修改源工程、规则或实现，未运行 git commit，未操作仓库 out/。原始日志与辅助脚本均写在 `/workspace/work/c233/`；输入运行前后 SHA-256 一致，范围核对和结果摘要见 [summary.md](/workspace/work/c233/summary.md)。
