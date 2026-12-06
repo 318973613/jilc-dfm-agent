@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 from html import escape
 from pathlib import Path
@@ -56,7 +58,7 @@ def _field_fix_card(report: Path) -> str:
   </section>"""
 
 
-def _page_html(summary: dict, field_fix_card: str = "") -> str:
+def _page_html(summary: dict, diff_counts: dict, diff_markdown: str, field_fix_card: str = "") -> str:
     before = summary["violations_before"]
     after = summary["violations_after"]
     return f"""<!doctype html>
@@ -97,6 +99,8 @@ def _page_html(summary: dict, field_fix_card: str = "") -> str:
     iframe {{ display:block; width:100%; min-height:560px; margin-top:18px; border:1px solid var(--line); border-radius:10px; background:white; }}
     pre {{ overflow:auto; margin:16px 0 0; padding:18px; border-radius:10px; color:#d8ffff; background:#061014; border:1px solid var(--line); }}
     code {{ color:var(--cyan); }}
+    .diff-content {{ white-space:pre-wrap; overflow-wrap:anywhere; }}
+    .step code {{ overflow-wrap:anywhere; }}
     .steps {{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:18px; }}
     .step {{ padding:16px; border:1px solid var(--line); border-radius:12px; }}
     .step b {{ display:block; color:var(--green); margin-bottom:4px; }}
@@ -110,6 +114,7 @@ def _page_html(summary: dict, field_fix_card: str = "") -> str:
     <div class="eyebrow">DFM AGENT · OFFLINE DEMO</div>
     <h1>把 PCB 制造风险变成可复核的修复副本。</h1>
     <p class="lead">无需安装 EDA 或模型密钥，打开本页即可查看同一套离线规则如何把演示板从 {before} 项违规带到 {after} 项，并保留报告、SARIF 与 JSON 证据。</p>
+    <nav class="links" aria-label="演示导航"><a class="button" href="#manual-guide">人工修复清单</a><a class="button" href="#version-diff">版本对比</a></nav>
     <div class="metrics" aria-label="修复前后违规数量">
       <div class="metric"><span>修复前</span><strong>{before}</strong><span>项违规</span></div>
       <span class="arrow" aria-hidden="true">→</span>
@@ -119,7 +124,7 @@ def _page_html(summary: dict, field_fix_card: str = "") -> str:
 
   {field_fix_card}
 
-  <section class="card"><h2>一眼看懂 4 → 2</h2><p class="muted">板图由现有解析器与 PCB 主题渲染器生成；橙色标记对应检查结果。</p>
+  <section class="card"><h2>一眼看懂 {before} → {after}</h2><p class="muted">板图由现有解析器与 PCB 主题渲染器生成；橙色标记对应检查结果。</p>
     <div class="boards">
       <figure><figcaption>修复前 · {before} 项</figcaption><img src="board_before.svg" alt="修复前 PCB 板图"></figure>
       <figure><figcaption>修复后 · {after} 项</figcaption><img src="board_after.svg" alt="修复后 PCB 板图"></figure>
@@ -129,6 +134,19 @@ def _page_html(summary: dict, field_fix_card: str = "") -> str:
   <section class="card"><h2>报告与机器可读结果</h2><p class="muted">报告保留违规明细、修复计划和前后对比；SARIF 可用于 CI，JSON 便于继续处理。</p>
     <div class="links"><a class="button" href="report.html">打开完整 HTML 报告</a><a class="button" href="results.json">查看汇总 JSON</a><a class="button" href="results.sarif">查看 SARIF</a></div>
     <iframe src="report.html" title="DFM HTML 报告预览"></iframe>
+  </section>
+
+  <section class="card" id="manual-guide"><h2>人工修复清单</h2>
+    <p class="muted">对演示修复副本实际运行 guide --format html，查看剩余违规的定位、操作建议和复核步骤。</p>
+    <div class="links"><a class="button" href="guide.html">打开完整人工修复清单</a></div>
+    <iframe src="guide.html" title="人工修复清单预览" loading="lazy"></iframe>
+  </section>
+
+  <section class="card" id="version-diff"><h2>版本对比</h2>
+    <p>已解决 <strong>{diff_counts['resolved']}</strong> / 新增 <strong>{diff_counts['added']}</strong> / 仍存在 <strong>{diff_counts['persisting']}</strong></p>
+    <p class="muted">以下为本次 try 流程生成的 diff.md 内容，工程路径已转换为演示相对路径。</p>
+    <div class="links"><a class="button" href="diff.md">查看 diff.md</a><a class="button" href="diff.json">查看对比 JSON</a></div>
+    <pre class="diff-content">{escape(diff_markdown)}</pre>
   </section>
 
   <section class="card"><h2>三步本地运行</h2>
@@ -153,15 +171,20 @@ def build_site(destination: Path = SITE) -> Path:
         summary = run_quickstart(work, project_format="eprj3")
         source = work / "demo.eprj3"
         fixed = work / "demo_fixed.eprj3"
+        subprocess.run(
+            [sys.executable, "-m", "dfm_agent", "guide", str(fixed), "--format", "html", "-o", str(destination / "guide.html")],
+            check=True,
+            cwd=ROOT,
+        )
         before_board = parse(source)
         after_board = parse(fixed)
         before = check(before_board, profile="auto")
         after = check(after_board, profile="auto")
         render(before_board, destination / "board_before.svg", before, theme="pcb")
         render(after_board, destination / "board_after.svg", after, theme="pcb")
-        for name in ("report.html", "check_before.json", "check_after.json", "fix_apply.json", "fix_dry_run.json", "stats.json", "summary.json"):
+        for name in ("report.html", "check_before.json", "check_after.json", "fix_apply.json", "fix_dry_run.json", "stats.json", "summary.json", "diff.json", "diff.md"):
             source_file = work / name
-            if name == "fix_apply.json":
+            if name in ("fix_apply.json", "diff.json", "diff.md"):
                 # The CLI records its temporary writeback path.  Keep the
                 # evidence useful while making repeated site builds byte stable.
                 normalized = source_file.read_text(encoding="utf-8").replace(str(work), "demo")
@@ -176,7 +199,12 @@ def build_site(destination: Path = SITE) -> Path:
                 shutil.copy2(source_doc, destination / "docs" / name)
         _write_json(destination / "results.json", {"summary": summary, "before": before, "after": after})
         _write_json(destination / "results.sarif", to_sarif(before, Path("demo.eprj3")))
-        (destination / "index.html").write_text(_page_html(summary, _field_fix_card(ROOT / "docs" / "field-fix.md")), encoding="utf-8")
+        diff_counts = json.loads((destination / "diff.json").read_text(encoding="utf-8"))["counts"]
+        diff_markdown = (destination / "diff.md").read_text(encoding="utf-8")
+        (destination / "index.html").write_text(
+            _page_html(summary, diff_counts, diff_markdown, _field_fix_card(ROOT / "docs" / "field-fix.md")),
+            encoding="utf-8",
+        )
     return destination
 
 
