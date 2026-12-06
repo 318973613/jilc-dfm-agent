@@ -1,0 +1,287 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-06T04:30:14.621555+00:00",
+  "directory": "/workspace/work/fieldtest",
+  "projects": {
+    "01-OpenEMG_v0.01_DualBoard.epro2": {
+      "check": {
+        "seconds": 7.616158256000006,
+        "violations": 402,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 70.70682730100003,
+        "violations": 42,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 84.32322960599998,
+        "violations": 42,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2": {
+      "check": {
+        "seconds": 2.9757635389999564,
+        "violations": 164,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 113.98489652400002,
+        "violations": 57,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 105.23995090100004,
+        "violations": 57,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "03-AFE-30P.epro": {
+      "check": {
+        "seconds": 1.86442996400001,
+        "violations": 145,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 24.68796149100001,
+        "violations": 4,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 24.63609111900007,
+        "violations": 4,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "04-C08B-AFE采集板-D20-原理图+PCB+3D.epro2": {
+      "check": {
+        "seconds": 4.493516666999994,
+        "violations": 340,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 64.14553871599992,
+        "violations": 61,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 135.6001016040001,
+        "violations": 61,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "05-ADS1292-2ch-R9-原理图+PCB+3D.epro2": {
+      "check": {
+        "seconds": 1.3257182669999565,
+        "violations": 7,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 2.7822467260000394,
+        "violations": 5,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 3.8188493930000504,
+        "violations": 5,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "06-F04-八通道软板-原理图+PCB.epro2": {
+      "check": {
+        "seconds": 2.101320894999958,
+        "violations": 253,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 84.15982066099991,
+        "violations": 225,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 84.46886864099997,
+        "violations": 225,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2": {
+      "check": {
+        "seconds": 0.6670409070000005,
+        "violations": 4,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 0.18033208599990758,
+        "violations": 3,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 0.18102260599994224,
+        "violations": 3,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro": {
+      "check": {
+        "seconds": 4.246491626999841,
+        "violations": 83,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 139.57832326900007,
+        "violations": 80,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 242.4006605500001,
+        "violations": 80,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "1.epru": {
+      "check": {
+        "seconds": 6.222709036999959,
+        "violations": 402,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 111.24015942300002,
+        "violations": 42,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 100.53187670400007,
+        "violations": 42,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "2.epru": {
+      "check": {
+        "seconds": 3.332623173999991,
+        "violations": 164,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 105.45810737299985,
+        "violations": 57,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 104.63965647400005,
+        "violations": 57,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "4.epru": {
+      "check": {
+        "seconds": 5.112020540000003,
+        "violations": 340,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 63.399941375000026,
+        "violations": 61,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 133.91872678499976,
+        "violations": 61,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "5.epru": {
+      "check": {
+        "seconds": 1.7084547640001801,
+        "violations": 7,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 2.8309628879997035,
+        "violations": 5,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 3.86527678199991,
+        "violations": 5,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "6.epru": {
+      "check": {
+        "seconds": 2.142798789999688,
+        "violations": 253,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 84.95503071799976,
+        "violations": 225,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 86.61398842000017,
+        "violations": 225,
+        "returncode": 0,
+        "error": null
+      }
+    },
+    "7.epru": {
+      "check": {
+        "seconds": 1.0396710499999244,
+        "violations": 4,
+        "returncode": 0,
+        "error": null
+      },
+      "fix": {
+        "seconds": 0.19802691099994263,
+        "violations": 3,
+        "returncode": 0,
+        "error": null
+      },
+      "guide": {
+        "seconds": 0.19730803899983584,
+        "violations": 3,
+        "returncode": 0,
+        "error": null
+      }
+    }
+  }
+}
