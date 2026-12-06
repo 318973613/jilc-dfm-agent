@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+以下新增能力核对至 `1cffd36`，均为**离线已验证**；数字仅引用 codex236 / codex237 / codex241 / codex242 的 summary，外部核验工件未随仓库发布，本次文档同步未运行测试、try 或 CI。
+
+- 检查结果新增 `coverage: {complete, unsupported, affected_rules}`，多 PCB 含逐板及顶层汇总，JSON / SARIF / HTML / MCP 透传或提示；`check --strict-coverage` 在不完整时保留结果并退出 1，默认退出行为兼容。fieldtest3 07 违规 0、含 71 个未建模 IMAGE，`complete=false`，默认/严格退出码 0/1；完整不等于可制造。[覆盖语义](docs/report.md#检查覆盖完整性)。（`45ba805`）
+- 完整 SLOT 使用胶囊模型计算圆/槽、槽/槽孔壁间距与槽孔到板边距离，输出方向及中心线证据；缺失槽信息和未支持孔形保留圆模型回退提示。旧 17 工程钻孔告警集合与测量值不变；fieldtest3 04 总数 151→151、孔间距 64→64，这 64 条均为 ROUND/ROUND；板边测量有修正但无新增告警。[模型实现](dfm_agent/rules/drill.py)、[回归入口](tests/test_rules_drill_slot.py)。（`cfb73d5`）
+- 新增网络名大小写身份诊断、`net_identity` / `net_identity_evidence` 和逐板 `net_name_conflicts`；默认保持大小写敏感及原违规计数。`--net-canonicalize` 仅在检查副本内按本板 NET 表唯一 casefold 匹配比较，缺表或歧义不推断、不写回网络名。fieldtest3 06 默认修复后的同一原生内存板标注 46 条，开启后 63→17、新增 0；原板初检 202→155、标注 47，口径分开。[身份与参数说明](docs/rules.md#网络名大小写身份诊断)。（`1cffd36`）
+- 新增 `--recommend-source {serviceguide,capability}`，默认 `serviceguide`；capability 仅将 standard 4/6 层 PTH 焊环推荐值 0.25→0.20 mm，加工极限及其他规则不变。fieldtest3 六块四层板原板 1184→1168、极限 error 831→831；同一修复后模型 520→504、极限 error 381→381，均仅减少推荐级 16 条、新增 0，不是物理修复。[来源及参数范围](docs/rules.md#插件孔焊环推荐来源)。（`1cffd36`）
+
 - 按当前 HEAD `66b4c2a` 刷新[首轮副本实测](docs/field-fix.md)：8 个原始工程包 1402→487，901 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；额外 `--accept-moves` 实测剩余 484，被拒位移 0（无法计算或不支持执行的建议不计入拒绝数）。
 - 按原口径刷新[第二批实测](docs/field-test-2.md)：9 个有效工程、12 块 PCB，check 744→内存试算剩余 314，不写回源工程，空工程受控拒绝且不计入总数。
 - 使用 `python scripts/regress_fieldtest.py ${FIELDTEST_DIR} --update-baseline` 的本次成功结果刷新 `benchmarks/fieldtest_baseline.json`（14 个输入，各运行 check / fix / guide）；含提取的 `.epru`，不与 8 个原始工程包总数混算。

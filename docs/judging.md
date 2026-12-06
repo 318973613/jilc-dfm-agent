@@ -1,11 +1,12 @@
 # 评审速览
 
-核对日期：2026-12-05（UTC），本次按仓库文档同步最新能力，并保留截至 `60c96b0` 的历史提交证据。状态统一为“已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
+核对日期：2026-12-06（UTC），本次核对至 `1cffd36`，并保留截至 `60c96b0` 的历史提交证据。状态统一为“已验证 / 离线已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。今晚新增能力的数值引用 codex236 / codex237 / codex241 / codex242 的 summary，外部核验工件未随仓库发布；本次仅同步文档，未运行测试、try 或 CI。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
 ## 最新能力与证据边界
 
 人工确认位移 `--accept-moves`、解析器畸形输入健壮性、HTML 建议位移展示、保守丝印文字平移 `silk_move` 与实板 08 号工程 fix 性能的状态、复现命令及证据见 [README 目标验收表对应行](../README.md#目标验收表)（本机存档链接需在原验证环境查看）。
 
+- 今晚新增覆盖完整性、槽孔胶囊模型、网络名大小写身份诊断与推荐来源选择，均为**离线已验证**，实测口径及边界见[验收表](#要求与证据)。默认网络比较仍大小写敏感，推荐来源仍为 `serviceguide`；两个显式选项带来的降数不视为物理修复或桌面 DRC 通过。
 - [在线体验页](https://318973613.github.io/jilc-dfm-agent/)已上线，可免安装查看报告与修复对比；自己的工程使用本地 CLI。
 - [准确度基准](accuracy.md)：12 条规则、900 个受控几何样本，TP=600、TN=300、FP=0、FN=0。原文限定：“这是受控样本的条件准确度，不代表生产板准确率或制造良率。”本次未观察到误判不证明真实工程没有误判。复现为 `python scripts/accuracy_bench.py`；默认写入该文档，可加 `--output /tmp/dfm-accuracy.md`，本次未重跑。
 - **真实板端到端：离线已验证，桌面DRC待验证。** [最新逐工程报告](field-fix.md)记录 8 个公开开源工程离线检查 **1402→487**，**901 项**自动修复写回副本并经副本复检确认消除目标违规，原文件 **SHA-256 8/8 不变**。剩余主要为 `min_clearance`（279 项）、`pad_track_clearance`（71 项）、`min_pth_annular_ring`（34 项）等需重新布线或移动焊盘并复核网络的人工项，以及未通过邻铜安全闸门的插件孔焊环等；[修复说明](fix.md)说明逐项闸门、失败回退和有限写回范围。无安全可写动作且未生成副本时，修后计数沿用原工程检查结果，不代表副本复检；本轮数字来自报告开头摘要，与下节历史分级统计分别保留，不替代桌面原生 DRC 或制造验收。
@@ -61,6 +62,10 @@ PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
 
 | 要求或目标 | 状态 | 仓库证据及边界 |
 | --- | --- | --- |
+| 检查覆盖完整性 `coverage` / `--strict-coverage`（`45ba805`） | 离线已验证 | codex236 summary：fieldtest3 07 违规 **0** 但 `complete=false`，未覆盖类型计数含 **71** 个 IMAGE，默认/严格退出码 **0/1**；demo 原板及修复副本均完整、退出码均 **0/0**。JSON、SARIF、HTML、MCP 逐板/汇总携带覆盖状态，`complete=true` 不保证精度或可生产；[字段说明](report.md#检查覆盖完整性)、[回归入口](../tests/test_coverage_status.py) |
+| 槽孔胶囊模型（`cfb73d5`） | 离线已验证 | codex237 summary：旧 **17** 工程钻孔告警集合与测量值不变；fieldtest3 04 总数 **151→151**、`pth_hole_spacing` **64→64**，这 **64** 条均为 ROUND/ROUND，不因旧提示删除。完整 SLOT 用于圆/槽、槽/槽孔壁间距及孔到板边，板边测量有修正、无新增告警；缺失信息及未支持孔形仍用圆模型提示；[实现](../dfm_agent/rules/drill.py)、[回归入口](../tests/test_rules_drill_slot.py) |
+| 网络名大小写身份诊断 / `--net-canonicalize`（`1cffd36`） | 离线已验证 | codex241 summary：fieldtest3 06 默认修复后的同一原生内存板标注 **46** 条疑似同网，开启后 **63→17**、新增 **0**；原板口径为 **202→155**、标注 **47**，不混用 JSON 重载结果。默认仅诊断，旧违规字段逐条不变；开启时仅依本板 NET 唯一 casefold 匹配在检查副本比较，缺表/歧义不推断、不写回网络名；[说明](rules.md#网络名大小写身份诊断)、[回归入口](../tests/test_net_identity.py) |
+| 推荐来源 `--recommend-source capability`（`1cffd36`） | 离线已验证 | codex242 summary：fieldtest3 六块四层板原板 **1184→1168**、极限 error **831→831**；同一修复后模型 **520→504**、极限 error **381→381**。均仅减少推荐级 **16** 条、新增 **0**，不是物理修复；默认 `serviceguide`，仅 standard 4/6 层 PTH 焊环推荐值 **0.25→0.20 mm**，其他规则及加工极限不变；[来源说明](rules.md#插件孔焊环推荐来源)、[回归入口](../tests/test_recommend_source.py) |
 | 新立项、公开仓库与连续提交记录 | 部分验证 | [设计目标](design.md)、[README](../README.md)；本地历史有分步提交，公开可访问性与整个赛期连续性不能由本地测试证明 |
 | 中文 README、功能列表与目标验收表 | 已验证 | [功能列表](../README.md#功能列表)、[目标验收表](../README.md#目标验收表)；逐项标明状态和证据，设计目标不算已完成 |
 | 至少 3 个可运行测试案例，附安装、命令及预期 | 已验证 | [CLI subprocess 测试](../tests/test_cli_smoke.py)、[输入夹具](../tests/fixtures/bad_board.json)、[README 案例表](../README.md#至少-3-个可运行测试)；无需桌面或 key |
@@ -98,9 +103,9 @@ PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
 | `25c7581`：报告启发式小节与 SVG 顶点标记 | 已验证 | [报告测试](../tests/test_report_heuristics.py)；HTML 单列“启发式提示（非制造违规）”、角度与筛查阈值，SVG 标顶点，不计违规总数；[逐条复核](field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条记录：5 条明确几何命中、2 条数值/重叠误报，非制造验收 |
 | `677ec5e`：过滤 T 型汇合和极短端段 | 已验证 | [锐角实现](../dfm_agent/rules/acute_angle.py)、[锐角测试](../tests/test_rules_acute_angle.py)、[实测记录](field-test.md)；恰有两条同网同层线相接，端段默认至少为自身线宽两倍；中间结果 211→7 |
 
-钻孔阈值来源与近似以 [rules.md](rules.md#钻孔孔壁检查2026-12-05) 为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm；中心距减两个孔半径，同网也检查，每对只报一次。新增 `objects` 数组含对象索引、孔中心及孔径，不冒充原生 ID。
+钻孔阈值来源与近似以 [rules.md](rules.md#钻孔孔壁检查2026-12-05) 为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm；圆孔按中心距减两个孔半径，完整 SLOT 现用旋转中心线段加半径的胶囊模型。同网也检查，每对只报一次。`objects` 数组含对象索引、孔中心及孔径，槽孔补充长宽、角度、中心线、半径及 `geometry_model`，不冒充原生 ID。
 
-`drill_to_board_edge`（warning）按孔中心到闭合板框距离减孔半径，独立于铜盘边检查；**近似借用 `copper_to_board_edge`：CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。优先复用自定义铜边阈值，来源 `approximation:copper_to_board_edge`，附最近板边线段等证据。无闭合板框则跳过；槽孔按圆孔近似，未建模槽方向、孔壁镀铜及盲埋孔跨度，不代表完整制造检查。
+`drill_to_board_edge`（warning）圆孔按孔中心到闭合板框距离减孔半径，完整 SLOT 按中心线到板边距离减半径，独立于铜盘边检查；**近似借用 `copper_to_board_edge`：CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。优先复用自定义铜边阈值，来源 `approximation:copper_to_board_edge`，附最近板边线段等证据。无闭合板框则跳过；缺失槽尺寸/角度及 RECT/ROUND_RECT 等未支持孔形仍用圆模型并保留提示，孔壁镀铜与盲埋孔跨度仍未建模，不代表完整制造检查。
 
 配音解说 [demo/narration.json](../demo/narration.json) 共 11 项 `[开始秒, 时长上限, 中文解说]`。在 `demo/out/` 外准备 `s00.mp3`–`s10.mp3`，按[生成依赖说明](demo.md#生成)准备环境，从仓库根目录执行：
 

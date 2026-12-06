@@ -117,6 +117,10 @@ python -m dfm_agent rules
 | 能力 | 状态与边界 |
 | --- | --- |
 | 多格式离线检查 | 支持已解析图元；[格式范围](docs/parser.md)、[两级阈值与近似](docs/rules.md#推荐值与加工极限分级2026-12-05) |
+| 检查覆盖完整性 `coverage` / `--strict-coverage` | 离线已验证；JSON、SARIF、HTML 与 MCP 提示未覆盖图元，CLI 可在覆盖不完整时退出 1；完整不等于可制造；[覆盖语义](docs/report.md#检查覆盖完整性) |
+| 槽孔胶囊模型 | 离线已验证；完整 SLOT 尺寸与方向用于孔壁间距、孔到板边检查，缺失信息或不支持孔形仍回退圆模型；[实现](dfm_agent/rules/drill.py)、[验收口径](docs/judging.md#要求与证据) |
+| 网络名大小写身份诊断 / `--net-canonicalize` | 离线已验证；默认仅诊断、保留计数，显式开启后仅按本板 NET 表唯一匹配在检查副本归一化；[网络身份说明](docs/rules.md#网络名大小写身份诊断) |
+| 推荐来源 `--recommend-source capability` | 离线已验证；默认 `serviceguide`，capability 仅替换有明确数据的 standard 4/6 层 PTH 焊环推荐值，加工极限不变；[来源与边界](docs/rules.md#插件孔焊环推荐来源) |
 | 安全修复副本 | 线宽、焊环、丝印候选经安全闸门与副本复检；[写回边界](docs/fix.md) |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证；对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；[清单测试（31 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)，实板例子见[目标验收表](#目标验收表) |
 | 版本对比 `dfm-agent diff` | 离线已验证；比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次已复跑合成 demo，实板数字引用历史记录 |
@@ -201,11 +205,15 @@ dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc -o /t
 python -m pytest -q -rs
 ```
 
-`stats/check/fix/bom` 默认输出 JSON，毫米数值展示保留至 4 位小数；`check/fix --format text` 可输出中文摘要；`agent` 输出报告路径，并写入 `reports/bad_board_agent_report.md`。当前即使发现违规，成功完成检查的命令也返回 **0**；不能将退出码 0 理解为“可生产”，应检查 `violations`。
+`stats/check/fix/bom` 默认输出 JSON，毫米数值展示保留至 4 位小数；`check/fix --format text` 可输出中文摘要；`agent` 输出报告路径，并写入 `reports/bad_board_agent_report.md`。默认即使发现违规，成功完成检查的命令也返回 **0**；`check --strict-coverage` 的例外见下文。不能将退出码 0 理解为“可生产”，应检查 `violations` 和 `coverage`。
 
 需要可分享的单文件中文报告时运行 `dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc -o report.html`；报告内嵌响应式样式和 SVG 板图，并列出检查结果与修复闸门。追加 `--agent` 可加入中文解读，无密钥时使用明确标记的离线模板。详见 [HTML 报告说明](docs/report.md)。
 
 `check` JSON 新增 `coverage: {complete, unsupported, affected_rules}`；多 PCB 的每个 `pcbs[].check` 与顶层汇总均提供该字段。`unsupported` 按类型计数；未知几何保守标记本次启用的规则可能受影响（不受 `--tier` 筛选影响）。`complete=true` 仅表示未记录遗漏图元，不保证几何精度或可生产；零违规也须结合覆盖状态判断。`check --strict-coverage` 在覆盖不完整时返回 **1**，默认退出码保持兼容。SARIF 的 properties 与 warning notification、HTML 的“覆盖不完整”提示、MCP `dfm_check` 均携带相应信息。详见[报告说明](docs/report.md)。
+
+`--net-canonicalize` 支持 `check/fix/guide/diff/report`，默认关闭。默认大小写敏感，电气间距违规可带 `net_identity: suspected_same_net` 与 `net_identity_evidence`，逐板 `net_name_conflicts` 汇总拼写差异。开启后仅对本板 NET 表唯一 casefold 匹配在检查副本中归一化；缺表、缺匹配或声明歧义不推断，不写回网络名。详见[网络身份说明](docs/rules.md#网络名大小写身份诊断)。
+
+`--recommend-source {serviceguide,capability}` 支持 `rules/check/fix/guide/report/agent`，默认 `serviceguide`。`capability` 仅将 standard 4/6 层 `min_pth_annular_ring` 推荐值由 0.25 改为 0.20 mm，双层、FPC、无明确数据的自定义规则及独立加工极限不变。同一次调用的初检、候选安全验证、复检和报告沿用同一选择；减少推荐级告警不等于物理修复。详见[推荐来源说明](docs/rules.md#插件孔焊环推荐来源)。
 
 `check`、`fix`、`agent`、`report` 支持 `--profile auto|2layer|4layer|6layer`（默认 `auto`）和 `--edge cnc|vcut`（默认 cnc）。自动模式合并工程层设置与实际铜对象使用的铜层，逐板选档：≤2 层用 `2layer`，3–4 层用 `4layer`，≥5 层用 `6layer`；超过 6 层需按实际叠层复核，无法识别层数时使用双层档。显式指定档位优先于自动检测；旧 `--layers` 默认值不会强制自动模式使用双层档。检查与 CLI 修复试算共用所选阈值，JSON 记录 `profile`、`profile_source` 和 `detected_copper_layer_count`。详见[规则说明](docs/rules.md)。
 
@@ -213,9 +221,9 @@ python -m pytest -q -rs
 
 `keepout_violation` 默认启用，在所有工艺档位均为 error：按 REGION 明确的禁止类型，检查同层或多层对象是否侵入禁止区域，边界接触也报错。覆盖走线、过孔、铜填充、实际覆铜缓存等；未填充的 POUR 边框不视为铜，禁止覆铜也不等于禁止走线。输出含 `object_id`、`region_id`、`object_type`、`source`；元件仅按放置原点近似判断，封装外形仍需编辑器复核。详见[禁止区域规则与局限](docs/rules.md#keepout_violation禁止区域)。
 
-钻孔规则以 [docs/rules.md](docs/rules.md#钻孔孔壁检查2026-12-05) 的阈值来源与近似说明为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm。两者按中心距减两个孔半径，同网也检查，每对仅报一次；新增 `objects` 证据含对象索引、孔中心及孔径。
+钻孔规则以 [docs/rules.md](docs/rules.md#钻孔孔壁检查2026-12-05) 的阈值来源与近似说明为准：`via_hole_spacing` 使用已核实的嘉立创孔壁间距 0.254 mm，`pth_hole_spacing` 沿用含插件孔孔对的 0.45 mm。圆孔按中心距减两个孔半径；完整 SLOT 使用胶囊模型（旋转中心线段加半径），按线段最短距离减半径计算圆/槽、槽/槽孔壁间距。同网也检查，每对仅报一次；`objects` 证据含对象索引、孔中心及孔径，槽孔另含长宽、角度、中心线、半径与 `geometry_model`。
 
-`drill_to_board_edge` 为 warning，按孔中心到闭合板框的最近距离减孔半径，与铜盘边规则独立；**近似借用 `copper_to_board_edge` 的 CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。来源为 `approximation:copper_to_board_edge`，优先复用自定义铜边阈值；证据含最近板边线段。无闭合板框则跳过；槽孔按圆孔近似，未建模槽方向、孔壁镀铜及盲埋孔跨度，不能替代原生 DRC 或制造审核。
+`drill_to_board_edge` 为 warning，圆孔按孔中心到闭合板框的最近距离减孔半径，完整 SLOT 按中心线到板边距离减半径，与铜盘边规则独立；**近似借用 `copper_to_board_edge` 的 CNC 0.3 mm / V割 0.4 mm，官方孔壁专用阈值待核实，非官方钻孔制造限值**。来源为 `approximation:copper_to_board_edge`，优先复用自定义铜边阈值；证据含最近板边线段。无闭合板框则跳过；仅尺寸、角度完整的 SLOT 使用胶囊模型，缺失信息及 RECT/ROUND_RECT 等未支持孔形仍用圆模型并提示 `slot geometry unavailable`。孔壁镀铜、盲埋孔跨度及环宽/最小孔径规则不在此次几何替换范围，不能替代原生 DRC 或制造审核。
 
 主 CLI 对多 PCB 工程默认逐板检查，可用 `--pcb` 按板名或从 1 开始的序号选择一块；`--process fpc` 按柔性板工艺阈值检查，铜厚可用 `--copper` 指定：
 
@@ -307,10 +315,14 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 
 ## 目标验收表
 
-状态统一为：**已验证**（限定证据范围）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。
+状态统一为：**已验证**（限定证据范围）、**离线已验证**（仅软件侧核验）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。今晚新增能力按 codex236 / codex237 / codex241 / codex242 的 summary 实测记录同步，当前核对提交为 `1cffd36`；外部核验工件未随仓库发布，本次仅改文档，未运行测试、try 或 CI。
 
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
+| 检查覆盖完整性与严格覆盖门禁（`45ba805`） | 离线已验证 | `coverage: {complete, unsupported, affected_rules}`，逐板及顶层汇总；codex236 summary：fieldtest3 07 违规 **0**，仍为 `complete=false`（含 **71** 个未建模 IMAGE），默认/严格退出码 **0/1**；demo 原板/修复副本 `complete=true`、退出码均 **0/0**；[覆盖语义](docs/report.md#检查覆盖完整性)、[回归入口](tests/test_coverage_status.py) |
+| 槽孔胶囊模型（`cfb73d5`） | 离线已验证 | codex237 summary：旧 **17** 工程钻孔告警集合与测量值不变；fieldtest3 04 总数 **151→151**、孔间距 **64→64**，这 **64** 条均为 ROUND/ROUND；槽孔到板边测量有修正，无新增告警；缺失/未支持孔形保留圆模型提示；[实现](dfm_agent/rules/drill.py)、[回归入口](tests/test_rules_drill_slot.py) |
+| 网络名大小写身份诊断与 `--net-canonicalize`（`1cffd36`） | 离线已验证 | codex241 summary：fieldtest3 06 默认修复后的同一原生内存板标注 **46** 条疑似同网，开启后 **63→17**、新增 **0**；原板初检为 **202→155**、标注 **47**，两种口径不混用；默认旧违规字段逐条不变，不改源板/网络名；[规则说明](docs/rules.md#网络名大小写身份诊断)、[回归入口](tests/test_net_identity.py) |
+| `--recommend-source capability`（`1cffd36`） | 离线已验证 | codex242 summary：fieldtest3 六块四层板原板 **1184→1168**、极限 error **831→831**；同一修复后模型 **520→504**、极限 error **381→381**，均仅减少推荐级 **16** 条、新增 **0**，不是物理修复；默认 `serviceguide` 不变；[来源说明](docs/rules.md#插件孔焊环推荐来源)、[回归入口](tests/test_recommend_source.py) |
 | 在线体验页上线 | 已验证 | `curl -I https://318973613.github.io/jilc-dfm-agent/`；[页面](https://318973613.github.io/jilc-dfm-agent/)、[生成脚本](scripts/build_site.py)，已上线；本次未重跑远端探测 |
 | 受控几何准确度：900 个样本、0 误判 | 已验证 | `python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md`；[存档](docs/accuracy.md) FP=0、FN=0，条件准确度，不代表生产板准确率或制造良率；本次未重跑 |
 | 丝印尺寸与出板修复、安全 gate 及副本写回 | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk.py`；[名单与机制](docs/fix.md)，`min_silk_width` / `min_silk_height` / `silk_outside_board`；拒绝新增违规、结束整板审计，三种格式重解析复检；本次未重跑此专项 |
