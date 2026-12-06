@@ -101,6 +101,12 @@ def _pad_row(head, value):
 def _array_record(head, value):
     """Map one documented V3 property object to an equivalent legacy record."""
     kind = head["type"]
+    if kind == "IMAGE":
+        # V3 image objects are decorative; their geometry is not decoded.
+        # Use a distinct name so even incomplete objects reach the shared
+        # unsupported-primitive counter/warning, not legacy IMAGE validation.
+        # This also applies to IMAGE records embedded in footprint documents.
+        return ["V3_UNSUPPORTED_IMAGE"]
     # Validate before falsey containers lose their type through ``or 0/{}``.
     if "layerId" in value and (
         isinstance(value["layerId"], bool) or not isinstance(value["layerId"], (int, float, str))
