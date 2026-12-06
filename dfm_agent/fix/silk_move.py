@@ -307,7 +307,8 @@ def propose_text_move(board, finding, selected, options, baseline):
         return dict(action="manual_review", reason=initial_reason + note)
     reasons = set()
     for delta in move_candidates():
-        action = dict(action=MOVE_ACTION, rule_id=finding["rule_id"], target=target, after=list(delta),
+        action = dict(action=MOVE_ACTION, rule_id=finding.get("rule_id", "silk_pad_overlap"),
+                      target=target, after=list(delta),
                       origin=list(board.texts[int(target.split(":")[1])].xy))
         _, _, reason = evaluate_text_move(board, action, selected, options, baseline)
         if not reason:
@@ -383,7 +384,7 @@ def propose_height_move(board, finding, selected, options, baseline):
         return dict(action="manual_review", reason="联合增高需要有效的解析文字 bbox_mm")
     reasons = set()
     for delta in move_candidates():
-        action = dict(action=HEIGHT_MOVE_ACTION, target=target, origin=list(obj.xy),
+        action = dict(action=HEIGHT_MOVE_ACTION, rule_id="min_silk_height", target=target, origin=list(obj.xy),
                       after=dict(height=finding["threshold_mm"], delta=list(delta)))
         _, _, reason = evaluate_height_move(board, action, selected, options, baseline)
         if not reason:

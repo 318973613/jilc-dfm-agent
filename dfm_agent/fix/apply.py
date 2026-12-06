@@ -121,7 +121,7 @@ def apply_plan(
             and v.get("tier") == "below_limit"
             and v["rule_id"]
             == {
-                MOVE_ACTION: "silk_pad_overlap",
+                MOVE_ACTION: action.get("rule_id", "silk_pad_overlap"),
                 HEIGHT_MOVE_ACTION: "min_silk_height",
                 NECK_ACTION: action.get("rule_id"),
                 ACTION: "min_via_hole",
@@ -150,8 +150,12 @@ def apply_plan(
                     working, action, selected, (rules_path, layers, copper, profile, edge, process), current
                 )
                 if reason and refresh_text_moves:
-                    finding = ({"object": target, "threshold_mm": action["after"]["height"]}
-                               if kind == HEIGHT_MOVE_ACTION else {"object": action.get("source_object", target)})
+                    finding = ({"object": target, "rule_id": "min_silk_height",
+                                "threshold_mm": action["after"]["height"]}
+                               if kind == HEIGHT_MOVE_ACTION else {
+                                   "object": action.get("source_object", target),
+                                   "rule_id": action.get("rule_id", "silk_pad_overlap"),
+                               })
                     proposer = propose_height_move if kind == HEIGHT_MOVE_ACTION else propose_text_move
                     renewed = proposer(working, finding, selected,
                                        (rules_path, layers, copper, profile, edge, process), current)
