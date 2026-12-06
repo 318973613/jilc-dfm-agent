@@ -107,6 +107,22 @@ def _steps(violation, objects, suggestion):
                                  f"({', '.join(_number(x) for x in point['mil'])}) mil")
             steps.append(f"缺口 {index}：自由端点 A {endpoints[0]}；自由端点 B {endpoints[1]}；"
                          f"缺口长度（两端点直线距离）：{_distance(gap['length_mm'])}。")
+    elif rule in {"castellated_hole_review", "castellated_requires_cnc"}:
+        steps = ["在嘉立创EDA中选中有孔焊盘→属性面板核对孔形、孔径、金属化状态及铜盘尺寸；"
+                 "切换板框层（Board Outline），用测量工具确认孔中心/槽中脊与目标半孔边的位置。",
+                 "用测量工具逐项复核本条 checks 中的孔径、候选孔壁间距与保留侧焊环；"
+                 "槽孔、偏孔及方盘须人工测量保留侧铜，不能把半孔直接当普通插件孔放大或移入板内。",
+                 *violation.get("manual_review", []),
+                 "核对拼板图和成形说明，半孔边必须锣空（CNC）成形；非半孔边才可V割。"
+                 "若命令使用 --edge vcut，请先确认实际加工方案，再以 --edge cnc 重新检查。",
+                 "嘉立创下单时选择半孔工艺，并向厂家确认板厚、单板尺寸、表面处理及拼板方案；"
+                 "仅在EDA中画出半孔不等于已选择下单工艺。"]
+        if violation.get("source_quote"):
+            steps.append("官方原文：" + violation["source_quote"] + " 依据：" + violation["source"])
+        for check in violation.get("checks", []):
+            steps.append(f"专用子检查 {check['parameter']}：{check['status']}；"
+                         f"实测 {_distance(check.get('measured_mm'))}；"
+                         f"阈值 {_distance(check.get('threshold_mm'))}。")
     elif rule == "min_track_width":
         steps = [f"选中该走线→属性面板把线宽改为≥{target}；若邻近铜不允许加宽，先移动相邻走线或局部重布线。"]
     elif rule in {"min_silk_width", "min_silk_height"}:
@@ -219,7 +235,8 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
         objects = _objects(fixed, violation)
         items.append({**violation, "rule_name": _RULE_NAMES.get(rule, {
             "outside_board": "铜图元超出板框", "via_track_clearance": "过孔到走线间距",
-            "unclosed_board_outline": "板框未闭合"}.get(rule, rule)),
+            "unclosed_board_outline": "板框未闭合", "castellated_hole_review": "半孔专用工艺复核",
+            "castellated_requires_cnc": "半孔边需CNC成形"}.get(rule, rule)),
             "objects": objects, "position": _points([violation["location"]])[0] if violation.get("location") else None,
             "cannot_auto_fix": _reasons(action["reason"], suggestion["reason"]),
             "suggestion": suggestion, "manual_steps": _steps(violation, objects, suggestion),

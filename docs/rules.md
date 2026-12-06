@@ -359,10 +359,14 @@ Python 调用可用 `check(board, net_canonicalize=True)`；多阶段流程用
 python -m dfm_agent check project.epro2 --process-option castellated
 ```
 
-当前选项仅用于 CLI `check`，尚未接入 `fix`、修复安全闸门及修复后复检。满足已配置官方最小孔径且孔中心在板内/板边的确定候选，以每孔一条 `castellated_hole_review` 替代 `drill_to_board_edge` / `min_pth_annular_ring`；其它规则仍执行。小于最小孔径的候选保留普通违规，并报告半孔孔径失败。专用复核始终是人工工艺复核项（`tier=process_review`），不是自动修铜动作或制造通过证明。
+`check`、`fix`、`guide`、`diff`、`report`、`try` 均接受此选项。CLI 有界上下文将策略透传到初检、修复候选安全闸门、写回后的独立复检和报告/差异；退出时恢复。`try` 通过有界环境变量 `DFM_PROCESS_OPTION=castellated` 传给子命令（也可供显式外部调用继承），结束后恢复原环境。半孔启用时，对含候选的修复采用整板复检，避免局部规则子集丢失半孔参数或邻孔。`guide` 提供嘉立创EDA焊盘/板框定位、测量及下单选择半孔工艺的步骤。
+
+仅 `--edge cnc` 下，满足已配置官方最小孔径且孔中心在板内/板边的确定候选，以每孔一条 `castellated_hole_review` 替代 `drill_to_board_edge` / `min_pth_annular_ring`；其它规则仍执行。小于最小孔径的候选保留普通违规，并报告半孔孔径失败。半孔复核始终是人工工艺复核项（`tier=process_review`），不是自动修铜动作或制造通过证明。
 
 依据 [嘉立创 FR4 能力页](https://www.jlc.com/portal/vtechnology.html)、[制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)及其中链接的[半孔板设计说明](https://www.jlc.com/portal/server_guide_4068.html)：孔径≥0.5 mm，孔边间距≥0.5 mm，单板尺寸≥10×10 mm、板厚≥0.6 mm；半孔边到板边 L≥1 mm，保留侧单边焊环推荐0.25 mm、极限0.18 mm，半孔边必须CNC成形。serviceGuide 对尺寸使用“大于10MM”，能力页/专文使用最小10×10 / ≥10，边界需厂家确认。参数及来源存于 `jlc_default.json` 的 `drill_to_board_edge.castellated`，没有更改任何原有阈值。
 
 专用报告检查实际孔短轴尺寸及相邻候选孔壁最小间隙（槽孔用 capsule）；对同心圆形铜盘和圆孔可确定的保留侧焊环，单独按半孔依据检查。槽形/偏孔/方盘的保留侧焊环、L方向、板厚、实际单板尺寸、铜完整性、表面处理和拼版成形等列人工复核，不以未知模型量冒充检查通过。官方允许圆形和椭圆形半孔，特殊外偏孔及长槽仍需厂家确认。FPC不套用此组FR4参数，保留普通检查并提示人工确认。没有官方依据的参数不设经验数值门槛。
 
 孔中心位于板外的特殊设计：官方专文要求孔径大于1.5 mm且至少1/3孔在板内。当前不自动证明该比例，保留普通检查并增加专用人工复核，避免把所有跨边槽孔直接放行。
+
+`--edge vcut` 且识别到半孔候选时，无论是否开启专用替代，都逐孔报告 error 级 `castellated_requires_cnc`（`tier=process_incompatible`），保留普通孔检查，不自动豁免；`check --tier limit` 仍显示此工艺错误。c244 的 `guide-castellated-visible.txt` 与 `244b-guide-castellated.html` 保存[官方专文](https://www.jlc.com/portal/server_guide_4068.html)原文：“半孔边不可做V割成形（因为V割会拉铜丝，造成孔内无铜），一定要锣空（CNC）成形。” 同文允许“V割拼板（仅限非半孔边V割）”。本工具的 `edge` 是全板选项，不能表达逐边加工；该错误要求确认半孔边的CNC方案，不表示禁止非半孔边V割拼板。错误携带原文与URL；不将工艺类别伪装为数值间距失败。

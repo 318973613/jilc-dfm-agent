@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 
 from dfm_agent.fix import apply_plan, plan
@@ -152,7 +153,7 @@ def _check_board(board, args):
         _, definitions = load_rules(args.rules, args.layers, args.copper, result["profile"], args.edge, args.process)
         with castellated_policy(getattr(args, "process_option", None) == "castellated"):
             result["violations"] = process_violations(
-                board, result["violations"], {rule["kind"]: rule for rule in definitions}, args.process
+                board, result["violations"], {rule["kind"]: rule for rule in definitions}, args.process, args.edge
             )
     result.update(fpc_hint(board, args.process, args.project))
     return result
@@ -498,9 +499,9 @@ def _main():
             "--recommend-source", choices=["serviceguide", "capability"], default="serviceguide",
             help="推荐值来源；默认 serviceguide，capability 仅替换有明确多层数据的推荐值",
         )
-    for command in ("check",):
+    for command in ("check", "fix", "guide", "diff", "report", "try"):
         sub.choices[command].add_argument(
-            "--process-option", choices=["castellated"], default=None,
+            "--process-option", choices=["castellated"], default=os.environ.get("DFM_PROCESS_OPTION"),
             help="显式启用金属化半孔专用复核；默认关闭，普通孔违规仅加半孔提示",
         )
     args = parser.parse_args()
@@ -530,13 +531,15 @@ def _main():
         return
     if args.command == "try":
         from dfm_agent.quickstart import run_quickstart
+        from dfm_agent.rules.castellated import castellated_policy
 
-        if args.accept_moves is None:
-            run_quickstart(args.output, args.format)
-        else:
-            from dfm_agent.fix.accepted_try import run
+        with castellated_policy(args.process_option == "castellated", inherit=True):
+            if args.accept_moves is None:
+                run_quickstart(args.output, args.format)
+            else:
+                from dfm_agent.fix.accepted_try import run
 
-            run(args.output, args.format, args.accept_moves)
+                run(args.output, args.format, args.accept_moves)
         return
     if args.command == "fix":
         if args.apply and args.dry_run:

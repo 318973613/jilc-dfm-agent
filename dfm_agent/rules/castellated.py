@@ -1,8 +1,11 @@
 """Conservative metal half-hole recognition and explicit process review (mm)."""
 
 import math
+import os
+import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import wraps
 
 from .drill import _is_slot, capsule
 from .engine import _inside, _outline_rings, _point_segment, _segment_distance
@@ -12,12 +15,89 @@ TOLERANCE = 1e-6  # Numerical geometry tolerance, not a manufacturing allowance.
 HINT = "可能为金属化半孔；确认工艺后使用 --process-option castellated 进行专用复核。"
 
 
+# Exact wording preserved in c244/guide-castellated-visible.txt and HTML snapshot.
+CNC_SOURCE = "https://www.jlc.com/portal/server_guide_4068.html"
+CNC_QUOTE = "半孔边不可做V割成形（因为V割会拉铜丝，造成孔内无铜），一定要锣空（CNC）成形。"
+INHERITED_OPTION = "DFM_PROCESS_OPTION"
+
+
+def _replace_checker(old, new):
+    """Include pre-imported aliases, plus aliases imported during this scope."""
+    for name, module in list(sys.modules.items()):
+        if name.startswith("dfm_agent.") and module is not None:
+            for attr, value in list(vars(module).items()):
+                if value is old:
+                    setattr(module, attr, new)
+
+
 @contextmanager
-def castellated_policy(enabled=False):
+def castellated_policy(enabled=False, *, inherit=False):
+    """Bound the shared checker adapter to a CLI/workflow invocation.
+
+    The legacy engine has no post-check hook. Adapt its imported aliases here,
+    leaving engine/fix/writer source unchanged. ContextVar controls the policy;
+    aliases and incremental methods are restored even after failure. Half-hole
+    checks depend on all neighboring holes and retained copper, so opt-in uses
+    full-board safety rechecks rather than incomplete local rule subsets.
+    """
+    from ..fix.incremental import IncrementalCheck
+    from . import engine
+
     token = process_option.set(enabled)
+    previous = os.environ.get(INHERITED_OPTION)
+    if inherit:
+        if enabled:
+            os.environ[INHERITED_OPTION] = "castellated"
+        else:
+            os.environ.pop(INHERITED_OPTION, None)
+    original = engine.check
+    installed = not getattr(original, "_castellated_adapter", False)
+    methods = {}
+
+    @wraps(original)
+    def checked(board, *args, **kwargs):
+        result = original(board, *args, **kwargs)
+        if "violations" not in result or not candidates(board):
+            return result
+        path = args[0] if args else kwargs.get("rules_path")
+        _, selected = engine.load_rules(
+            path, result["layers"], result["copper"], result["profile"], result["edge"], result["process"]
+        )
+        result["violations"] = process_violations(
+            board, result["violations"], {r["kind"]: r for r in selected}, result["process"], result["edge"]
+        )
+        return result
+
+    def full_recheck(method):
+        @wraps(method)
+        def recheck(self, *args, **kwargs):
+            # recheck(before, candidate, current, target); other methods take
+            # (candidate, current, target). Preserve keyword-call compatibility.
+            candidate = kwargs["candidate"] if "candidate" in kwargs else args[
+                1 if method.__name__ == "recheck" else 0]
+            if (process_option.get() or self.args[4] == "vcut") and candidates(candidate):
+                return engine.check(candidate, *self.args)["violations"]
+            return method(self, *args, **kwargs)
+        return recheck
+
     try:
+        if installed:
+            checked._castellated_adapter = True
+            _replace_checker(original, checked)
+            for name in ("recheck", "recheck_text", "recheck_silk_move"):
+                methods[name] = getattr(IncrementalCheck, name)
+                setattr(IncrementalCheck, name, full_recheck(methods[name]))
         yield
     finally:
+        if installed:
+            _replace_checker(checked, original)
+            for name, method in methods.items():
+                setattr(IncrementalCheck, name, method)
+        if inherit:
+            if previous is None:
+                os.environ.pop(INHERITED_OPTION, None)
+            else:
+                os.environ[INHERITED_OPTION] = previous
         process_option.reset(token)
 
 
@@ -66,11 +146,12 @@ def candidates(board):
     return result
 
 
-def process_violations(board, violations, rules, process="standard"):
+def process_violations(board, violations, rules, process="standard", edge="cnc"):
     """Annotate defaults; opt-in replaces only proven, eligible half-hole checks.
 
-    Called before classification so all nested engine users share the same
-    policy. No input geometry, copper or drill records are modified.
+    Used by the shared checker adapter and the CLI's tier-filtered view.
+    Repeated processing refreshes dedicated entries without duplicating them.
+    No input geometry, copper or drill records are modified.
     """
     found = candidates(board)
     definition = rules.get("drill_edge", {}).get("castellated", {})
@@ -79,18 +160,32 @@ def process_violations(board, violations, rules, process="standard"):
     enabled = process_option.get()
     rings = _outline_rings(board.board_outline)
     eligible = {key for key, row in found.items()
-                if minimum is not None and 2 * row["radius"] >= minimum - TOLERANCE
+                if edge == "cnc" and minimum is not None and 2 * row["radius"] >= minimum - TOLERANCE
                 and (_inside(getattr(row["pad"], "hole_xy", row["pad"].xy), rings)
                      or _point_segment(getattr(row["pad"], "hole_xy", row["pad"].xy), *row["edge"]) <= TOLERANCE)}
     replaced = {"drill_to_board_edge", "min_pth_annular_ring"}
     result = []
     for item in violations:
+        if item["rule_id"] in {"castellated_hole_review", "castellated_requires_cnc"}:
+            continue
         key = item.get("object")
         if item["rule_id"] in replaced and key in found:
             if enabled and key in eligible:
                 continue
             item["hint"] = HINT
         result.append(item)
+    if edge == "vcut":
+        for key, row in found.items():
+            result.append(dict(
+                rule_id="castellated_requires_cnc", object=key, location=row["pad"].xy,
+                severity="error", tier="process_incompatible", source=CNC_SOURCE,
+                source_quote=CNC_QUOTE, edge_segment_mm=row["edge"],
+                measured_mm=None, threshold_mm=None, limit=None, limit_mm=None,
+                limit_source_url=CNC_SOURCE,
+                message="识别到半孔候选，但 --edge vcut 与半孔边成形要求冲突；请确认半孔边采用 CNC。",
+                consequence="V割会拉铜丝，造成孔内无铜；普通孔检查继续保留。",
+                approximation="全板 edge 选项不能表达逐边工艺；非半孔边可V割，需核对拼板。",
+            ))
     if not enabled:
         return result
     for key, row in found.items():
@@ -125,6 +220,8 @@ def process_violations(board, violations, rules, process="standard"):
         result.append(dict(
             rule_id="castellated_hole_review", object=key, location=pad.xy,
             severity="warning", tier="process_review", source=definition.get("source_url"),
+            measured_mm=None, threshold_mm=None, limit=None, limit_mm=None, limit_source_url=None,
+            consequence="半孔需厂家专用工艺及人工复核，几何检查不等于制造验收通过。",
             message="半孔专用工艺复核；几何识别不等于已选择厂家半孔工艺或制造验收通过。",
             geometry_model="capsule spine on/crossing closed outer board edge",
             hole_spine_mm=[a, b], hole_diameter_mm=2 * radius, edge_segment_mm=row["edge"],
