@@ -12,7 +12,8 @@ bash scripts/judge_demo.sh
 
 脚本在仓库外生成演示工程、修复副本和报告，打开输出路径中的 `report.html` 即可查看。[Windows 与详细步骤](docs/quickstart.md)
 
-- **真实板端到端**：8 个公开开源工程离线违规 1398→481，903 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
+- **真实板端到端**：8 个公开开源工程离线违规 1402→487，901 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
+- 第二轮公开工程实测：9 个工程 12 块 PCB，check 759 → 试算剩余 356，见[逐工程报告](docs/field-test-2.md)。
 - **演示板默认 4→2，人工确认位移后 4→0**：原创合成工程完成检查、修复副本及复检；剩余两项默认只建议位移，用户确认后可用 `--accept-moves` 接受；[演示证据](docs/judging.md#3-分钟体验路径)。
 - **两级阈值**：推荐值与加工极限分开；实板 10 块 PCB 共 1393 条，低于极限 217 条、仅低于推荐或无独立极限依据 1176 条；[分级记录](docs/field-test.md#两级阈值实板复跑2026-12-05)。
 - **受控基准**：12 条规则、900 个样本，FP=0、FN=0；这是受控样本的条件准确度，不代表生产板准确率或制造良率；[基准存档](docs/accuracy.md)。
@@ -290,7 +291,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 丝印尺寸与出板修复、安全 gate 及副本写回 | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk.py`；[名单与机制](docs/fix.md)，`min_silk_width` / `min_silk_height` / `silk_outside_board`；拒绝新增违规、结束整板审计，三种格式重解析复检；本次未重跑此专项 |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（22 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
 | 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次仅同步文档，未重跑 |
-| 人工确认位移 `--accept-moves` | 离线已验证，桌面DRC待验证 | `python -m dfm_agent try --accept-moves`：合成演示 **4→0**（默认 **4→2**）；`python -m pytest -q tests/test_fix_accept_moves.py tests/test_fix_clearance_moves.py`，见[确认位移测试](tests/test_fix_accept_moves.py)、[间距位移测试](tests/test_fix_clearance_moves.py)及[闸门说明](docs/fix.md#人工确认建议位移---accept-moves)；实板：8 个公开工程全量统计（commit `273174e`）默认修复后 **481**，确认位移后 **478**，被闸门拒绝 **0**；剩余不可计算主因：固定端点本身间距不足（04 号工程 32 条中 21+11 条），保持端点的 jog 无法解决，需人工调整封装/布线；复现：`python scripts/field_fix_report.py <工程目录> --jobs 3 --accept-moves -o <输出>.md`（需外部工程） |
+| 人工确认位移 `--accept-moves` | 离线已验证，桌面DRC待验证 | `python -m dfm_agent try --accept-moves`：合成演示 **4→0**（默认 **4→2**）；`python -m pytest -q tests/test_fix_accept_moves.py tests/test_fix_clearance_moves.py`，见[确认位移测试](tests/test_fix_accept_moves.py)、[间距位移测试](tests/test_fix_clearance_moves.py)及[闸门说明](docs/fix.md#人工确认建议位移---accept-moves)；实板：8 个公开工程全量统计（commit `c234e51`）默认修复后 **487**，确认位移后 **484**，被闸门拒绝 **0**；剩余不可计算主因：固定端点本身间距不足（04 号工程 32 条中 21+11 条），保持端点的 jog 无法解决，需人工调整封装/布线；复现：`python scripts/field_fix_report.py <工程目录> --jobs 4 --accept-moves -o <输出>.md`（需外部工程） |
 | 解析器畸形输入健壮性 | 已验证 | `python -m pytest -q tests/test_parser_robustness.py`；[健壮性回归](tests/test_parser_robustness.py)：12 个崩溃场景、6 类异常转为中文 `ProjectError`，CLI 退出码 **2**；限所列畸形输入，不代表任意输入均兼容；本次未重跑 |
 | HTML 报告展示建议位移 | 已验证 | `python -m pytest -q tests/test_report_html_suggestions.py`；[报告回归](tests/test_report_html_suggestions.py)、[展示与状态说明](docs/report.md)：展示建议 Δx / Δy、不可计算原因及确认/拒绝状态，缺少写回与复检证据不标为已应用；本次未重跑 |
 | 丝印文字平移 `silk_move`（保守闸门） | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk_move.py`；[平移回归](tests/test_fix_silk_move.py)、[闸门与指定实板记录](docs/fix.md#丝印焊盘重叠的保守文字平移2026-12-05)；实板复现：`python scripts/field_fix_report.py /workspace/work/fieldtest --boards 01 --output /tmp/dfm-field-silk-01.md`（需外部工程）；01 号工程的 **8 项 `silk_pad_overlap` 全部仍转人工**，板框缺失或包含多轮廓/挖孔，无法证明安全平移；本次未重跑 |
@@ -315,7 +316,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 旧版 `.epro` 有限离线副本写回 | 离线已验证，桌面DRC待验证 | [旧版写回机制与实板结果](docs/fix.md#任务-b旧版-epro-离线写回2026-12-05)、[本轮汇总](docs/field-fix.md)；仅 VIA 外径、STRING / 可见 ATTR 丝印尺寸；无安全可写动作时不生成副本 |
 | `.eprj3` 整目录副本写回（`40d162c`） | 部分验证 | [写回测试](tests/test_writer_eprj3.py)：`test_eprj3_writeback_copies_folder_and_changes_only_target_scalars`、`test_fix_cli_dispatches_folder_project_writeback`；原件和其他文件不变，历史测试覆盖线宽/过孔外径；现另有[丝印尺寸/坐标回归](tests/test_fix_silk.py)，重解析复检；官方格式校验为客户端存在时的条件分支，桌面重开未完成 |
 | 增量安全闸门与结束时全板审计 | 已验证 | [增量测试](tests/test_fix_incremental.py)；外部样例缺失时对应测试会跳过 |
-| 8 个公开开源工程端到端检查、写回副本与复检 | 离线已验证，桌面DRC待验证 | [逐工程报告](docs/field-fix.md)、[安全闸门](docs/fix.md)：1398→481，903 项成功写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；无安全动作且未生成副本时沿用原检查计数，不算副本复检 |
+| 8 个公开开源工程端到端检查、写回副本与复检 | 离线已验证，桌面DRC待验证 | [逐工程报告](docs/field-fix.md)、[安全闸门](docs/fix.md)：1402→487，901 项成功写回并经副本复检确认，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；无安全动作且未生成副本时沿用原检查计数，不算副本复检 |
 | BOM 提取与本地快照检查 | 已验证 | [BOM 测试](tests/test_bom.py)、[演示快照](data/jlc_parts_snapshot.csv)；非实时库存或报价 |
 | 中文 Agent、离线模板和模型工具循环 | 已验证 | [Agent 测试](tests/test_agent.py)；本地 HTTP mock / Fake，不代表真实厂商兼容 |
 | SVG、HTML 与修复前后对比（`ef4eca7`） | 已验证 | [预览测试](tests/test_render.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)；独立复检、前后值、并排板图，非手机实机验证 |
@@ -328,7 +329,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | Python CI 远端矩阵与本地质量检查 | 部分验证 | [CI 配置](.github/workflows/ci.yml)、[本地脚本](scripts/ci_local.sh)、[ruff 配置](pyproject.toml)；本地通过不等于远端矩阵验收 |
 | 至少两家模型实测兼容 | 待外部key | [客户端](dfm_agent/agent/client.py)、[Agent 说明](docs/agent.md)；Codex / gpt-6.1-sol 两份记录属同一模型厂商，不算多厂商兼容；四家官方端点预设与 mock 均不计实测厂商 |
 | 十类变异基准 P/R/F1 与修复复检通过率（`c315d12`） | 已验证 | [存档结果](benchmarks/results.json)、[基准测试](tests/test_benchmark.py)；标注范围内各 100%，插件孔修复 33.3%，不代表全板准确率 |
-| 真实工程准确率/召回率、自动修复≥90%与原生 DRC 零新增 | 部分验证；离线已验证，桌面DRC待验证 | [本轮实板证据](docs/field-fix.md)、[修复边界](docs/fix.md)：1398→481、903 项写回复检确认；不代表达到自动修复≥90%或原生 DRC 零新增，尚无真实缺陷盲审，完整指标未验收 |
+| 真实工程准确率/召回率、自动修复≥90%与原生 DRC 零新增 | 部分验证；离线已验证，桌面DRC待验证 | [本轮实板证据](docs/field-fix.md)、[修复边界](docs/fix.md)：1402→487、901 项写回复检确认；不代表达到自动修复≥90%或原生 DRC 零新增，尚无真实缺陷盲审，完整指标未验收 |
 | BOM 分类≥95%、报告修复可追溯率100% | 部分验证 | [BOM 测试](tests/test_bom.py)、[报告测试](tests/test_report_html.py)；功能已有，完整标注和字段审计未开展 |
 | Agent 成功率≥90%、故障自动恢复率≥90% | 部分验证 | [协议及错误分支测试](tests/test_agent.py)、[目标](docs/design.md)；固定任务集和故障成功率未统计 |
 | ≤500 元件检查+导出≤5分钟 | 部分验证 | [纯检查计时](docs/benchmark.md)、[目标](docs/design.md)；含导出的完整链路未验收 |
