@@ -22,8 +22,10 @@ from tempfile import TemporaryDirectory
 from dfm_agent.cli import stats
 from dfm_agent.fix import apply_plan, plan
 from dfm_agent.fix.accept_moves import selection
+from dfm_agent.manual_guide import build_guide, render_markdown
 from dfm_agent.models import Board
 from dfm_agent.parser import parse, parse_all
+from dfm_agent.parser.common import select_boards
 from dfm_agent.render import render_svg
 from dfm_agent.report_html import create_report
 from dfm_agent.rules.engine import check
@@ -51,6 +53,15 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
         )
     if name == "dfm_check":
         properties["tier"] = {"type": "string", "enum": ["all", "limit"], "default": "all"}
+    if name == "dfm_manual_guide":
+        properties.update(
+            pcb={"type": "string", "description": "PCB 名称或从 1 开始的序号；省略时逐板生成"},
+            accept_moves={
+                "type": "boolean", "default": False,
+                "description": "仅在内存试算已由用户确认的全部建议位移；不写回工程。",
+            },
+            format={"type": "string", "enum": ["md", "json"], "default": "json"},
+        )
     if name == "dfm_fix_apply_copy":
         properties["accept_moves"] = {
             "anyOf": [
@@ -110,6 +121,12 @@ TOOLS = [
         "需用户明确确认后才可传入 accept_moves。",
         output=True,
         copy=True,
+    ),
+    _tool(
+        "dfm_manual_guide",
+        "Read-only manual repair checklist for violations remaining after automatic fixes. "
+        "复用 guide 的内存试算，返回分类汇总、对象定位和人工操作步骤；不写入任何文件。",
+        rules=False,
     ),
     _tool(
         "dfm_render_svg", "Write a new SVG with DFM violation markers in the designated output directory.", output=True
@@ -290,6 +307,10 @@ class Server:
         for key, value in args.items():
             spec = schema["properties"][key]
             if key == "accept_moves":
+                if spec.get("type") == "boolean":
+                    if not isinstance(value, bool):
+                        raise RpcError(-32602, "accept_moves must be a boolean")
+                    continue
                 if not (
                     isinstance(value, bool)
                     or (isinstance(value, list) and all(isinstance(item, str) for item in value))
@@ -305,6 +326,18 @@ class Server:
             if "enum" in spec and value not in spec["enum"]:
                 raise RpcError(-32602, f"invalid {key}")
 
+    def manual_guide(self, project, pcb=None, accept_moves=False):
+        if project.suffix.lower() == ".json":
+            board = Board.from_json(project)
+            board.pcb_name, board.pcb_index = project.stem, 1
+            boards = select_boards([board], pcb)
+        else:
+            boards = parse_all(project, pcb)
+        # Match CLI guide semantics: None means no confirmed moves. In
+        # particular, its Markdown renderer treats any non-None as confirmed.
+        guides = [build_guide(board, accept_moves=True if accept_moves else None) for board in boards]
+        return {"source": str(project), "pcbs": guides, "total": sum(g["total"] for g in guides)}
+
     def call(self, name, args):
         self._arguments(name, args)
         try:
@@ -313,13 +346,15 @@ class Server:
             if name in ("dfm_render_svg", "dfm_report_html"):
                 output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
             options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
-            if name == "dfm_fix_apply_copy":
+            if name == "dfm_manual_guide":
+                data = self.manual_guide(project, args.get("pcb"), args.get("accept_moves", False))
+            elif name == "dfm_fix_apply_copy":
                 data = self.fix_apply_copy(
                     project, args["output"], options, accept_moves=args.get("accept_moves", False)
                 )
             else:
                 board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
-            if name == "dfm_fix_apply_copy":
+            if name in ("dfm_fix_apply_copy", "dfm_manual_guide"):
                 pass
             elif name == "dfm_stats":
                 data = stats(board)
@@ -363,8 +398,11 @@ class Server:
                 }
             # Also validates finite numeric output before building a response.
             text = json.dumps(data, ensure_ascii=False, allow_nan=False)
+            content = text
+            if name == "dfm_manual_guide" and args.get("format", "json") == "md":
+                content = "\n".join(render_markdown(g) for g in data["pcbs"])
             return {
-                "content": [{"type": "text", "text": text}],
+                "content": [{"type": "text", "text": content}],
                 "structuredContent": json.loads(text),
                 "isError": False,
             }

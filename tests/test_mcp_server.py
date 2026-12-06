@@ -1,5 +1,6 @@
 """Real stdio subprocess integration, protocol recovery and filesystem boundaries."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -17,6 +18,7 @@ from dfm_agent.fix import plan
 from dfm_agent.mcp_server import MAX_MESSAGE_BYTES, PROTOCOL_VERSION, Server
 from dfm_agent.models import Board
 from dfm_agent.parser import parse_all
+from dfm_agent.quickstart import generate_demo, generate_demo_eprj3
 from dfm_agent.rules.engine import check
 from tests.test_parser_eprj3 import make_eprj3_dfm_fixture
 from tests.test_writer_eprj2 import make_mixed_project
@@ -135,12 +137,13 @@ def test_initialize_list_check_bad_board(session):
     assert init["capabilities"] == {"tools": {"listChanged": False}}
     assert init["serverInfo"]["name"] == "dfm-agent"
     tools = client.request("tools/list")["result"]["tools"]
-    assert len(tools) == 6
+    assert len(tools) == 7
     assert {t["name"] for t in tools} == {
         "dfm_stats",
         "dfm_check",
         "dfm_fix_plan",
         "dfm_fix_apply_copy",
+        "dfm_manual_guide",
         "dfm_render_svg",
         "dfm_report_html",
     }
@@ -151,6 +154,15 @@ def test_initialize_list_check_bad_board(session):
             assert tool["inputSchema"]["required"] == ["project", "output"]
             assert tool["annotations"]["readOnlyHint"] is False
             assert tool["annotations"]["idempotentHint"] is False
+        if tool["name"] == "dfm_manual_guide":
+            schema = tool["inputSchema"]
+            assert schema["required"] == ["project"]
+            assert set(schema["properties"]) == {"project", "pcb", "accept_moves", "format"}
+            assert schema["properties"]["accept_moves"]["type"] == "boolean"
+            assert schema["properties"]["accept_moves"]["default"] is False
+            assert schema["properties"]["format"]["default"] == "json"
+            assert tool["annotations"]["readOnlyHint"] is True
+            assert tool["annotations"]["idempotentHint"] is True
     result = value(client.call("dfm_check", project=board.name, profile="2layer", edge="cnc"))
     expected = json.loads(json.dumps(check(Board.from_json(board), profile="2layer", edge="cnc")))
     expected["tier_counts"] = {
@@ -163,6 +175,80 @@ def test_initialize_list_check_bad_board(session):
     assert {"min_track_width", "min_clearance", "min_via_annular_ring"} <= findings.keys()
     assert findings["min_track_width"]["measured_mm"] == pytest.approx(0.08)
     assert board.read_bytes() == before
+    assert not output.exists()
+
+
+def project_sha(path):
+    files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
+    return {str(p.relative_to(path.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+@pytest.mark.parametrize("generator,suffix", [(generate_demo, ".eprj2"), (generate_demo_eprj3, ".eprj3")])
+def test_manual_guide_demo_json_markdown_and_read_only(session, generator, suffix):
+    client, root, output, _ = session
+    source = generator(root / ("demo" + suffix))
+    before = project_sha(source)
+    entries = sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+    client.initialize()
+    data = value(client.call("dfm_manual_guide", project=source.name))
+    assert data["source"] == str(source)
+    assert data["total"] == 2 and len(data["pcbs"]) == 1
+    guide = data["pcbs"][0]
+    assert guide["violations_before"] == 4 and guide["total"] == 2
+    assert guide["summary"]["categories"] == {"copper_to_board_edge": 1, "drill_to_board_edge": 1}
+    assert sum(row["count"] for row in guide["summary"]["workload_order"]) == 2
+    assert all(item["objects"] and item["manual_steps"] for item in guide["items"])
+    assert value(client.call("dfm_manual_guide", project=source.name, format="json",
+                             pcb="1", accept_moves=False)) == data
+    md = client.call("dfm_manual_guide", project=source.name, format="md")["result"]
+    assert md["isError"] is False and md["structuredContent"] == data
+    assert "# 人工修复清单" in md["content"][0]["text"]
+    assert "## 按类别汇总" in md["content"][0]["text"]
+    assert "已人工确认" not in md["content"][0]["text"]
+    accepted = value(client.call("dfm_manual_guide", project=source.name, accept_moves=True))
+    assert accepted["total"] == 0
+    assert "找不到 PCB" in rejected(client.call("dfm_manual_guide", project=source.name, pcb="99"))
+    assert project_sha(source) == before
+    assert sorted(str(p.relative_to(root)) for p in root.rglob("*")) == entries
+    assert not output.exists()
+
+
+def test_manual_guide_multiple_pcbs_and_selection(session):
+    client, root, _, _ = session
+    source = generate_demo(root / "multi.eprj2")
+    with sqlite3.connect(source) as db:
+        db.execute("INSERT INTO documents SELECT 'second', docType, '第二块', dataStr FROM documents")
+    before = project_sha(source)
+    client.initialize()
+    data = value(client.call("dfm_manual_guide", project=source.name))
+    assert data["total"] == 4 and len(data["pcbs"]) == 2
+    by_name = value(client.call("dfm_manual_guide", project=source.name, pcb="第二块"))
+    assert by_name["total"] == 2 and by_name["pcbs"][0]["pcb"] == "第二块"
+    assert value(client.call("dfm_manual_guide", project=source.name, pcb="2")) == by_name
+    assert project_sha(source) == before
+
+
+def test_manual_guide_board_json(session):
+    client, _, output, board = session
+    before = project_sha(board)
+    client.initialize()
+    data = value(client.call("dfm_manual_guide", project=board.name, pcb=board.stem))
+    assert data["pcbs"][0]["pcb"] == board.stem
+    assert data["total"] == sum(data["pcbs"][0]["summary"]["categories"].values())
+    assert project_sha(board) == before
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("arguments", [
+    {"accept_moves": []}, {"accept_moves": "true"}, {"accept_moves": 1},
+    {"format": "html"}, {"pcb": 1}, {"pcb": ""}, {"output": "guide.md"},
+    {"profile": "2layer"},
+])
+def test_manual_guide_invalid_arguments(session, arguments):
+    client, _, output, board = session
+    client.initialize()
+    reply = client.call("dfm_manual_guide", project=board.name, **arguments)
+    assert reply["error"]["code"] == -32602
     assert not output.exists()
 
 

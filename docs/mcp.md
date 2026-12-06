@@ -46,7 +46,7 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
 `dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能说成违规必改。
 `profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
-除 stats 外，其他工具均接受这两个参数。
+除 `dfm_stats`、`dfm_manual_guide` 外，其他工具均接受这两个参数。
 
 | 工具 | 额外参数 | 返回 |
 | --- | --- | --- |
@@ -54,10 +54,12 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 | `dfm_check` | `profile`、`edge`、`tier` | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度 |
 | `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
 | `dfm_fix_apply_copy` | 必填 `output`；profile/edge；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
+| `dfm_manual_guide` | 可选 `pcb`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json | 自动修复试算后剩余违规的分类汇总与人工操作清单；只读 |
 | `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |
 | `dfm_report_html` | 必填 `output`；profile/edge | 新 HTML 的绝对路径、字节数、source |
 
-成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`。
+成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`；
+`dfm_manual_guide` 的 `format=md` 将文本改为 Markdown，仍保留 JSON `structuredContent`。
 `dfm_fix_plan` 不写回、不导出修改后的工程；`applied` 仅代表内存试算通过。
 `dfm_fix_apply_copy` 仅支持 `.eprj2` / `.epro2` 文件与 `.eprj3` 工程目录，输出须与输入
 同后缀。它调用现有 writer，将安全动作写入全新副本并重新解析、离线复检所有 PCB。
@@ -69,6 +71,21 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成，不自动查找邻近 BOM，
 也不调用模型；页面标注快照来源名，工具返回的 `source` 才是原始工程绝对路径。
 原生 DRC、BOM 与实时库存不在 MCP 工具范围内。
+
+### 自动修复后的人工清单
+
+自动修复后仍有剩余违规时，调用 `dfm_manual_guide` 生成给用户的人工清单。
+已有修复副本时，`project` 使用副本路径；只做 dry-run 时可使用源工程，并说明清单基于内存试算。
+例如：`{"project":"fixed-001.eprj3","pcb":"1","format":"json"}`。
+`pcb` 接受名称或从 1 开始的序号（字符串），省略时逐板生成；Board JSON 同样支持选择。
+工具复用 CLI `dfm-agent guide` 的 `build_guide` / `render_markdown`，采用相同的自动层数
+profile 与默认工艺；不接受 profile/edge 覆盖。JSON 返回 `source`、`pcbs` 和剩余总数
+`total`，各 PCB 含 `summary.categories`、`summary.workload_order`、对象定位、不能自动修复
+的原因与 `manual_steps`。`format=md` 可直接向用户展示中文分类表与逐条操作步骤。
+
+`accept_moves=false` 默认不接受建议位移；仅在用户已明确确认全部建议位移后传 true，
+清单会列出确认位移试算后的剩余项。此工具仅内存试算，不写回任何文件、不创建输出目录，
+无需 `output` 参数。人工处理完成后应重新检查，并在编辑器中复核网络连接及原生 DRC。
 
 ### 路径安全
 
@@ -82,7 +99,7 @@ SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成�
 - 输出不得进入原始 `.eprj3` 目录；启动参数也不能指定其内部为输出目录。
   副本修复还拒绝输出等于输入、任何已存在的输出，以及输出位于输入目录内
   （文件型输入按所在目录计算，目录型输入按工程目录计算），包括其子目录。
-  目录在需要生成结果时才创建；stats/check/fix_plan 不创建输出目录。
+  目录在需要生成结果时才创建；stats/check/fix_plan/manual_guide 不创建输出目录。
 - 不提供任意 shell、SQL、原地写工程或自定义 Python 调用；参数白名单与枚举在服务端验证。
 - 这是本机路径约束，不是对恶意本机进程的操作系统沙箱。受信任的工作区应由同一用户管理；
   不应让其他进程在请求执行中替换目录。临时快照在系统临时目录创建并自动清理；
@@ -149,7 +166,7 @@ claude mcp list
 }
 ```
 
-保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看六个工具。
+保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看七个工具。
 Windows JSON 可用 `C:/...` 路径；若用反斜杠须写成 `C:\\...`。
 
 ## 调用示例与技能安装
