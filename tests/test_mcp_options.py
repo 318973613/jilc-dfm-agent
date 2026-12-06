@@ -1,0 +1,221 @@
+"""MCP options reach real workflows and remain isolated between requests."""
+
+from functools import wraps
+
+import pytest
+
+from dfm_agent import mcp_server as mcp
+from dfm_agent.models import Board
+from dfm_agent.net_identity import canonicalization, net_policy
+from dfm_agent.quickstart import generate_demo
+from dfm_agent.rules.engine import recommendation_policy, recommendation_source
+from tests.test_mcp_server import Client, value
+from tests.test_net_identity import board as identity_board
+from tests.test_recommend_source import board_with_ring
+
+POLICY_TOOLS = [name for name in mcp.TOOL_MAP if name != "dfm_stats"]
+RECOMMENDATION_TOOLS = [name for name in POLICY_TOOLS if name != "dfm_diff"]
+PROFILE_TOOLS = [name for name in POLICY_TOOLS if name not in ("dfm_diff", "dfm_manual_guide")]
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "inputs"
+    root.mkdir()
+    source = root / "demo.eprj2"
+    generate_demo(source)
+    return mcp.Server(root, tmp_path / "outputs"), source
+
+
+def arguments(name, source):
+    if name == "dfm_diff":
+        return {"old_project": source.name, "new_project": source.name}
+    args = {"project": source.name}
+    if name in ("dfm_fix_apply_copy", "dfm_render_svg", "dfm_report_html"):
+        suffix = {"dfm_fix_apply_copy": ".eprj2", "dfm_render_svg": ".svg", "dfm_report_html": ".html"}[name]
+        args["output"] = "result" + suffix
+    return args
+
+
+@pytest.mark.parametrize("name", POLICY_TOOLS)
+@pytest.mark.parametrize("policy", [{}, {"net_canonicalize": True}, {"recommend_source": "capability"},
+                                   {"net_canonicalize": False, "recommend_source": "serviceguide"}])
+def test_policies_reach_every_workflow_and_restore(project, monkeypatch, name, policy):
+    server, source = project
+    observed = []
+
+    def spy(function):
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            observed.append((canonicalization.get(), recommendation_source.get()))
+            return function(*args, **kwargs)
+        return wrapped
+
+    for symbol in ("check", "plan", "apply_plan", "write_applied_actions", "build_guide",
+                   "compare_projects", "render_svg", "create_report"):
+        monkeypatch.setattr(mcp, symbol, spy(getattr(mcp, symbol)))
+    # Incoming context must neither change omitted defaults nor leak on return.
+    with net_policy(True), recommendation_policy("capability"):
+        request_policy = {
+            key: value for key, value in policy.items()
+            if key != "recommend_source" or name != "dfm_diff"
+        }
+        result = server.call(name, {**arguments(name, source), **request_policy})
+        assert canonicalization.get() is True
+        assert recommendation_source.get() == "capability"
+    assert result["isError"] is False, result
+    expected = (request_policy.get("net_canonicalize", False), request_policy.get("recommend_source", "serviceguide"))
+    assert observed and all(item == expected for item in observed)
+    assert "strict_coverage" not in result["structuredContent"]
+    assert "gate_failed" not in result["structuredContent"]
+
+
+@pytest.mark.parametrize("name", PROFILE_TOOLS)
+@pytest.mark.parametrize("options", [{}, {"profile": "auto", "edge": "vcut", "process": "fpc"},
+                                    {"profile": "6layer", "edge": "cnc", "process": "standard"}])
+def test_rule_options_and_existing_defaults(project, monkeypatch, name, options):
+    server, source = project
+    observed = []
+
+    def spy(function):
+        @wraps(function)
+        def wrapped(*args, **kwargs):
+            observed.append({key: kwargs[key] for key in ("profile", "edge", "process")})
+            return function(*args, **kwargs)
+        return wrapped
+
+    for symbol in ("check", "plan", "apply_plan", "write_applied_actions", "build_guide", "create_report"):
+        monkeypatch.setattr(mcp, symbol, spy(getattr(mcp, symbol)))
+    result = server.call(name, {**arguments(name, source), **options})
+    assert result["isError"] is False, result
+    expected = options or {"profile": "2layer", "edge": "cnc", "process": "standard"}
+    assert observed and all(item == expected for item in observed)
+
+
+
+def test_manual_guide_preserves_cli_auto_profile_and_recommendation(project, monkeypatch):
+    server, source = project
+    observed = []
+    build = mcp.build_guide
+
+    def spy(*args, **kwargs):
+        observed.append({key: kwargs[key] for key in ("profile", "edge", "process")})
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(mcp, "build_guide", spy)
+    result = server.call("dfm_manual_guide", {"project": source.name})
+    assert result["isError"] is False
+    assert observed and all(
+        item == {"profile": "auto", "edge": "cnc", "process": "standard"} for item in observed
+    )
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("multi", [True, False])
+def test_strict_coverage_marks_gate_without_tool_error(project, monkeypatch, complete, multi):
+    server, source = project
+    boards = [Board() for _ in range(2 if multi else 1)]
+    if not complete:
+        boards[-1].parser_info = {"unknown_primitives": {"UNSUPPORTED": 1}}
+    monkeypatch.setattr(mcp, "parse_all", lambda path: boards)
+    baseline = server.call("dfm_check", {"project": source.name})
+    disabled = server.call("dfm_check", {"project": source.name, "strict_coverage": False})
+    assert baseline == disabled
+    result = server.call("dfm_check", {"project": source.name, "strict_coverage": True})
+    assert result["isError"] is False
+    data = result["structuredContent"]
+    assert data["gate_failed"] is (not complete)
+    assert data["coverage"]["complete"] is complete
+    if multi:
+        assert [p["check"]["gate_failed"] for p in data["pcbs"]] == [False, not complete]
+
+
+def test_stdio_real_strategy_effects_and_default_recovery(tmp_path):
+    identity = tmp_path / "identity.json"
+    identity_board().to_json(identity)
+    ring = tmp_path / "ring.json"
+    board_with_ring(.22).to_json(ring)
+    original = identity.read_bytes(), ring.read_bytes()
+    client = Client(tmp_path, tmp_path / "outputs")
+    try:
+        client.initialize()
+        base = value(client.call("dfm_check", project=identity.name))
+        assert base["violations"]
+        assert not value(client.call("dfm_check", project=identity.name, net_canonicalize=True))["violations"]
+        assert value(client.call("dfm_check", project=identity.name)) == base
+        base = value(client.call("dfm_check", project=ring.name, profile="4layer"))
+        assert base["violations"]
+        assert not value(client.call("dfm_check", project=ring.name, profile="4layer",
+                                     recommend_source="capability"))["violations"]
+        assert value(client.call("dfm_check", project=ring.name, profile="4layer")) == base
+    finally:
+        client.close()
+    assert original == (identity.read_bytes(), ring.read_bytes())
+
+
+@pytest.mark.parametrize("name,key,bad", [(name, key, bad) for name in POLICY_TOOLS for key, bad in
+    (("net_canonicalize", "true"), ("net_canonicalize", 1))] +
+    [(name, key, bad) for name in RECOMMENDATION_TOOLS for key, bad in
+    (("recommend_source", "other"), ("recommend_source", None))])
+def test_invalid_policy_is_rpc_error(project, name, key, bad):
+    server, source = project
+    with pytest.raises(mcp.RpcError) as error:
+        server.call(name, {**arguments(name, source), key: bad})
+    assert error.value.code == -32602
+    assert not server.output_dir.exists()
+
+
+@pytest.mark.parametrize("bad", ["false", 0, None, []])
+def test_strict_coverage_requires_boolean(project, bad):
+    server, source = project
+    with pytest.raises(mcp.RpcError) as error:
+        server.call("dfm_check", {"project": source.name, "strict_coverage": bad})
+    assert error.value.code == -32602
+
+
+def test_schema_matches_defaults_and_tool_boundaries():
+    for name in POLICY_TOOLS:
+        schema = mcp.TOOL_MAP[name]["inputSchema"]
+        props = schema["properties"]
+        policy_props = {**props, **schema.get("patternProperties", {})}
+        net_schema = policy_props.get("net_canonicalize", policy_props.get("^net_canonicalize$"))
+        assert net_schema == {"type": "boolean", "default": False}
+        if name in RECOMMENDATION_TOOLS:
+            recommend_schema = policy_props.get("recommend_source", policy_props.get("^recommend_source$"))
+            assert recommend_schema["default"] == "serviceguide"
+            assert recommend_schema["enum"] == ["serviceguide", "capability"]
+        else:
+            assert "recommend_source" not in props
+        assert ("strict_coverage" in props) is (name == "dfm_check")
+        if name in PROFILE_TOOLS:
+            assert props["profile"]["default"] == "2layer"
+            assert props["edge"]["default"] == "cnc"
+            assert props["process"]["default"] == "standard"
+        elif name == "dfm_manual_guide":
+            assert "profile" not in props and "edge" not in props and "process" not in props
+        assert "net_canonicalize" not in schema["required"]
+        assert not set(("recommend_source", "strict_coverage")) & set(schema["required"])
+    assert set(mcp.TOOL_MAP["dfm_stats"]["inputSchema"]["properties"]) == {"project"}
+    diff = mcp.TOOL_MAP["dfm_diff"]["inputSchema"]
+    assert set(diff["properties"]) == {"old_project", "new_project", "pcb", "format"}
+    assert "^net_canonicalize$" in diff["patternProperties"]
+    guide = mcp.TOOL_MAP["dfm_manual_guide"]["inputSchema"]
+    assert "^net_canonicalize$" in guide["patternProperties"]
+    assert "^recommend_source$" in guide["patternProperties"]
+
+
+def test_policy_restored_after_tool_failure(project, monkeypatch):
+    server, source = project
+
+    def fail(*args, **kwargs):
+        assert canonicalization.get() is True
+        assert recommendation_source.get() == "capability"
+        raise ValueError("deliberate failure")
+
+    monkeypatch.setattr(mcp, "check", fail)
+    with net_policy(False), recommendation_policy("serviceguide"):
+        result = server.call("dfm_check", {"project": source.name, "net_canonicalize": True,
+                                           "recommend_source": "capability"})
+        assert result["isError"] is True
+        assert canonicalization.get() is False
+        assert recommendation_source.get() == "serviceguide"

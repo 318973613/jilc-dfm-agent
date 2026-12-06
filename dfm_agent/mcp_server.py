@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import sys
 from contextlib import redirect_stdout
@@ -26,11 +27,13 @@ from dfm_agent.fix import apply_plan, plan
 from dfm_agent.fix.accept_moves import selection
 from dfm_agent.manual_guide import build_guide, render_markdown
 from dfm_agent.models import Board
+from dfm_agent.net_identity import net_policy
 from dfm_agent.parser import parse, parse_all
 from dfm_agent.parser.common import select_boards
 from dfm_agent.render import render_svg
 from dfm_agent.report_coverage import check_with_coverage as check
 from dfm_agent.report_html import create_report
+from dfm_agent.rules.engine import recommendation_policy
 from dfm_agent.writer import write_applied_actions
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -59,10 +62,29 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
         required = ["project"]
     if rules:
         properties.update(
-            profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
+            profile={"type": "string", "enum": ["auto", "2layer", "4layer", "6layer"],
+                     "default": "auto" if name == "dfm_manual_guide" else "2layer"},
             edge={"type": "string", "enum": ["cnc", "vcut"], "default": "cnc"},
+            process={"type": "string", "enum": ["standard", "fpc"], "default": "standard"},
         )
+    if name != "dfm_stats":
+        properties["net_canonicalize"] = {"type": "boolean", "default": False}
+        if name != "dfm_diff":
+            properties["recommend_source"] = {
+                "type": "string", "enum": ["serviceguide", "capability"], "default": "serviceguide"
+            }
+    pattern_properties = {}
+    if name in ("dfm_diff", "dfm_manual_guide"):
+        # Preserve each tool's legacy flat parameter list while exposing applicable
+        # CLI policies through standard JSON Schema patternProperties.
+        pattern_properties["^net_canonicalize$"] = properties.pop("net_canonicalize")
+        if name == "dfm_manual_guide":
+            pattern_properties["^recommend_source$"] = properties.pop("recommend_source")
     if name == "dfm_check":
+        properties["strict_coverage"] = {
+            "type": "boolean", "default": False,
+            "description": "覆盖不完整时返回 gate_failed=true；仍为成功的工具调用。",
+        }
         properties["tier"] = {"type": "string", "enum": ["all", "limit"], "default": "all"}
     if name == "dfm_manual_guide":
         properties.update(
@@ -105,6 +127,7 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
             "properties": properties,
             "required": required,
             "additionalProperties": False,
+            **({"patternProperties": pattern_properties} if pattern_properties else {}),
         },
         "annotations": {
             "readOnlyHint": not output,
@@ -319,10 +342,17 @@ class Server:
         schema = TOOL_MAP[name]["inputSchema"]
         if not isinstance(args, dict):
             raise RpcError(-32602, "arguments must be an object")
-        if set(args) - set(schema["properties"]) or not set(schema["required"]) <= set(args):
+        patterns = [(re.compile(pattern), spec) for pattern, spec in schema.get("patternProperties", {}).items()]
+        if (
+            any(key not in schema["properties"] and not any(pattern.fullmatch(key) for pattern, _ in patterns)
+                for key in args)
+            or not set(schema["required"]) <= set(args)
+        ):
             raise RpcError(-32602, "missing or unknown tool arguments")
         for key, value in args.items():
-            spec = schema["properties"][key]
+            spec = schema["properties"].get(key)
+            if spec is None:
+                spec = next(spec for pattern, spec in patterns if pattern.fullmatch(key))
             if key == "accept_moves":
                 if spec.get("type") == "boolean":
                     if not isinstance(value, bool):
@@ -338,12 +368,16 @@ class Server:
                 except ValueError as exc:
                     raise RpcError(-32602, str(exc)) from exc
                 continue
+            if spec.get("type") == "boolean":
+                if not isinstance(value, bool):
+                    raise RpcError(-32602, f"{key} must be a boolean")
+                continue
             if not isinstance(value, str) or not value.strip() or "\x00" in value:
                 raise RpcError(-32602, f"{key} must be a nonempty string")
             if "enum" in spec and value not in spec["enum"]:
                 raise RpcError(-32602, f"invalid {key}")
 
-    def manual_guide(self, project, pcb=None, accept_moves=False):
+    def manual_guide(self, project, pcb=None, accept_moves=False, **options):
         if project.suffix.lower() == ".json":
             board = Board.from_json(project)
             board.pcb_name, board.pcb_index = project.stem, 1
@@ -352,11 +386,19 @@ class Server:
             boards = parse_all(project, pcb)
         # Match CLI guide semantics: None means no confirmed moves. In
         # particular, its Markdown renderer treats any non-None as confirmed.
-        guides = [build_guide(board, accept_moves=True if accept_moves else None) for board in boards]
+        guides = [build_guide(board, accept_moves=True if accept_moves else None, **options) for board in boards]
         return {"source": str(project), "pcbs": guides, "total": sum(g["total"] for g in guides)}
 
     def call(self, name, args):
         self._arguments(name, args)
+        # Scope both policies across parsing, planning, verification and writing.
+        # Reset even on tool failure so a long-lived server cannot leak options.
+        with net_policy(args.get("net_canonicalize", False)), recommendation_policy(
+            args.get("recommend_source", "serviceguide")
+        ):
+            return self._call(name, args)
+
+    def _call(self, name, args):
         try:
             if name == "dfm_diff":
                 old_project = self.input_path(args["old_project"])
@@ -373,9 +415,13 @@ class Server:
             output = None
             if name in ("dfm_render_svg", "dfm_report_html"):
                 output = self.output_path(args["output"], project, ".svg" if name == "dfm_render_svg" else ".html")
-            options = {"profile": args.get("profile", "2layer"), "edge": args.get("edge", "cnc")}
+            options = {
+                "profile": args.get("profile", "auto" if name == "dfm_manual_guide" else "2layer"),
+                "edge": args.get("edge", "cnc"),
+                "process": args.get("process", "standard"),
+            }
             if name == "dfm_manual_guide":
-                data = self.manual_guide(project, args.get("pcb"), args.get("accept_moves", False))
+                data = self.manual_guide(project, args.get("pcb"), args.get("accept_moves", False), **options)
             elif name == "dfm_fix_apply_copy":
                 data = self.fix_apply_copy(
                     project, args["output"], options, accept_moves=args.get("accept_moves", False)
@@ -397,8 +443,12 @@ class Server:
                     }
                     if args.get("tier", "all") == "limit":
                         checked["violations"] = [v for v in checked["violations"] if v.get("tier") == "below_limit"]
+                    if args.get("strict_coverage", False):
+                        checked["gate_failed"] = not checked["coverage"]["complete"]
                     checks.append(checked)
                 data = _grouped_results(boards, checks)
+                if args.get("strict_coverage", False):
+                    data["gate_failed"] = not data["coverage"]["complete"]
             elif name == "dfm_fix_plan":
                 fix_plan = plan(board, **options)
                 _, verification = apply_plan(board, fix_plan, **options)
