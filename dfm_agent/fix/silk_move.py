@@ -241,8 +241,16 @@ def text_move_reason(board, target, margin, pad_margin):
         gap = pad_margin + .001 if polygon.layer == text.layer + 2 else .001
         if _box_distance(box, obstacle) <= gap:
             return f"候选与其它丝印/阻焊开窗 polygon:{i} 重叠或间距不足"
-    if board.silkscreen_images:
-        return "其它丝印图片包围盒缺失"
+    info = getattr(board, "parser_info", {})
+    images = info.get("image_envelopes", [])
+    unknown_v3 = sum(n for k, n in info.get("unknown_primitives", {}).items()
+                     if k.endswith("V3_UNSUPPORTED_IMAGE"))
+    if (board.silkscreen_images + unknown_v3 > len(images)
+            or any(not image.get("known") or not _valid_box(image.get("bbox_mm")) for image in images)):
+        return "其它丝印图片包围盒缺失或未知"
+    for image in images:
+        if image["layer"] == text.layer and _box_distance(box, image["bbox_mm"]) <= .001:
+            return f"候选与其它丝印图片 {image['source_id']} 重叠"
     return None
 
 
@@ -285,8 +293,9 @@ def evaluate_text_move(board, action, selected, options, baseline, *, _quantize=
     rules, layers, copper, profile, edge, process = options
     after = check(candidate, rules, layers, copper, profile, edge, process)["violations"]
     added = new_violations(baseline, after)
-    remains = any(v["rule_id"] == "silk_pad_overlap" and target in v["object"].split("/") for v in after)
-    return candidate, after, gate_reason(added) if added else "目标丝印焊盘重叠未消除" if remains else None
+    rule = action.get("rule_id", "silk_pad_overlap")
+    remains = any(v["rule_id"] == rule and target in v["object"].split("/") for v in after)
+    return candidate, after, gate_reason(added) if added else f"目标 {rule} 未消除" if remains else None
 
 
 def propose_text_move(board, finding, selected, options, baseline):
@@ -298,7 +307,7 @@ def propose_text_move(board, finding, selected, options, baseline):
         return dict(action="manual_review", reason=initial_reason + note)
     reasons = set()
     for delta in move_candidates():
-        action = dict(action=MOVE_ACTION, target=target, after=list(delta),
+        action = dict(action=MOVE_ACTION, rule_id=finding["rule_id"], target=target, after=list(delta),
                       origin=list(board.texts[int(target.split(":")[1])].xy))
         _, _, reason = evaluate_text_move(board, action, selected, options, baseline)
         if not reason:

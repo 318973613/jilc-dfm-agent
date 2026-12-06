@@ -115,11 +115,14 @@ def _array_record(head, value):
             return ["NET", parts[1]]
         return ["NET"]  # Retain an unreadable declaration as unknown evidence.
     if kind == "IMAGE":
-        # V3 image objects are decorative; their geometry is not decoded.
-        # Use a distinct name so even incomplete objects reach the shared
-        # unsupported-primitive counter/warning, not legacy IMAGE validation.
-        # This also applies to IMAGE records embedded in footprint documents.
-        return ["V3_UNSUPPORTED_IMAGE"]
+        # Keep the unsupported-geometry diagnostic even when an avoidance box
+        # is available. Unknown properties must not silently permit movement.
+        allowed = {"partitionId", "groupId", "layerId", "startX", "startY", "width", "height",
+                   "angle", "mirror", "path", "locked", "zIndex", "specialColor"}
+        row = (["IMAGE", _record_id(head), 0, value.get("layerId"),
+                *(value.get(k) for k in ("startX", "startY", "width", "height", "angle", "mirror", "path"))]
+               if value.keys() <= allowed else ["IMAGE", _record_id(head)])
+        return ["V3_UNSUPPORTED_IMAGE", row]
     # Validate before falsey containers lose their type through ``or 0/{}``.
     if "layerId" in value and (
         isinstance(value["layerId"], bool) or not isinstance(value["layerId"], (int, float, str))

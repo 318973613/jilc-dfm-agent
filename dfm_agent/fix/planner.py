@@ -24,6 +24,7 @@ AUTO_RULES = {
     "min_pth_annular_ring",
     "silk_outside_board",
     "silk_pad_overlap",
+    "silk_on_board_edge",
 } | SILK_ACTIONS.keys() | NECK_RULES
 LIMIT_REASON = "用户指定自动试算上限已达到，需人工复核；未执行候选变更"
 
@@ -227,7 +228,7 @@ def _plan(
         if v["rule_id"] in NECK_RULES:
             item.update(propose_neck(board, v, selected,
                                      (rules_path, layers, copper, profile, edge, process), report["violations"]))
-        elif v["rule_id"] == "silk_pad_overlap":
+        elif v["rule_id"] in ("silk_pad_overlap", "silk_on_board_edge"):
             try:
                 item.update(propose_text_move(board, v, selected,
                             (rules_path, layers, copper, profile, edge, process), report["violations"]))

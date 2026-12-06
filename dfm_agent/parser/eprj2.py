@@ -137,6 +137,46 @@ def _transform_geometry(x, y, component):
     )
 
 
+def _retain_image(board, row, component=None):
+    """Retain a deliberately enlarged rectangle, never synthetic rule geometry."""
+    info = dict(source_id=str(row[1]) if len(row) > 1 else "?", known=False,
+                layer=None, bbox_mm=None, transform=None)
+    board.parser_info.setdefault("image_envelopes", []).append(info)
+    try:
+        # 11 fields plus the optional legacy locked flag are understood.
+        if len(row) not in (11, 12):
+            return
+        layer = row[3]
+        if isinstance(layer, bool) or not isinstance(layer, int):
+            return
+        info["layer"] = _component_layer(layer, component)
+        values = row[4:9]
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values):
+            return
+        x, y, width, height, angle = values
+        mirror = row[9]
+        if (width <= 0 or height <= 0 or not isinstance(mirror, (int, bool)) or mirror not in (0, 1)
+                or not isinstance(row[10], (list, str))
+                or (len(row) == 12 and (type(row[11]) not in (int, bool) or row[11] not in (0, 1)))):
+            return
+        a = math.radians(angle)
+        points = []
+        # +/- full width/height covers both corner and centre anchor conventions.
+        # Reflect locally, rotate about start, then apply the footprint transform.
+        for dx, dy in ((-width, -height), (width, -height), (width, height), (-width, height)):
+            if mirror:
+                dx = -dx
+            px, py = x + dx * math.cos(a) - dy * math.sin(a), y + dx * math.sin(a) + dy * math.cos(a)
+            points.append(_transform_geometry(px * SCALE_MM, py * SCALE_MM, component))
+        box = [min(p[0] for p in points), min(p[1] for p in points),
+               max(p[0] for p in points), max(p[1] for p in points)]
+        if not all(math.isfinite(v) for v in box) or box[0] >= box[2] or box[1] >= box[3]:
+            return
+        info.update(known=True, bbox_mm=box, transform=dict(angle=angle, mirror=mirror, component=component))
+    except (ValueError, TypeError, IndexError, OverflowError):
+        pass  # Unknown images remain a whole-board veto for text moves.
+
+
 def _copper_layer(layer):
     return layer in (1, 2, 12) or 15 <= layer <= 46
 
@@ -347,7 +387,7 @@ MIN_FIELDS = {
     "PAD_NET": 4,
     "FILL": 9,
     "TEARDROP": 6,
-    "IMAGE": 11,
+    "IMAGE": 1,
     "REGION": 7,
 }
 
@@ -590,8 +630,13 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                         board.copper_polygons.append(
                             CopperPolygon(str(r[2] or ""), layer, _copper_path(r[4]), "teardrop", str(r[1]))
                         )
+                elif k == "V3_UNSUPPORTED_IMAGE":
+                    _retain_image(board, r[1])
+                    board.parser_info["unknown_primitives"][k] += 1
                 elif k == "IMAGE":
-                    if int(r[3]) in (3, 4):
+                    _retain_image(board, r)
+                    if (not board.parser_info["image_envelopes"][-1]["known"]
+                            or board.parser_info["image_envelopes"][-1]["layer"] in (3, 4)):
                         board.silkscreen_images += 1
                         board.parser_info["silkscreen_images"] += 1
                 elif k == "POLY" and int(r[4]) == 11:
@@ -648,8 +693,13 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                             board.copper_polygons.append(
                                 CopperPolygon("", layer, _copper_path(r[7], component), "fill", str(r[1]))
                             )
+                    elif r[0] == "V3_UNSUPPORTED_IMAGE":
+                        _retain_image(board, r[1], component)
+                        board.parser_info["unknown_primitives"]["footprint:" + r[0]] += 1
                     elif r[0] == "IMAGE":
-                        if _component_layer(int(r[3]), component) in (3, 4):
+                        _retain_image(board, r, component)
+                        if (not board.parser_info["image_envelopes"][-1]["known"]
+                            or board.parser_info["image_envelopes"][-1]["layer"] in (3, 4)):
                             board.silkscreen_images += 1
                             board.parser_info["silkscreen_images"] += 1
                     elif r[0] not in MIN_FIELDS and r[0] not in METADATA:
