@@ -458,8 +458,6 @@ def jog_reason(before, after, index):
     reason = _jog_geometry_reason(old.points, new.points)
     if reason:
         return reason
-    if topology(before) != topology(after):
-        return "连通性闸门：jog 改变端点拓扑"
     refs = [(f"track:{i}", o) for i, o in enumerate(before.tracks) if i != index
             and _layers_overlap(old.layer, o.layer)]
     refs += [(f"pad:{i}", o) for i, o in enumerate(before.pads) if o.layer in (old.layer, 12)]
@@ -481,6 +479,8 @@ def jog_reason(before, after, index):
                 return "连通性闸门：折线区间连接固定同网铜，需人工重布线"
         except ValueError:
             return "连通性闸门：同网铜轮廓未知"
+    if topology(before) != topology(after):
+        return "连通性闸门：jog 改变端点拓扑"
     return None
 
 
@@ -547,8 +547,6 @@ def jog_chain_reason(before, after, indices):
     reason = _jog_geometry_reason(old_route, new_route)
     if reason:
         return reason
-    if topology(before) != topology(after):
-        return "连通性闸门：jog 改变端点拓扑"
     chain_set = set(indices)
     old_obj = type(target)(target.width, target.layer, target.net, old_route)
     new_obj = type(target)(target.width, target.layer, target.net, new_route)
@@ -571,6 +569,8 @@ def jog_chain_reason(before, after, indices):
                 return "连通性闸门：折线区间连接固定同网铜，需人工重布线"
         except ValueError:
             return "连通性闸门：同网铜轮廓未知"
+    if topology(before) != topology(after):
+        return "连通性闸门：jog 改变端点拓扑"
     return None
 
 

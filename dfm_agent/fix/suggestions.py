@@ -319,7 +319,7 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
     left, right = bounds
     baseline = None
     failure = "插入后仍冲突，无法证明安全折线"
-    for sign in (-1, 1):
+    for inset, scale, sign in product((0.0, 0.25, 0.5, 0.75, 1.0), (1.0, 1.5, 2.0), (-1, 1)):
         low, high = 0., .001
         for _ in range(32):
             if gap([point(left, sign*high), point(right, sign*high)]) >= required:
@@ -333,14 +333,18 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
                 high = mid
             else:
                 low = mid
-        shift = sign * (high + 1e-7)
-        # Ramps lie entirely outside the conflict interval, including the
-        # target clearance envelope, rather than cutting across its corners.
-        if left <= abs(shift)+1e-6 or right+abs(shift)+1e-6 >= length:
+        shift = sign * (high + 1e-7) * scale
+        # First try ramps outside the envelope, then move them inward.
+        # Inward ramps are only candidates: every quantized segment must
+        # still pass the unchanged copper, geometry and connectivity gates.
+        ramp = abs(shift)
+        start = left - (1 - inset) * ramp
+        finish = right + (1 - inset) * ramp
+        if start <= 1e-6 or finish >= length - 1e-6 or left + inset*ramp >= right - inset*ramp:
             failure = "冲突区间离端点太近，放不下 45° 斜段"
             continue
-        points = [a, point(left-abs(shift)), point(left, shift), point(right, shift),
-                  point(right+abs(shift)), b]
+        points = [a, point(start), point(left + inset*ramp, shift),
+                  point(right - inset*ramp, shift), point(finish), b]
         points = [tuple(coordinate_mm(v) for v in p) for p in points]
         points[0], points[-1] = a, b
         candidate = moved_board(board, {f"track:{index}": points})
@@ -528,7 +532,7 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
     left, right = bounds
     baseline = None
     failure = "插入后仍冲突，无法证明安全折线"
-    for sign in (-1, 1):
+    for inset, scale, sign in product((0.0, 0.25, 0.5, 0.75, 1.0), (1.0, 1.5, 2.0), (-1, 1)):
         low_shift, high_shift = 0.0, 0.001
         for _ in range(32):
             if gap([point(left, sign * high_shift), point(right, sign * high_shift)]) >= required:
@@ -542,13 +546,16 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
                 high_shift = mid
             else:
                 low_shift = mid
-        shift = sign * (high_shift + 1e-7)
+        shift = sign * (high_shift + 1e-7) * scale
         ramp = abs(shift)
-        if left - ramp <= lo_chain + 1e-6 or right + ramp >= hi_chain - 1e-6:
+        start = left - (1 - inset) * ramp
+        finish = right + (1 - inset) * ramp
+        if (start <= lo_chain + 1e-6 or finish >= hi_chain - 1e-6
+                or left + inset*ramp >= right - inset*ramp):
             failure = "链路长度不足以放置 45° 斜段且保持两端固定"
             continue
-        route = [point(lo_chain), point(left - ramp), point(left, shift),
-                 point(right, shift), point(right + ramp), point(hi_chain)]
+        route = [point(lo_chain), point(start), point(left + inset*ramp, shift),
+                 point(right - inset*ramp, shift), point(finish), point(hi_chain)]
         route = [tuple(coordinate_mm(v) for v in p) for p in route]
         route[0] = point(lo_chain)
         route[-1] = point(hi_chain)

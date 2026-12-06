@@ -397,3 +397,32 @@ def test_chain_stops_at_fixed_terminal(terminal):
     assert result['violations_after'] == 0
     assert fixed.tracks[1].points[-1] == (8, 4)
     assert topology(fixed) == topology(b)
+
+
+@pytest.mark.parametrize('chain', [False, True])
+def test_compact_ramps_fit_short_route_without_relaxing_gates(chain):
+    """The old outside-only ramps start before the fixed endpoint here."""
+    b = board()
+    b.tracks[0].points = [(4.4, 4), (5.6, 4)]
+    b.pads[0].xy = (4.4, 4)
+    b.pads[0].width = b.pads[0].height = .01
+    if chain:
+        b.tracks[0].points[-1] = (5, 4)
+        b.tracks.append(Track(.2, 1, 'A', [(5, 4), (5.6, 4)]))
+        b.pads.append(Pad('A', 1, (5.6, 4), 'RECT', .01, .01))
+    original = deepcopy(b)
+    p = plan(b)
+    advice = next(s for s in p['manual_suggestions'] if s['object'] == 'pad:1/track:0')
+    assert advice['status'] == 'computed'
+    assert apply_plan(b, p)[0] == original
+    fixed, result = apply_plan(b, p, accept_moves=True)
+    assert result['violations_after'] == 0
+    assert topology(fixed) == topology(original)
+    assert fixed.tracks[0].points[0] == (4.4, 4)
+    assert fixed.tracks[-1].points[-1] == (5.6, 4)
+    _, selected = load_rules()
+    assert clearance_move_reason(b, fixed, advice, selected) is None
+    # The same candidate cannot be reused to route through foreign copper.
+    fixed.pads[1].xy = (5, 3.73)
+    assert clearance_move_reason(b, fixed, advice, selected)
+    assert b == original
