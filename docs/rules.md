@@ -370,3 +370,7 @@ python -m dfm_agent check project.epro2 --process-option castellated
 孔中心位于板外的特殊设计：官方专文要求孔径大于1.5 mm且至少1/3孔在板内。当前不自动证明该比例，保留普通检查并增加专用人工复核，避免把所有跨边槽孔直接放行。
 
 `--edge vcut` 且识别到半孔候选时，无论是否开启专用替代，都逐孔报告 error 级 `castellated_requires_cnc`（`tier=process_incompatible`），保留普通孔检查，不自动豁免；`check --tier limit` 仍显示此工艺错误。c244 的 `guide-castellated-visible.txt` 与 `244b-guide-castellated.html` 保存[官方专文](https://www.jlc.com/portal/server_guide_4068.html)原文：“半孔边不可做V割成形（因为V割会拉铜丝，造成孔内无铜），一定要锣空（CNC）成形。” 同文允许“V割拼板（仅限非半孔边V割）”。本工具的 `edge` 是全板选项，不能表达逐边加工；该错误要求确认半孔边的CNC方案，不表示禁止非半孔边V割拼板。错误携带原文与URL；不将工艺类别伪装为数值间距失败。
+
+半孔后处理实现已由 codex247 重构为规则引擎显式 `PostProcessor` / `post_processor_policy` 钩子，按已解析规则及当前 process/edge 处理已分类违规；不扫描模块或替换 check 别名。候选涉及半孔启用或 V割时采用整板安全复检，计划缓存校验钩子上下文；空元组可显式禁用钩子，默认无钩子保持原路径。四种 05 完整输出与 codex246 全等，详见[05 实测表](field-test-3.md#05-半孔四种情况codex246247)。
+
+文字高度变化会刷新旋转/镜像后的近似 bbox；默认 `increase_silk_height_move` 原子增高并平移，8 方向、1 mil 网格、欧氏位移≤2 mm。量化后经过几何闸门及整板新增违规检查，写回高度与坐标后再重解析核对。fieldtest3 06 当前 **202→62**、新增 **0**；bbox 修正后保守保留 text:83 的一条重叠，未达 61，详见[06 实测](field-test-3.md#06-文字增高平移事务codex248)。这是近似字体包络，仍需编辑器复核。

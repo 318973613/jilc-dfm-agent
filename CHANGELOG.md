@@ -4,17 +4,15 @@
 
 ## Unreleased
 
-以下新增能力核对至 `1cffd36`，均为**离线已验证**；数字仅引用 codex236 / codex237 / codex241 / codex242 的 summary，外部核验工件未随仓库发布，本次文档同步未运行测试、try 或 CI。
+同步至 HEAD `ebda897`；本节新增实测仅依据 codex244 / codex246 / codex247 / codex248 summary，外部证据未随仓库发布。本次运行文档测试与 ruff，不重跑实板或全套 CI。
 
-- 检查结果新增 `coverage: {complete, unsupported, affected_rules}`，多 PCB 含逐板及顶层汇总，JSON / SARIF / HTML / MCP 透传或提示；`check --strict-coverage` 在不完整时保留结果并退出 1，默认退出行为兼容。fieldtest3 07 违规 0、含 71 个未建模 IMAGE，`complete=false`，默认/严格退出码 0/1；完整不等于可制造。[覆盖语义](docs/report.md#检查覆盖完整性)。（`45ba805`）
-- 完整 SLOT 使用胶囊模型计算圆/槽、槽/槽孔壁间距与槽孔到板边距离，输出方向及中心线证据；缺失槽信息和未支持孔形保留圆模型回退提示。旧 17 工程钻孔告警集合与测量值不变；fieldtest3 04 总数 151→151、孔间距 64→64，这 64 条均为 ROUND/ROUND；板边测量有修正但无新增告警。[模型实现](dfm_agent/rules/drill.py)、[回归入口](tests/test_rules_drill_slot.py)。（`cfb73d5`）
-- 新增网络名大小写身份诊断、`net_identity` / `net_identity_evidence` 和逐板 `net_name_conflicts`；默认保持大小写敏感及原违规计数。`--net-canonicalize` 仅在检查副本内按本板 NET 表唯一 casefold 匹配比较，缺表或歧义不推断、不写回网络名。fieldtest3 06 默认修复后的同一原生内存板标注 46 条，开启后 63→17、新增 0；原板初检 202→155、标注 47，口径分开。[身份与参数说明](docs/rules.md#网络名大小写身份诊断)。（`1cffd36`）
-- 新增 `--recommend-source {serviceguide,capability}`，默认 `serviceguide`；capability 仅将 standard 4/6 层 PTH 焊环推荐值 0.25→0.20 mm，加工极限及其他规则不变。fieldtest3 六块四层板原板 1184→1168、极限 error 831→831；同一修复后模型 520→504、极限 error 381→381，均仅减少推荐级 16 条、新增 0，不是物理修复。[来源及参数范围](docs/rules.md#插件孔焊环推荐来源)。（`1cffd36`）
-
-- 按当前 HEAD `66b4c2a` 刷新[首轮副本实测](docs/field-fix.md)：8 个原始工程包 1402→487，901 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；额外 `--accept-moves` 实测剩余 484，被拒位移 0（无法计算或不支持执行的建议不计入拒绝数）。
-- 按原口径刷新[第二批实测](docs/field-test-2.md)：9 个有效工程、12 块 PCB，check 744→内存试算剩余 314，不写回源工程，空工程受控拒绝且不计入总数。
-- 使用 `python scripts/regress_fieldtest.py ${FIELDTEST_DIR} --update-baseline` 的本次成功结果刷新 `benchmarks/fieldtest_baseline.json`（14 个输入，各运行 check / fix / guide）；含提取的 `.epru`，不与 8 个原始工程包总数混算。
-- 本轮以 `66b4c2a` 重跑：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
+- 新增半孔候选识别与 `--process-option castellated`，支持 `check/fix/guide/diff/report/try`。CNC 仅对满足条件的候选替代普通孔边/插件孔焊环项，专用复核仍为 warning / `process_review`；05 CNC 默认 **828**、开启 **788**，80 个候选中 20 个板外中心保留普通检查，不能把所有候选放行。[规则与人工边界](docs/rules.md#金属化半孔--邮票孔边缘焊盘)。
+- V割半孔逐孔新增 `castellated_requires_cnc`，error / `process_incompatible`，保留普通孔检查；未开启半孔选项与 `check --tier limit` 仍报告。05 V割默认 **908**、开启 **988**，均含 **80** 条 error。官方禁止半孔边 V割，不禁止其它边 V割拼板；全板 edge 无法表达逐边加工。[四种实测](docs/field-test-3.md#05-半孔四种情况codex246247)。
+- 半孔后处理重构为显式 `PostProcessor` 钩子，删除函数别名动态替换；覆盖整板安全复检、计划缓存隔离及上下文恢复。codex247 四种 05 check 和预算修复输出与 codex246 全等；25 工程 / 31 PCB 默认 CNC 剥除 hint 后原违规逐项不变。05 开启半孔全量修复仍为部分验证，仅预算 1 实测 CNC **788→787**、V割 **988→987**。
+- 新增默认文字增高＋短距平移原子事务 `increase_silk_height_move`，8 方向、1 mil 网格、欧氏位移≤2 mm；刷新尺寸变化后的 bbox，量化后复用全部安全闸门、整板新增违规检查，四种写回器一次提交高度及坐标并重解析核对。`--accept-moves` 仍用于铜图元建议位移，字体包络仍为近似。
+- fieldtest3 06 真实副本 **202→62**、新增 **0**、原件哈希不变；相对旧修后 **63→62**，未达 61：修正 bbox 后 text:83 在 pad:255 / pad:261 阻焊闸门被拒，保留一条旧包络误放行的重叠。[原因与 H2 动作](docs/field-test-3.md#06-文字增高平移事务codex248)。
+- [首轮 8 工程](docs/field-fix.md)按 codex248 更新：默认 **1402→486**、accept-moves 后 **483**，两种模式新增均为 **0**，所有原件 SHA-256 不变；08 无副本时沿用原检查数。04 默认 **340→61**、确认位移后 **58**，07 两种模式修后均 **2**；不推算未提供的动作数或分级统计。
+- codex248 demo 默认 **4→2**、accept-moves **4→0**，原件哈希不变；专项测试 **449 passed**。codex247 专项测试 **561 passed**。这些是对应任务的验证记录，不代表本次运行全量测试；桌面保存、原生 DRC 与制造验收仍待验证。
 
 ## v0.3.0（2026-12-06）
 

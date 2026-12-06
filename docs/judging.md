@@ -1,18 +1,18 @@
 # 评审速览
 
-核对日期：2026-12-06（UTC），本次核对至 `1cffd36`，并保留截至 `60c96b0` 的历史提交证据。状态统一为“已验证 / 离线已验证 / 部分验证 / 待桌面验证 / 待外部key”；已验证只覆盖该行证据范围。今晚新增能力的数值引用 codex236 / codex237 / codex241 / codex242 的 summary，外部核验工件未随仓库发布；本次仅同步文档，未运行测试、try 或 CI。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
+核对日期：2026-12-06（UTC）。本次同步至 HEAD `ebda897`；新增实测依据仅为 codex244 / codex246 / codex247 / codex248 的 summary，外部证据未随仓库发布。历史能力记录保留原口径，不作为当前 HEAD 的重新验收；本次执行文档测试与 ruff，不运行全套 CI。状态统一为“已验证 / 离线已验证 / 部分验证 / 待桌面验证 / 待外部key”。文档、mock、格式校验与离线规则通过均不能替代桌面原生 DRC 或制造验收。
 
 ## 最新能力与证据边界
 
 人工确认位移 `--accept-moves`、解析器畸形输入健壮性、HTML 建议位移展示、保守丝印文字平移 `silk_move` 与实板 08 号工程 fix 性能的状态、复现命令及证据见 [README 目标验收表对应行](../README.md#目标验收表)（本机存档链接需在原验证环境查看）。
 
-- 今晚新增覆盖完整性、槽孔胶囊模型、网络名大小写身份诊断与推荐来源选择，均为**离线已验证**，实测口径及边界见[验收表](#要求与证据)。默认网络比较仍大小写敏感，推荐来源仍为 `serviceguide`；两个显式选项带来的降数不视为物理修复或桌面 DRC 通过。
+- 历史新增的覆盖完整性、槽孔胶囊模型、网络名大小写身份诊断与推荐来源选择，其原验证范围、实测口径及边界见[验收表](#要求与证据)。默认网络比较仍大小写敏感，推荐来源仍为 `serviceguide`；两个显式选项带来的降数不视为物理修复或桌面 DRC 通过。
 - [在线体验页](https://318973613.github.io/jilc-dfm-agent/)已上线，可免安装查看报告与修复对比；自己的工程使用本地 CLI。
 - [准确度基准](accuracy.md)：12 条规则、900 个受控几何样本，TP=600、TN=300、FP=0、FN=0。原文限定：“这是受控样本的条件准确度，不代表生产板准确率或制造良率。”本次未观察到误判不证明真实工程没有误判。复现为 `python scripts/accuracy_bench.py`；默认写入该文档，可加 `--output /tmp/dfm-accuracy.md`，本次未重跑。
-- **真实板端到端：离线已验证，桌面DRC待验证。** [最新逐工程报告](field-fix.md)记录 8 个公开开源工程离线检查 **1402→487**，**901 项**自动修复写回副本并经副本复检确认消除目标违规，原文件 **SHA-256 8/8 不变**。剩余主要为 `min_clearance`（279 项）、`pad_track_clearance`（71 项）、`min_pth_annular_ring`（34 项）等需重新布线或移动焊盘并复核网络的人工项，以及未通过邻铜安全闸门的插件孔焊环等；[修复说明](fix.md)说明逐项闸门、失败回退和有限写回范围。无安全可写动作且未生成副本时，修后计数沿用原工程检查结果，不代表副本复检；本轮数字来自报告开头摘要，与下节历史分级统计分别保留，不替代桌面原生 DRC 或制造验收。
+- **真实板端到端：离线已验证，桌面DRC待验证。** 8 个工程默认 **1402→486**，`--accept-moves` 后 **483**，两种模式新增违规均为 **0**，所有原件 SHA-256 不变。[逐工程报告](field-fix.md)中 08 无安全可写动作、未生成副本，沿用原检查数；当前成功动作数、分规则统计与拒绝位移数未完整验证，不从差值推算。
 - 第二轮公开工程实测：9 个工程 12 块 PCB，check 744 → 试算剩余 314，见[逐工程报告](field-test-2.md)。
 - 第三轮公开工程实测：8 个新公开工程，逐工程 check、试算剩余与耗时，0 崩溃、0 超时及覆盖/几何限制的后续处理，见[第三轮报告](field-test-3.md)。
-- 本轮以 `66b4c2a` 重跑：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
+- 历史 `66b4c2a` 批次记录：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
 - [自动修复](fix.md)在原有线宽、过孔/插件孔焊环候选之外，新增 `min_via_hole` 孔径放大与针对 `min_clearance` / `pad_track_clearance` 的走线局部收窄（`neck_track`）；丝印覆盖 `min_silk_width`、`min_silk_height`、`silk_outside_board`：放大丝印尺寸，或将文字/丝印 LINE 按最短安全向量移入板框并留边距。规划和累计应用均检查新增违规，结束时整板审计；副本重解析要求目标消失、对象数一致且无新增违规。无法证明安全则转人工。三种支持写回的格式均有[丝印回归](../tests/test_fix_silk.py)；文字包络缺字体、对齐及旋转信息，gate 通过不替代编辑器复核。
 - [系统性误报排查](field-test.md#系统性误报排查)覆盖 8 个原始工程、10 块 PCB，确认并消除两条 mil 坐标量化边界误报；仅走线对走线容差调整为 1e-5 mm，工艺阈值不变。间距告警 296→294、总告警 1395→1393；640 条过孔焊环告警现归为 `below_recommended`（warning），不据此判为无法常规生产；最新两级统计见下节。顺序定向抽样不能推算总体误报率，实际订单工艺待桌面 DRC 对照。
 - 项目按 [MIT 许可证](../LICENSE)开源，第三方参考资料遵循各自许可证。逐项状态和验证命令见 [README 目标验收表](../README.md#目标验收表)；本次未重跑基准或现场检查。
@@ -62,9 +62,13 @@ PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
 
 | 要求或目标 | 状态 | 仓库证据及边界 |
 | --- | --- | --- |
+| 半孔识别与 `--process-option castellated` | 离线已验证；制造工艺部分验证 | codex246/247：05 CNC 默认 **828**、开启后 **788**；80 个候选仅 60 个可替代普通孔边/焊环项，20 个板外中心候选保留普通项；复核为 warning / `process_review`，不等于制造通过。[四种情况](field-test-3.md#05-半孔四种情况codex246247) |
+| V割半孔 `castellated_requires_cnc` | 离线已验证 | 识别到候选即逐孔 error / `process_incompatible`，无论是否开启半孔替代均保留普通检查，`--tier limit` 仍补报；05 V割默认 **908**、开启 **988**，均有 **80** 条 error。全板 edge 无法表达逐边加工；仅禁止半孔边 V割。[规则](rules.md#金属化半孔--邮票孔边缘焊盘) |
+| 文字增高＋平移原子事务 | 离线已验证；桌面待验证 | codex248：默认 `increase_silk_height_move`，8 方向、1 mil 网格、欧氏位移≤2 mm，量化后全闸门和整板复检、四种格式原子写回及重解析一致性；fieldtest3 06 **202→62**、新增 **0**，相对旧修后 **63→62**，未达 61 的保守拒绝原因见[实测](field-test-3.md#06-文字增高平移事务codex248)。字体仍为近似包络；[测试](../tests/test_text_height_move.py) |
+| 半孔后处理与安全复检 | 离线已验证 | codex247：显式 `PostProcessor` 钩子，无函数别名替换；候选相关修复整板复检，缓存隔离上下文。四种 05 check 完整输出与 codex246 全等；25 工程 / 31 PCB 默认剥除 hint 后全部原违规逐项一致；[测试](../tests/test_post_hooks.py) |
 | 检查覆盖完整性 `coverage` / `--strict-coverage`（`45ba805`） | 离线已验证 | codex236 summary：fieldtest3 07 违规 **0** 但 `complete=false`，未覆盖类型计数含 **71** 个 IMAGE，默认/严格退出码 **0/1**；demo 原板及修复副本均完整、退出码均 **0/0**。JSON、SARIF、HTML、MCP 逐板/汇总携带覆盖状态，`complete=true` 不保证精度或可生产；[字段说明](report.md#检查覆盖完整性)、[回归入口](../tests/test_coverage_status.py) |
 | 槽孔胶囊模型（`cfb73d5`） | 离线已验证 | codex237 summary：旧 **17** 工程钻孔告警集合与测量值不变；fieldtest3 04 总数 **151→151**、`pth_hole_spacing` **64→64**，这 **64** 条均为 ROUND/ROUND，不因旧提示删除。完整 SLOT 用于圆/槽、槽/槽孔壁间距及孔到板边，板边测量有修正、无新增告警；缺失信息及未支持孔形仍用圆模型提示；[实现](../dfm_agent/rules/drill.py)、[回归入口](../tests/test_rules_drill_slot.py) |
-| 网络名大小写身份诊断 / `--net-canonicalize`（`1cffd36`） | 离线已验证 | codex241 summary：fieldtest3 06 默认修复后的同一原生内存板标注 **46** 条疑似同网，开启后 **63→17**、新增 **0**；原板口径为 **202→155**、标注 **47**，不混用 JSON 重载结果。默认仅诊断，旧违规字段逐条不变；开启时仅依本板 NET 唯一 casefold 匹配在检查副本比较，缺表/歧义不推断、不写回网络名；[说明](rules.md#网络名大小写身份诊断)、[回归入口](../tests/test_net_identity.py) |
+| 网络名大小写身份诊断 / `--net-canonicalize` | 部分验证 | 默认大小写敏感，显式开启仅按本板 NET 表唯一 casefold 匹配在检查副本中归一化，不写回网络名。旧版修后 63 条的归一化对照不是当前物理修复结果；codex248 当前 fieldtest3 06 为 **202→62**、新增 **0**，开启归一化后的当前计数未验证；见[规则说明](rules.md#网络名大小写身份诊断) |
 | 推荐来源 `--recommend-source capability`（`1cffd36`） | 离线已验证 | codex242 summary：fieldtest3 六块四层板原板 **1184→1168**、极限 error **831→831**；同一修复后模型 **520→504**、极限 error **381→381**。均仅减少推荐级 **16** 条、新增 **0**，不是物理修复；默认 `serviceguide`，仅 standard 4/6 层 PTH 焊环推荐值 **0.25→0.20 mm**，其他规则及加工极限不变；[来源说明](rules.md#插件孔焊环推荐来源)、[回归入口](../tests/test_recommend_source.py) |
 | 新立项、公开仓库与连续提交记录 | 部分验证 | [设计目标](design.md)、[README](../README.md)；本地历史有分步提交，公开可访问性与整个赛期连续性不能由本地测试证明 |
 | 中文 README、功能列表与目标验收表 | 已验证 | [功能列表](../README.md#功能列表)、[目标验收表](../README.md#目标验收表)；逐项标明状态和证据，设计目标不算已完成 |
@@ -77,8 +81,8 @@ PowerShell 脚本仅做静态测试，Windows 实机执行尚未验证。
 | 覆盖率记录与 README 演示 GIF | 已验证 | [82.72% 本地覆盖率说明](testing.md)、[README](../README.md) 顶部 [EPRJ3 演示 GIF](../docs/img/try.gif)；覆盖率为本地全量样例结果 |
 | `agent --backend codex-cli` 与贡献指南 | 部分验证 | [后端实现](../dfm_agent/agent/codex_backend.py)、[假 CLI 回归测试](../tests/test_agent_codex_backend.py)、[Agent 文档](agent.md)、[贡献指南](../CONTRIBUTING.md)；真实运行记录：待真实运行记录 |
 | 同版本、同样例的多厂商真实兼容 | 待外部key | [客户端](../dfm_agent/agent/client.py)、[Agent 说明](agent.md)、[mock 测试](../tests/test_agent.py)；上述 Codex / gpt-6.1-sol 两份记录属同一模型厂商，不计多厂商兼容；四家预设均未带 key 实测 |
-| 离线多格式解析、规则检查与有限副本写回 | 离线已验证，桌面DRC待验证 | [实板端到端报告](field-fix.md)、[修复机制与格式边界](fix.md)：8 个公开开源工程 1402→487，901 项写回复检确认，原文件 SHA-256 8/8 不变；本轮覆盖旧版 `.epro` 与 V3 `.epro2`，`.eprj2` / 现代 `.eprj3` 另见修复说明，独立 `.epru` 不支持写回；限可映射安全动作，无全面兼容结论 |
-| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（31 项）](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
+| 离线多格式解析、规则检查与有限副本写回 | 离线已验证，桌面DRC待验证 | [实板端到端报告](field-fix.md)、[修复机制与格式边界](fix.md)：8 个公开开源工程 1402→486，accept-moves 后 483，两种模式新增均为 0，原文件 SHA-256 8/8 不变；本轮覆盖旧版 `.epro` 与 V3 `.epro2`，`.eprj2` / 现代 `.eprj3` 另见修复说明，独立 `.epru` 不支持写回；限可映射安全动作，无全面兼容结论 |
+| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；codex248 公开工程 04 默认修后 **61**、accept-moves 后 **58**，新增 **0**；当前逐类别清单计数部分验证，未从旧记录外推 |
 | 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](../tests/test_diff.py)；本次仅同步文档，未重跑 |
 | 桌面修改、保存、重开与原生 DRC | 待桌面验证 | [Windows 入口](../scripts/desktop/run_windows.ps1)、[runner](../dfm_agent/desktop.py)、[桌面记录](desktop-verify.md)；mock / dry-run 不代表实机闭环 |
 | Gerber 落盘与独立查看器复核 | 待桌面验证 | [runner](../dfm_agent/desktop.py)、[桌面说明](desktop-verify.md)；尚无真实导出内容复核证据 |
@@ -210,7 +214,7 @@ python -m dfm_agent try --format eprj3 -o /tmp/x
 | 现代 `.eprj3` 索引与命名字段记录解析（`f5290e9`） | 部分验证 | [解析器](../dfm_agent/parser/eprj3.py)、[test_realistic_epcb2_container_is_decoded](../tests/test_parser_eprj3.py)；读取 `profile.pcbs` 与 `pcb/*.epcb2`，生成夹具通过，非真实工程全面兼容 |
 | `.eprj3` 文件夹副本离线写回（`40d162c`） | 部分验证 | [写回实现](../dfm_agent/writer/eprj3.py)、[test_eprj3_writeback_copies_folder_and_changes_only_target_scalars](../tests/test_writer_eprj3.py)；验证原件/非目标文件不变、仅两处标量修改和重新解析复检；桌面重开未验收 |
 | 规则检查与局部修复安全闸门 | 已验证 | [规则测试](../tests/test_rules.py)、[禁止区域测试](../tests/test_rules_keepout.py)、[制造规则测试](../tests/test_rules_manufacturing.py)、[增量复检测试](../tests/test_fix_incremental.py)；新增阻焊桥按焊盘铜边距近似、板外丝印按包围盒近似 |
-| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（31 项）](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
+| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py](../tests/test_manual_guide.py)、[MCP 测试](../tests/test_mcp_server.py)；codex248 公开工程 04 默认修后 **61**、accept-moves 后 **58**，新增 **0**；当前逐类别清单计数部分验证，未从旧记录外推 |
 | 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](../tests/test_diff.py)；本次仅同步文档，未重跑 |
 | 可选锐角启发式与报告小节（`677ec5e`、`25c7581`、`5dde051`） | 已验证 | [锐角测试](../tests/test_rules_acute_angle.py)、[报告测试](../tests/test_report_heuristics.py)、[逐条复核](../docs/field-test.md#改进后锐角结果8-个原始工程包重跑)；过滤 T 型汇合、极短端段、角度残差与重叠铜带，本机只读重跑 8 工程 10 PCB 命中 211→5；HTML 单列启发式、SVG 标顶点，不计违规总数，非制造验收 |
 | 钻孔孔壁间距与孔到板边（`28ebd84`） | 已验证 | [钻孔测试](../tests/test_rules_drill.py)、[阈值与近似说明](../docs/rules.md#钻孔孔壁检查2026-12-05)；孔对补充结构化证据，孔边 warning 借用铜边阈值，非官方钻孔制造限值 |

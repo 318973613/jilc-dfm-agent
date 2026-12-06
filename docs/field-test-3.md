@@ -1,6 +1,6 @@
 # 第三轮公开工程实测
 
-实测日期：2026-12-06（UTC）。本页整理自仓库外的原始报告（本地实测记录，未随仓库发布）与来源清单 SOURCES.md（本地实测记录，未随仓库发布）；报告记录的代码 HEAD 为 `b7f9b5afb2b96461eef45bcb46d72ef110621dd5`。8 个工程来自不同的公开 GitHub 仓库，与前两轮来源不重复。本次仅同步文档，未重跑检查、试算、测试、try 或 CI。
+实测日期：2026-12-06（UTC）。本页整理自仓库外的原始报告（本地实测记录，未随仓库发布）与来源清单 SOURCES.md（本地实测记录，未随仓库发布）；报告记录的代码 HEAD 为 `b7f9b5afb2b96461eef45bcb46d72ef110621dd5`。8 个工程来自不同的公开 GitHub 仓库，与前两轮来源不重复。原表为历史记录；本次同步至 HEAD `ebda897`，新增依据仅为 codex244 / codex246 / codex247 / codex248 summary，当前补测见下文。本次不重跑实板或全套 CI。
 
 下载工程、许可证原文、日志与中间结果均留在 本地实测目录，不复制到本仓库。公开可下载不等于具有开源、商用或再分发许可；下表按来源清单保留许可差异及冲突。
 
@@ -19,7 +19,7 @@
 | 07 | [nit5607/pcb-gifts：异形图像丝印书签](https://github.com/nit5607/pcb-gifts/blob/b910b65af4a0ad30a8de1bdac7444f52db5f37c8/designs/han-sooyoung/01_%E9%BB%91%E9%87%91%E6%B2%89%E9%87%91%E9%95%82%E7%A9%BA%E7%89%88_0.8mm/source/ORV_HanSooyoung_Bookmark_BlackENIG_0.8mm.epro2) | 无标准 LICENSE；[README 使用声明](https://github.com/nit5607/pcb-gifts/blob/b910b65af4a0ad30a8de1bdac7444f52db5f37c8/README.md) 限个人学习、非盈利同好交流，不属于标准开源许可。 |
 | 08 | [MX-Liu/Bio-impedance-sensing-board：可穿戴生物阻抗感测板](https://github.com/MX-Liu/Bio-impedance-sensing-board/blob/071a21004f3a5a6a8ea20894e58359aaea0fe9eb/Bio-impedance-PCB-project.epro) | 无仓库开源许可证；[README](https://github.com/MX-Liu/Bio-impedance-sensing-board/blob/071a21004f3a5a6a8ea20894e58359aaea0fe9eb/README.md) 提供工程下载、编辑，未授予再分发或商用许可。 |
 
-## 实测口径与逐工程结果
+## 历史实测口径与逐工程结果
 
 原始报告对每个工程执行以下只读检查和内存试算，默认 auto profile、cnc、standard、1oz，不启用可选 heuristics：
 
@@ -58,7 +58,7 @@ python -m dfm_agent fix <工程文件> --dry-run --format json
 
 ## 发现的问题及后续处理
 
-以下区分报告当时的观察与后续实现状态。上表保留原始实测数值；本次未复跑，不提供改进后的实板计数或耗时。
+以下区分报告当时的观察与后续实现状态。上表保留原始实测数值及耗时，不冒充当前 HEAD 的全量复跑。下列 05 / 06 更新采用指定 summary 的真实补测；其余工程当前结果部分验证。
 
 ### 覆盖完整性：字段与 --strict-coverage 已实现
 
@@ -79,3 +79,45 @@ python -m dfm_agent fix <工程文件> --dry-run --format json
 保留此限制的原因是：**精确文字包络需要客户端字体度量数据，该数据不纳入仓库**，现有笔画宽、字号和锚点不足以还原真实字形边界。依据见原始报告的文字问题记录（本地实测记录，未随仓库发布）、[解析字段说明](parser.md)与[渲染边界说明](render.md)；`Text.width` 是笔画宽，不是整串文字宽度。因此试算移动通过离线安全闸门也仅表示满足当前近似规则，仍须在编辑器中核对字形与原生 DRC。
 
 本轮为公开工程离线检查与只读试算记录，不构成全板准确率、误报率、制造良率或桌面 DRC 验收证据。
+
+## 05 半孔四种情况（codex246/247）
+
+05 的 80 个镀铜槽孔是几何候选。默认 CNC 只增加 hint、不改普通违规计数；开启 `--process-option castellated` 后，仅 60 个中心在板内/板边且满足最小孔径的候选可替代普通孔边及焊环项，另 20 个板外中心候选保留普通检查并人工复核。
+
+```sh
+python -m dfm_agent check "$P05" --edge cnc
+python -m dfm_agent check "$P05" --edge cnc --process-option castellated
+python -m dfm_agent check "$P05" --edge vcut
+python -m dfm_agent check "$P05" --edge vcut --process-option castellated
+```
+
+`P05` 指向本页来源表的 05 原工程。
+
+| 项目 | CNC 默认 | CNC 开启半孔 | V割默认 | V割开启半孔 |
+| --- | ---: | ---: | ---: | ---: |
+| `drill_to_board_edge` | 80 | 20 | 80 | 80 |
+| `min_pth_annular_ring` | 80 | 20 | 80 | 80 |
+| `castellated_hole_review` | 0 | 80 | 0 | 80 |
+| `castellated_requires_cnc`（error） | 0 | 0 | 80 | 80 |
+| 其余 7 个原规则类别合计 | 668 | 668 | 668 | 668 |
+| **合计** | **828** | **788** | **908** | **988** |
+
+codex247 的四种完整 check JSON 与 codex246 逐项全等，包含顺序、对象、测量值、hint 及元数据；V割所有 80 条复核均 `ordinary_checks_replaced=false`。早期 748 不是最终结果；CNC 开启时为 `828 - 60 - 60 + 80 = 788`。复核为 warning / `process_review`，不是自动修铜或制造验收通过。
+
+[官方半孔设计说明](https://www.jlc.com/portal/server_guide_4068.html)的 CNC / V割依据已由 codex244/246 快照核对：禁止在半孔边 V割，允许非半孔边 V割拼板。工具的 edge 是全板选项，不能表达逐边加工，需确认实际半孔边 CNC 方案后复检，不能仅改参数冒充生产确认。`castellated_requires_cnc` 为 error / `process_incompatible`，未开启半孔选项及 `check --tier limit` 仍报告。
+
+`check/fix/guide/diff/report/try` 均支持半孔选项；codex247 使用显式后处理钩子覆盖初检、候选整板安全复检、写回后独立复检和报告，不再动态替换函数别名。默认 CNC 的 25 工程 / 31 PCB 剥除 hint 后，完整原违规列表逐项不变。
+
+05 修复目前为**部分验证**：仅有预算实测 `fix --process-option castellated --max-auto-actions 1`，CNC **788→787**、V割 **988→987**，每次仅一个动作，均保留 80 条复核，V割仍有 80 条 error；CNC 预算 0 为 **788→788**。未完成开启半孔后的不限预算全量修复；历史默认试算 828→354 不能作为该结论。
+
+板厚、实际单板尺寸、L 方向、槽孔保留侧铜、板外孔比例及拼版等仍需人工复核。详见[半孔规则与边界](rules.md#金属化半孔--邮票孔边缘焊盘)。
+
+## 06 文字增高＋平移事务（codex248）
+
+真实写回副本并重解析：原工程 **202→62**，新增 **0**，原件 SHA-256 不变；相对既有修后 63 条是 **63→62**，**未达到 61**。
+
+H2 / `text:34` 通过默认 `increase_silk_height_move` 原子动作，高度 **0.8→1.0 mm**，位移 **(-0.9144, -0.9144) mm**，长度约 **1.2932 mm**。单独增高被整板检查拒绝后，按更新的 bbox 搜索短距安全候选，量化后检查并将高度与坐标一次提交，副本重解析验证模型一致。
+
+未达 61 的原因：旧 bbox 修正后，`text:83` 先增高到 1 mm，再移动的候选被 `pad:255` / `pad:261` 的阻焊闸门拒绝，2 mm 范围内没有安全候选。旧小包络曾误放行的一条 `silk_pad_overlap` 现在保留，因此 H2 消除两条的收益被这一条保守拒绝抵消；没有删除或放宽闸门凑计数。
+
+事务默认执行，8 方向、1 mil 网格、欧氏总位移不超过 2 mm；复用板边、焊盘、阻焊外扩、其它文字、丝印线/面、阻焊开窗、未知图片等闸门及整板新增违规检查。`--accept-moves` 仍用于铜图元建议位移。bbox 是近似字体包络，未知几何继续保守拒绝；离线结果不等于原生 DRC/CAM 验收。当前开启网络归一化后的 06 计数未重验，不将历史 63→17 套用到 62 条结果。

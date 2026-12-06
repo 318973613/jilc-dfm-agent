@@ -92,13 +92,16 @@ CLI `fix` 支持 `--profile` / `--edge`；与 MCP 使用相同规则配置。
 CLI 写输出没有 MCP 的目录限制和拒绝覆盖保护；先检查目标不存在，始终避免工程目录。
 CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表实时库存。
 
-### 覆盖、网络身份与推荐来源选项
+### 覆盖、网络身份、推荐来源与半孔选项
 
+- `--process-option castellated` 适用于 CLI `check/fix/guide/diff/report/try`，默认不开启专用替代；CNC 下仅满足条件的候选替代普通孔边/插件孔焊环项，warning 级人工复核不是制造通过。V割识别候选即报告 `castellated_requires_cnc` error，保留普通检查，`--tier limit` 也报告。全板 edge 无法表示逐边加工；确认半孔边 CNC 方案，不禁止非半孔边 V割拼板。初检、候选整板安全复检及副本复检需沿用同一策略。指定 summary 未验证 MCP 的同名参数，MCP 半孔参数支持标为**部分验证**；需要该选项时使用 CLI，不把 CLI 支持外推到 MCP。
+- 默认文字修复包含 `move_silk_text` 与增高＋平移原子事务 `increase_silk_height_move`：8 方向、1 mil 网格、欧氏位移≤2 mm，量化后全闸门、整板复检及副本重解析一致性验证。`--accept-moves` 仍用于铜图元建议位移。字体 bbox 仍为近似，未知几何保守拒绝。
 - `check --strict-coverage` 在覆盖不完整时先输出结果再退出 1，默认退出行为不变；这不是制造违规或解析失败，须结合 `coverage` 判断。
 - `--net-canonicalize` 适用于 `check/fix/guide/diff/report`，默认关闭。默认仅给有唯一 NET 声明证据的电气间距项标注 `net_identity: suspected_same_net` / `net_identity_evidence`，逐板 `net_name_conflicts` 汇总身份差异；开启后仅在检查副本内使用本板 NET 表唯一 casefold 匹配。缺表、无匹配或声明歧义不推断，不写回源网络名。检查、候选验证和复检需保持同一选项。
 - `--recommend-source {serviceguide,capability}` 适用于 `rules/check/fix/guide/report/agent`，默认 `serviceguide`。capability 仅将 standard 4/6 层 PTH 焊环推荐值 0.25→0.20 mm；双层、FPC、无明确数据的自定义规则和独立加工极限不变。比较前后须固定同一推荐来源，不能从显示舍入值反推违规。
 
 ```bash
+dfm-agent check /absolute/board.eprj2 --edge cnc --process-option castellated
 dfm-agent check /absolute/board.eprj2 --strict-coverage
 dfm-agent check /absolute/board.eprj2 --net-canonicalize
 dfm-agent check /absolute/board.eprj2 --profile 4layer --recommend-source capability
@@ -122,7 +125,7 @@ MCP 使用下列参数，默认保持现有行为；策略覆盖一次调用的�
 ## 结果解读
 
 - 完整 SLOT 使用胶囊模型（旋转中心线段加半径）检查圆/槽、槽/槽孔壁间距及槽孔到板边，证据含长宽、角度、中心线、半径和 `geometry_model`。缺失尺寸/角度及未支持的 RECT/ROUND_RECT 等仍回退圆模型并提示 `slot geometry unavailable`，孔到板边的阈值仍为借用铜边阈值的 warning，不能当作官方钻孔限值。
-- 降数须区分检查策略与几何修复：既有 summary 中 fieldtest3 06 默认修复后的同一原生内存板标注 46 条，网络归一化后 63→17、新增 0；capability 在六块四层板仅减少推荐级 16 条、极限 error 不变。两者不是物理修复收益，也不证明桌面 DRC 通过；实测口径见[验收表](../docs/judging.md#要求与证据)。
+- 降数须区分检查策略与几何修复：网络归一化与推荐来源切换不是物理修复。codex248 的 fieldtest3 06 真实副本为 202→62、新增 0；历史修后 63 条的策略对照不能套用到当前结果，当前策略对照部分验证。离线降数不证明桌面 DRC 通过；见[验收表](../docs/judging.md#要求与证据)。
 - 优先报告 `rule_id`、`object`、`measured_mm`、`threshold_mm`、`source` 和位置。
   规则配置与工艺必须随结论一起给出；区分 error / warning。
 - `dfm_fix_plan.dry_run=true`；`verification.actions[].status=applied` 只表示

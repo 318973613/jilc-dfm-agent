@@ -57,3 +57,9 @@ Markdown 正文优先列出 `below_limit`，随后是其余严重度，再按规
 Python 接口：`build_guide(board)` 返回单板字典，`render_markdown(guide)` 生成 Markdown，`render_html(guides)` 将单板字典列表渲染为一个独立 HTML 页面。可通过关键字传入现有 `rules_path`、`profile`、`edge`、`process`、`copper`、`accept_moves`（默认 `None`，空字符串表示全部确认）；CLI 使用现有默认配置（自动层数、1oz、CNC、standard）。JSON 顶层包含输入 `source`、独立单板 `pcbs` 数组和总条数 `total`。每板包含 `items`、试算前数量、配置及 `summary`；每条保留原始违规证据并增加 `objects`、`position`、`cannot_auto_fix`、`suggestion`、`manual_steps` 等字段。
 
 清单覆盖现有检查器可计算的范围，不代表未解析图元或未建模工艺已通过制造审核；解析警告与规则中的近似说明仍适用。
+
+## 半孔工艺与默认文字事务
+
+CLI `guide` 支持 `--process-option castellated`，与 `check/fix/diff/report/try` 一致继承半孔策略，候选修复采用整板复检。CNC 的专用项 `castellated_hole_review` 为人工复核 warning，清单给出嘉立创EDA焊盘属性、孔形/孔径/镀铜、板框定位、保留侧铜测量、CNC 拼板与下单选择半孔工艺的步骤。V割候选报告 error 级 `castellated_requires_cnc`，保留普通检查，并展示官方依据及操作步骤；全板 edge 无法表达逐边加工。参见[规则与边界](rules.md#金属化半孔--邮票孔边缘焊盘)。
+
+默认文字修复试算包含增高＋短距平移原子事务，不需要 `--accept-moves`；该选项仍用于铜图元建议位移。量化后高度和位置必须通过全部几何闸门、整板新增违规检查与写回重解析核对。codex248 的 fieldtest3 06 真实副本为 **202→62**、新增 **0**，相对旧修后 **63→62**；未达到 61 的保守拒绝原因见[06 实测](field-test-3.md#06-文字增高平移事务codex248)。清单仍可能保留无法在 2 mm 内安全移动的文字，不将近似 bbox 当精确字体或原生 DRC 证明。
