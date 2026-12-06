@@ -14,7 +14,7 @@ from dfm_agent.parser.epru import _array_record, _doc_records
 from dfm_agent.rules.engine import check, resolve_profile
 
 from .eprj2 import _RULE_FOR_ACTION, _SCALE_MM, _attach_writeback, _object_counts, _safe_destination
-from .epro2 import _patch_property
+from .epro2 import _pad_targets, _patch_pad_size, _patch_property, _verify_pad_sizes
 from .verification import attach_verified_report, retry_writeback, validate_written
 
 
@@ -46,7 +46,7 @@ def _targets(root: Path):
     result = {}
     board_index = 0
     for source in sorted(root.rglob("*.epcb2")):
-        text = source.read_text(encoding="utf-8-sig")
+        text = source.read_bytes().decode("utf-8-sig")
         _doc_records(text, str(source))  # Validate record boundaries before staging edits.
         lines = text.splitlines(keepends=True)
         line_index = 0
@@ -128,7 +128,7 @@ def write_applied_actions(
     process="standard",
     force=False,
 ):
-    """Copy a complete EPRJ3 folder and patch only applied LINE/VIA scalars."""
+    """Copy a complete EPRJ3 folder and patch only applied native scalar dimensions."""
     source = Path(source).expanduser().resolve()
     if source.is_file() and source.suffix.lower() == ".eprj3":
         source = source.parent
@@ -145,6 +145,9 @@ def write_applied_actions(
         raise ValueError(f"输出目录已存在：{output}；如需覆盖请显式使用 --force")
 
     source_targets = _targets(source)
+    all_boards = parse_all(source)
+    for entry in source_targets.values():
+        entry["pad_targets"] = _pad_targets(entry["lines"], all_boards)
     baselines, mapped, skipped = {}, {}, {}
     for board, result in pairs:
         key = (getattr(board, "pcb_index", None), str(getattr(board, "pcb_id", "")))
@@ -176,6 +179,10 @@ def write_applied_actions(
                     for field_name, a, d in zip(("x", "y"), action["origin"], action["after"]["delta"], strict=True):
                         patched = _patch_property(patched, field_name, (a + d) / _SCALE_MM)
                     lines[line_index] = patched
+                    mapped[key].append(action)
+                    continue
+                if action["action"] == "increase_pad_size":
+                    _patch_pad_size(lines, board, action, entry["pad_targets"], pairs)
                     mapped[key].append(action)
                     continue
                 if action["action"] == "increase_via_hole":
@@ -221,7 +228,7 @@ def write_applied_actions(
                     {
                         "target": target,
                         "action": action.get("action"),
-                        "reason": f"需人工（EPRJ3 仅支持 LINE 线宽、VIA 外径、原生丝印尺寸：{exc}）",
+                        "reason": f"需人工（EPRJ3 写回拒绝：{exc}）",
                     }
                 )
 
@@ -253,6 +260,7 @@ def write_applied_actions(
                 after = logical_written_board(before, after, mapped[key])
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
+            _verify_pad_sizes(before, after, mapped[key])
             verified_reports[key] = validate_written(
                 key, before, after, mapped[key], check, _RULE_FOR_ACTION,
                 (rules, layers, copper, profile, edge, process),

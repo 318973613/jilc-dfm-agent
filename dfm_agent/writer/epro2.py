@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import math
 import os
 import struct
 import tempfile
@@ -56,6 +57,127 @@ def _patch_property(line, field, value):
              if field in {"startX", "startY", "endX", "endY", "centerX", "centerY", "x", "y"}
              else _number(value))
     return line[:start] + token + line[end:]
+
+
+def _pad_targets(lines, boards):
+    """Match retained V3 source identities, never infer a pad from its number.
+
+    PCB pads precede expanded footprint pads in the parser. Matching the full
+    retained source object also handles embedded libraries without shifting IDs.
+    Ambiguous identical records remain manual work.
+    """
+    records = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        head, payload = line.split("||", 1)
+        if json.loads(head.lstrip("\ufeff")).get("type") == "PAD":
+            records.append((i, json.loads(payload.rstrip("| \r\n\t"))))
+    targets = {}
+    for board in boards:
+        for index, pad in enumerate(board.pads):
+            identity = json.loads(pad._drill_identity)
+            value = identity[1][-1].get("__v3_drill_identity__")
+            matches = [i for i, raw in records if raw == value]
+            if len(matches) != 1:
+                continue
+            component = identity[2]
+            angle = float(value.get("padAngle", 0))
+            if component:
+                angle = angle * (-1 if component[2] == 2 else 1) + float(component[5])
+            targets[(board.pcb_index, str(board.pcb_id), f"pad:{index}")] = (
+                matches[0], abs(angle % 180 - 90) < 1e-6,
+            )
+    return targets
+
+
+def _patch_pad_size(lines, board, action, targets, pairs):
+    """Patch only documented TPadDef width/height, in native mil axes.
+
+    ELLIPSE (including circles), RECT and OVAL are defined in the official
+    easyeda-format-skill schemas/t-pad-def.json. Other variants fail closed.
+    """
+    key = (board.pcb_index, str(board.pcb_id), action["target"])
+    if key not in targets:
+        raise ValueError("PAD 源记录缺失或不唯一，无法证明尺寸字段映射")
+    line_index, swap = targets[key]
+    after = action["after"]
+    if not isinstance(after, (list, tuple)) or len(after) != 2 or any(
+        isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0 for v in after
+    ):
+        raise ValueError("PAD 目标宽高必须是两个有限正数")
+    width, height = reversed(after) if swap else after
+    # A library record may serve many components/PCBs. Every reference must
+    # explicitly request the same native dimensions; never edit a silent user.
+    planned = {
+        (b.pcb_index, str(b.pcb_id), a["target"]): a["after"]
+        for b, result in pairs for a in result["verification"]["actions"]
+        if a.get("status") == "applied" and a.get("action") == "increase_pad_size"
+    }
+    for ref, (location, flipped) in targets.items():
+        if location == line_index:
+            wanted = planned.get(ref)
+            if wanted is None or tuple(reversed(wanted) if flipped else wanted) != (width, height):
+                raise ValueError("共享封装 PAD 存在未计划或尺寸不同的实例，拒绝联动修改")
+    line = lines[line_index]
+    value = json.loads(line.split("||", 1)[1].rstrip("| \r\n\t"))
+    copper = value.get("defaultPad")
+    if not isinstance(copper, dict) or copper.get("padType") not in {"ELLIPSE", "RECT", "OVAL"}:
+        raise ValueError("PAD 形状语义未证明；仅支持 ELLIPSE/RECT/OVAL 的 width/height")
+    if value.get("specialPad", []) != []:
+        raise ValueError("PAD specialPad 分层覆盖的尺寸语义尚未支持")
+    allowed = {"padType", "width", "height"} | ({"radius"} if copper["padType"] == "RECT" else set())
+    if set(copper) - allowed:
+        raise ValueError("PAD defaultPad 含未知几何字段")
+    if copper.get("padType") == "RECT" and copper.get("radius", 0) != 0:
+        raise ValueError("圆角 RECT 的重解析几何尚不能证明一致")
+    for name, dimension in (("width", width), ("height", height)):
+        old = copper.get(name)
+        if isinstance(old, bool) or not isinstance(old, (int, float)) or not math.isfinite(old) or old <= 0:
+            raise ValueError("PAD 源宽高必须是有限正数")
+        if dimension / _SCALE_MM < old - 1e-9:
+            raise ValueError("increase_pad_size 不允许缩小焊盘")
+    # Locate the direct defaultPad value with the JSON decoder, skipping nested
+    # lookalikes and retaining whitespace, headers, CRLF and all opaque bytes.
+    decoder = json.JSONDecoder()
+    pos = line.index("||") + 2
+    while line[pos].isspace():
+        pos += 1
+    pos += 1
+    spans = []
+    while True:
+        while line[pos].isspace() or line[pos] == ",":
+            pos += 1
+        if line[pos] == "}":
+            break
+        name, pos = decoder.raw_decode(line, pos)
+        while line[pos].isspace():
+            pos += 1
+        pos += 1  # colon; the full line was already parsed above
+        while line[pos].isspace():
+            pos += 1
+        _, end = decoder.raw_decode(line, pos)
+        if name == "defaultPad":
+            spans.append((pos, end))
+        pos = end
+    if len(spans) != 1:
+        raise ValueError("PAD defaultPad 字段缺失或重复")
+    start, end = spans[0]
+    patched = "||" + line[start:end]
+    for name, dimension in (("width", width), ("height", height)):
+        patched = _patch_property(patched, name, dimension / _SCALE_MM)
+    lines[line_index] = line[:start] + patched[2:] + line[end:]
+
+
+def _verify_pad_sizes(before, after, actions):
+    """Require reparsed pad dimensions to equal the applied in-memory plan."""
+    planned = {a["target"]: a["after"] for a in actions if a["action"] == "increase_pad_size"}
+    for index, (old, new) in enumerate(zip(before.pads, after.pads, strict=True)):
+        wanted = planned.get(f"pad:{index}", (old.width, old.height))
+        actual = (new.width, new.height)
+        if any(a != b and (a is None or b is None or not math.isclose(a, b, rel_tol=0, abs_tol=1e-9))
+               for a, b in zip(actual, wanted, strict=True)):
+            raise ValueError(f"写回复检 PAD 尺寸与计划不符：pad:{index}")
 
 
 def _targets(lines):
@@ -178,6 +300,7 @@ def write_applied_actions(
     text = original.decode("utf-8")
     lines = text.splitlines(keepends=True)
     docs = _targets(lines)
+    pad_targets = _pad_targets(lines, parse_all(source))
     mapped, skipped, baselines = {}, {}, {}
     applied_count = 0
     for board, result in pairs:
@@ -206,6 +329,10 @@ def write_applied_actions(
                     for field_name, a, d in zip(("x", "y"), action["origin"], action["after"]["delta"], strict=True):
                         patched = _patch_property(patched, field_name, (a + d) / _SCALE_MM)
                     lines[line_index] = patched
+                    mapped[key].append(action)
+                    continue
+                if action["action"] == "increase_pad_size":
+                    _patch_pad_size(lines, board, action, pad_targets, pairs)
                     mapped[key].append(action)
                     continue
                 if action["action"] == "increase_via_hole":
@@ -252,7 +379,7 @@ def write_applied_actions(
                     {
                         "target": action.get("target"),
                         "action": action.get("action"),
-                        "reason": f"需人工（V3 仅支持 LINE 线宽、VIA 外径、原生丝印尺寸：{exc}）",
+                        "reason": f"需人工（V3 写回拒绝：{exc}）",
                     }
                 )
     if applied_count and not any(mapped.values()):
@@ -279,6 +406,7 @@ def write_applied_actions(
                 after = logical_written_board(before, after, mapped[key])
             if after is None or _object_counts(before) != _object_counts(after):
                 raise ValueError("写回后 PCB 对象数发生变化，已取消输出")
+            _verify_pad_sizes(before, after, mapped[key])
             verified_reports[key] = validate_written(
                 key, before, after, mapped[key], check, _RULE_FOR_ACTION,
                 (rules, layers, copper, profile, edge, process),
