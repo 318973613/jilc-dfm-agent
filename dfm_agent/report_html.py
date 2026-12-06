@@ -350,7 +350,7 @@ def _manual_guide_html(board, remaining, actions, report):
     items = []
     for violation, action, suggestion in zip(remaining, aligned, suggestions, strict=True):
         objects = guide._objects(board, violation) if board is not None else []
-        items.append({**violation, "objects": objects,
+        items.append({**violation, "original_violation": dict(violation), "objects": objects,
                       "manual_steps": guide._steps(violation, objects, suggestion),
                       "cannot_auto_fix": guide._reasons(action["reason"], suggestion.get("reason", "")),
                       "suggestion": suggestion})
@@ -358,6 +358,7 @@ def _manual_guide_html(board, remaining, actions, report):
         # Apply the same joint hole advice as build_guide on the final geometry.
         # Work on copies so the authoritative findings remain unchanged.
         guide._hole_cards(board, items)
+    copper_cards = guide._copper_cards(board, items) if board is not None else []
     categories = Counter(v["rule_id"] for v in remaining)
     rows = []
     for rule, count in sorted(categories.items()):
@@ -406,7 +407,7 @@ def _manual_guide_html(board, remaining, actions, report):
         '对象索引从 0 开始，不等于编辑器原生 ID。定位点不保证是最小间距点；修改后须重新检查。</p>'
         '<h3>按类别汇总</h3><div class="table-wrap"><table><thead><tr><th>类别</th><th>条数</th>'
         '<th>人工操作要点</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table></div>'
-        + "".join(cards) + '</section>'
+        + guide._copper_cards_html(copper_cards) + "".join(cards) + '</section>'
     )
 
 

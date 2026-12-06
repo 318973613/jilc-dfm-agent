@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import math
@@ -338,6 +339,127 @@ def _card_detail(item):
                                     for i in card["items"]]}, ensure_ascii=False, indent=2)
 
 
+_COPPER_RULES = {"min_clearance", "pad_track_clearance", "min_track_width"}
+
+
+def _copper_steps(findings, identities):
+    steps = ["在嘉立创EDA打开对应PCB，显示板框和相关铜层；按卡内原生 ID、元件、网络和坐标高亮对象。"
+             "索引不是编辑器 ID；修改后应重新解析建卡。"]
+    if identities:
+        steps.append("网络大小写候选（net identity 诊断）：先核对 PCB.NET 声明、原理图连接与EDA飞线/DRC；"
+                     "无声明或声明歧义不能推断同网，不可随意改名合网消警；本卡保留所有原始告警。")
+    steps.append("先处理极限级 below_limit，再评估推荐级 below_recommended；推荐级不是已证实的加工极限。"
+                 "核对本卡每条实测、推荐阈值、独立极限及来源，未确认工艺前不放宽阈值。")
+    widths = [i for i in findings if i["rule_id"] == "min_track_width"]
+    if widths:
+        steps.append("先确认走线通道允许加宽：在属性面板调整线宽到各条阈值，再测两侧铜间距与端点连接。"
+                     "若加宽会碰邻铜，先绕线/调整扇出通道，再加宽，最后调整间距；不要反复收窄抵消线宽修复。")
+    if any(i["rule_id"] != "min_track_width" for i in findings):
+        steps.append("同时定位完整冲突链和固定焊盘/过孔；用测量工具测铜边间距，拖动线段、增加折点绕线并保持端点网络。"
+                     "收窄后无正宽或低于最小线宽时，单段属性修改无法解决，应重新规划扇出/布局；"
+                     "端点不落同网焊盘时先核对原生连接和飞线，不能随意移动固定端点。")
+        steps.append("本层通道不足时，在EDA交互布线中换层并放置合适过孔，检查过孔孔径、焊环、板边及邻铜；"
+                     "焊盘/过孔本身间距不足时先核对封装和机械约束，再调整位置或布局。")
+    reasons = "；".join(r for i in findings for r in i["cannot_auto_fix"])
+    if any(word in reasons for word in ("铺铜", "缓存", "ARC", "圆弧")):
+        steps.append("铺铜缓存缺失或ARC/圆弧证据限制：在对应铜层重新填充原生铺铜，运行DRC并测真实铜边/开窗；"
+                     "圆弧在编辑器人工调整路径并复核，验证缺口不等于原告警为假，不提供自动圆弧收窄。")
+    steps += ["若涉及CSI/DSI/USB等网络，名称仅是线索；在EDA差分规则中确认配对，再复核等长、阻抗和回流路径。",
+              "在工程副本落实后重新铺铜 → 运行嘉立创EDA DRC → 重新DFM检查，核对网络连通及新增违规。"
+              "共享对象集合不是互不影响的施工区域，也不代表违规已修复。"]
+    return steps
+
+
+def _copper_cards(board, items):
+    """Union by model reference within this PCB; never mutate the original items."""
+    from dfm_agent.net_identity import NetIdentity
+
+    identity = NetIdentity(board)
+    parent = {}
+
+    def root(ref):
+        parent.setdefault(ref, ref)
+        while parent[ref] != ref:
+            parent[ref] = parent[parent[ref]]
+            ref = parent[ref]
+        return ref
+
+    findings = sorted((i for i in items if i["rule_id"] in _COPPER_RULES),
+                      key=lambda i: (0 if i.get("tier") == "below_limit" else 1,
+                                     0 if i.get("severity") == "error" else 1, i["rule_id"], i["object"]))
+    for item in findings:
+        refs = item["object"].split("/")
+        for ref in refs:
+            parent[root(ref)] = root(refs[0])
+    groups = {}
+    for item in findings:
+        groups.setdefault(root(item["object"].split("/")[0]), []).append(item)
+    cards = []
+    for rows in groups.values():
+        objects = {o["reference"]: o for i in rows for o in i["objects"]}
+        objects = [objects[r] for r in sorted(objects)]
+        refs = sorted({r for i in rows for r in i["object"].split("/")})
+        identities = []
+        for item in rows:
+            nets = [o["net"] for o in item["objects"]]
+            if len(nets) == 2 and all(nets) and nets[0] != nets[1] and nets[0].casefold() == nets[1].casefold():
+                evidence = dict(item.get("original_violation", item))
+                identity.annotate(evidence)
+                identities.append({"object": item["object"], "original_names": nets,
+                                   "status": evidence.get("net_identity", "unknown_or_ambiguous"),
+                                   "evidence": evidence.get("net_identity_evidence"),
+                                   "net_table_status": identity.status,
+                                   "declared_names": sorted(identity.declared.get(nets[0].casefold(), ()))})
+        key = [getattr(board, "pcb_id", None), getattr(board, "pcb_index", 1), refs,
+               [(o["source_id"], o["positions"]) for o in objects]]
+        ident = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
+        cards.append({"id": "copper-card-" + ident, "object": "/".join(refs), "objects": objects,
+                      "coverage_count": len(rows), "items": rows,
+                      "tiers": dict(Counter(i.get("tier") for i in rows)),
+                      "net_identity_candidates": identities, "manual_steps": _copper_steps(rows, identities)})
+    return cards
+
+
+def _copper_detail(card):
+    return json.dumps({"objects": card["objects"], "tiers": card["tiers"],
+                       "net_identity_candidates": card["net_identity_candidates"],
+                       "findings": [{"violation": i.get("original_violation", {}),
+                                     "cannot_auto_fix": i["cannot_auto_fix"],
+                                     "suggestion": i.get("suggestion", {})} for i in card["items"]]},
+                      ensure_ascii=False, indent=2)
+
+
+def _copper_finding_text(item):
+    tier = {"below_limit": "极限级", "below_recommended": "推荐级"}.get(item.get("tier"), "人工复核")
+    return (f"{item['rule_id']} {item['object']}：{tier} / {item.get('severity', '未提供')}；"
+            f"实测 {_distance(item.get('measured_mm'))}；推荐阈值 {_distance(item.get('threshold_mm'))}；"
+            f"独立极限 {_distance(item.get('limit_mm'))}；"
+            f"原因 {'；'.join(item['cannot_auto_fix'])}；来源 {item.get('source', '未提供')}。")
+
+
+def _copper_cards_html(cards):
+    """Shared display for guide and report; original per-finding sections follow."""
+    if not cards:
+        return ""
+    def e(value):
+        return html.escape(str(value), quote=True)
+
+    blocks = [f'<h2>铜冲突处置任务卡：{len(cards)} 张，覆盖 '
+              f'{sum(c["coverage_count"] for c in cards)} 条原始告警</h2>',
+              '<p>按同一PCB共享对象关联；保留极限级/推荐级与全部原始明细。下方逐条清单保持原计数。</p>']
+    for card in cards:
+        blocks.append('<div class="copper-card" style="overflow-wrap:anywhere;border:1px solid var(--line);'
+                      'border-radius:8px;padding:16px;margin:16px 0"><h3>' + e(card["id"]) + ' — ' +
+                      e(card["object"]) + f'（{card["coverage_count"]} 条）</h3><ol>' +
+                      ''.join('<li>' + e(step) + '</li>' for step in card["manual_steps"]) +
+                      '</ol><ul>' + ''.join('<li>' + e(_copper_finding_text(i)) + '</li>'
+                                            for i in card["items"]) +
+                      '</ul><p>涉及对象、网络身份诊断及所有原始告警明细：</p>'
+                      '<pre style="white-space:pre-wrap;overflow-wrap:anywhere">' +
+                      e(_copper_detail(card)) + '</pre></div>')
+    return ''.join(blocks)
+
+
 def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="standard", copper="1oz",
                 accept_moves=None, as_is=False, writer_audit=None):
     """Describe fix-simulation findings, or directly check the input with as_is.
@@ -403,6 +525,7 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
     items.sort(key=lambda x: (0 if x.get("tier") == "below_limit" else 1,
                               0 if x.get("severity") == "error" else 1, x["rule_id"], x["object"]))
     hole_cards = _hole_cards(fixed, items)
+    copper_cards = _copper_cards(fixed, items)
     for item in items:
         failures = [a for a in rejected if a.get("target") in item["object"].split("/")
                     and (a.get("rule_id") == item["rule_id"] or
@@ -418,6 +541,8 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
     info = getattr(board, "parser_info", {}) or {}
     diagnostics = {k: info[k] for k in ("unknown_primitives", "missing_footprints", "silkscreen_images") if info.get(k)}
     return {"diagnostics": diagnostics, "state": "input_check" if as_is else "fix_simulation",
+            "copper_cards": copper_cards, "copper_card_count": len(copper_cards),
+            "copper_coverage_count": sum(c["coverage_count"] for c in copper_cards),
             "hole_cards": hole_cards, "hole_card_count": len(hole_cards),
             "hole_coverage_count": sum(c["coverage_count"] for c in hole_cards),
             "pcb": getattr(board, "pcb_name", "PCB"),
@@ -481,6 +606,16 @@ def render_markdown(guide):
     if guide.get("hole_cards"):
         lines.extend([f"孔/焊环联合处置卡：{guide['hole_card_count']} 张，"
                       f"覆盖 {guide['hole_coverage_count']} 条原始告警；以下卡内保留原始明细。", ""])
+    if guide.get("copper_cards"):
+        lines.extend([f"## 铜冲突处置任务卡：{guide['copper_card_count']} 张，"
+                      f"覆盖 {guide['copper_coverage_count']} 条原始告警", "",
+                      "按同一PCB共享对象关联；下方逐条清单保持原计数。", ""])
+        for card in guide["copper_cards"]:
+            lines.extend([f"### {card['id']} — {safe(card['object'])}（{card['coverage_count']} 条）", "",
+                          *[f"{n}. {safe(step)}" for n, step in enumerate(card["manual_steps"], 1)], "",
+                          *[f"- {safe(_copper_finding_text(i))}" for i in card["items"]], "",
+                          "涉及对象、网络身份诊断及所有原始告警明细：", "", "```json",
+                          _copper_detail(card), "```", ""])
     group = None
     for number, item in enumerate(_display_items(guide), 1):
         tier = "低于加工极限（优先）" if item.get("tier") == "below_limit" else "推荐值/人工复核"
@@ -679,6 +814,8 @@ def render_html(guides):
                               [("条数", row["count"]), ("严重度", '、'.join(row["severity"])),
                                ("人工操作要点", row["operation"])]) + '</tr>')
         blocks.append('</tbody></table></section>')
+        if guide.get("copper_cards"):
+            blocks.append('<section>' + _copper_cards_html(guide["copper_cards"]) + '</section>')
         for index, row in enumerate(rows, 1):
             blocks.append(f'<section class="category" id="{prefix}-category-{index}">'
                           '<div class="category-heading"><h3>' + e(row["rule_name"]) +

@@ -83,3 +83,21 @@ dfm-agent guide fixed.epro2 --as-is --writer-audit fix.json -o holes.html
 `fix.json` 是生成该副本的 fix JSON 输出，CLI 核对其 `writeback.output` 与输入工程路径，并按原 PCB 序号匹配多板结果；不匹配时报错。审计文件仅提供归因，告警始终来自对当前输入的直接 check，不沿用旧 verification 的计数。`--as-is` 不能与 `--accept-moves` 同用，`--writer-audit` 必须配合 `--as-is`。共享封装多实例写回被拒的项目仍标为“落盘仍未修”，保留 writer 原因，不能因 planner 标记 applied 就消失。审计路径相同不证明内容未变，工程改动后应重新生成审计和清单。
 
 Python 接口对应 `build_guide(board, as_is=True, writer_audit=<该PCB的fix结果字典>)`；调用者负责提供匹配的 PCB 审计。每条 `original_violation` 保留原始告警；`state` 区分 `input_check` 与默认 `fix_simulation`。联合卡只是组织人工处置，不是自动修复或制造误报豁免。
+
+### 铜冲突处置任务卡
+
+`min_clearance`、`pad_track_clearance`、`min_track_width` 的剩余告警按同一 PCB
+共享走线/焊盘/过孔做并查集关联，JSON 提供 `copper_cards`、`copper_card_count`、
+`copper_coverage_count`。FPC 与网络大小写候选也保留入卡，覆盖数等于三类原告警总数。
+卡内列出全部对象定位信息、原始告警（含极限级/推荐级、阈值及来源）、不能自动修复原因、
+已有建议和 EDA 操作顺序；网络大小写候选另附 net identity 证据，无声明/歧义时不推断同网。
+
+一般先确认网络身份和极限级问题，再评估推荐级；需要加宽时先核对通道，通道不足则先绕线再加宽，
+随后调间距，必要时换层。铺铜缓存/圆弧证据不足时先在原生编辑器重铺铜、DRC 和测量。
+修改后复核连通、差分/阻抗与新增违规。卡片只组织任务，不改变原始 `items`、计数或检查规则，
+逐条清单仍保留。HTML guide 与 report 复用同一卡片生成和展示函数。
+
+卡片 ID 由 PCB 身份/序号、对象引用、原生映射及当前坐标生成，只用于当前输入副本内定位，
+不保证跨几何修改稳定；不同工程须连同输入路径识别，编辑后重新建卡。
+共享对象集合不保证空间独立，也不代表已完成修复。对真实落盘结果使用 `guide <副本> --as-is`，
+不要用再次修复试算替代落盘检查。
