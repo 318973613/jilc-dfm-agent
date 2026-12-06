@@ -10,7 +10,14 @@ from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dfm_agent.rules.engine import _BoxIndex, _is_distance_rule, check, load_rules
+from dfm_agent.rules.engine import (
+    _BoxIndex,
+    _is_distance_rule,
+    check,
+    get_post_processors,
+    load_rules,
+    requires_full_check,
+)
 
 from .silk_move import apply_translation
 
@@ -110,8 +117,10 @@ class IncrementalCheck:
         ("polygon", "copper_polygons"),
     )
 
-    def __init__(self, board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
+    def __init__(self, board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard",
+                 *, post_processors=None):
         self.args = (rules_path, layers, copper, profile, edge, process)
+        self.post_processors = get_post_processors(post_processors)
         _, selected = load_rules(*self.args)
         # Only size-dependent rules need recomputation. Hole spacing, angles,
         # silk dimensions, etc. cannot change under a copper-size action.
@@ -141,12 +150,18 @@ class IncrementalCheck:
         self.changed = set()
         self.isolated_ids = {r["id"] for r in selected if r["kind"] == "isolated_track"}
 
+    def _check(self, board, *args):
+        # Keep the inherited no-hook calling convention for existing consumers.
+        options = {"post_processors": self.post_processors} if self.post_processors or get_post_processors() else {}
+        return check(board, *args, **options)
+
     def recheck(self, before, candidate, current, target):
         # Some callers bootstrap a baseline with an empty findings list. There
         # is then no complete report from which to retain unaffected findings.
         # Coordinate edits also exceed the size-only dependency model below.
-        if not current or connectivity(before) != connectivity(candidate):
-            return check(candidate, *self.args)["violations"]
+        if (requires_full_check(candidate, self.args[4], self.post_processors)
+                or not current or connectivity(before) != connectivity(candidate)):
+            return self._check(candidate, *self.args)["violations"]
         kind, number = target.split(":")
         if kind == "text":
             return self.recheck_text(candidate, current, target)
@@ -195,7 +210,7 @@ class IncrementalCheck:
             )
 
         findings = []
-        for v in check(local, self.rule_paths[kind], *self.args[1:])["violations"]:
+        for v in self._check(local, self.rule_paths[kind], *self.args[1:])["violations"]:
             v = dict(v, object="/".join(mapping.get(part, part) for part in v["object"].split("/")))
             if affected(v):
                 findings.append(v)
@@ -203,7 +218,7 @@ class IncrementalCheck:
 
     def recheck_moves(self, candidate):
         """Coordinate changes invalidate every rule dependency; use full fallback."""
-        return check(candidate, *self.args)["violations"]
+        return self._check(candidate, *self.args)["violations"]
 
     def recheck_silk_move(self, candidate, current, target):
         """Translate artwork without recomputing unchanged copper pairs.
@@ -213,7 +228,7 @@ class IncrementalCheck:
         track on its layer (including the remote endpoint context), all pads,
         vias and fills. Restore global IDs before merging with the baseline.
         """
-        if not current:
+        if not current or requires_full_check(candidate, self.args[4], self.post_processors):
             return self.recheck_moves(candidate)
         kind, number = target.split(":")
         if kind == "text":
@@ -236,7 +251,7 @@ class IncrementalCheck:
             )
 
         findings = []
-        for finding in check(local, self.rule_paths["track"], *self.args[1:])["violations"]:
+        for finding in self._check(local, self.rule_paths["track"], *self.args[1:])["violations"]:
             finding = dict(finding, object="/".join(
                 mapping.get(part, part) for part in finding["object"].split("/")))
             if affected(finding):
@@ -256,12 +271,14 @@ class IncrementalCheck:
         run the authoritative engine with the same selected text rules. Preserve
         every other finding, including its measurements and evidence.
         """
+        if requires_full_check(candidate, self.args[4], self.post_processors):
+            return self.recheck_moves(candidate)
         index = int(target.split(":")[1])
         local = copy(candidate)
         local.texts = [candidate.texts[index]]
         local.tracks, local.vias, local.copper_polygons, local.pours = [], [], [], []
         findings = []
-        for finding in check(local, self.rule_paths["text"], *self.args[1:])["violations"]:
+        for finding in self._check(local, self.rule_paths["text"], *self.args[1:])["violations"]:
             parts = [target if part == "text:0" else part for part in finding["object"].split("/")]
             findings.append(dict(finding, object="/".join(parts)))
         return [v for v in current if target not in v["object"].split("/")] + findings

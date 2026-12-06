@@ -3,10 +3,59 @@ import math
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from dfm_agent.models import point_polygon_distance
 from dfm_agent.rules.profile_hint import fpc_hint
+
+
+@dataclass(frozen=True)
+class PostProcessor:
+    """Post-check findings transform, given the original board and selected rules.
+
+    ``process`` takes (board, violations, rules_by_kind, process, edge) and returns
+    findings. It runs after classification/net annotation, in registration order.
+    Hooks must not mutate board geometry or rules. By default they require full
+    board rechecks; a predicate may opt into the existing incremental path.
+    """
+
+    process: Callable
+    requires_full_check: Callable = lambda board, edge: True
+
+
+_post_processors = ContextVar("check_post_processors", default=())
+
+
+def get_post_processors(post_processors=None):
+    """None inherits the invocation context; an explicit empty tuple disables it."""
+    return _post_processors.get() if post_processors is None else tuple(post_processors)
+
+
+@contextmanager
+def post_processor_policy(post_processors):
+    """Scope hooks for all engine consumers, including pre-imported aliases.
+
+    Replaces the inherited pipeline within this context; nest with an explicitly
+    combined tuple to compose policies. ContextVar tokens restore on any exit.
+    """
+    token = _post_processors.set(tuple(post_processors))
+    try:
+        yield
+    finally:
+        _post_processors.reset(token)
+
+
+def process_findings(board, violations, rules, process="standard", edge="cnc", *, post_processors=None):
+    """Apply the ordered pipeline, also usable after a consumer filters findings."""
+    for hook in get_post_processors(post_processors):
+        violations = hook.process(board, violations, rules, process, edge)
+    return violations
+
+
+def requires_full_check(board, edge, post_processors=None):
+    return any(hook.requires_full_check(board, edge) for hook in get_post_processors(post_processors))
 
 
 def _point_segment(p, a, b):
@@ -464,10 +513,13 @@ def _classify(item, rule, measured=None, tolerance=1e-6):
 
 def check(
     board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", heuristics=False,
-    net_canonicalize=None
+    net_canonicalize=None, *, post_processors=None
 ):
+    """Check geometry, then run explicit PostProcessor objects or the scoped pipeline."""
     from dfm_agent.net_identity import NetIdentity, canonicalization
 
+    source_board = board
+    post_processors = get_post_processors(post_processors)
     identity = NetIdentity(board)
     normalize = canonicalization.get() if net_canonicalize is None else net_canonicalize
     if normalize:
@@ -988,4 +1040,7 @@ def check(
     if profile_source != "user" and detected_count > 6:
         result["layer_notice"] = f"检测到{detected_count}层，超过6层，按6layer阈值检查；请按实际叠层人工复核"
     result.update(fpc_hint(board, process))
+    result["violations"] = process_findings(
+        source_board, result["violations"], rules, process, edge, post_processors=post_processors
+    )
     return result

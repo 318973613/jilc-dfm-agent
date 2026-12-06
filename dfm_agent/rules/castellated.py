@@ -2,10 +2,9 @@
 
 import math
 import os
-import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import wraps
+from functools import partial
 
 from .drill import _is_slot, capsule
 from .engine import _inside, _outline_rings, _point_segment, _segment_distance
@@ -21,27 +20,20 @@ CNC_QUOTE = "半孔边不可做V割成形（因为V割会拉铜丝，造成孔�
 INHERITED_OPTION = "DFM_PROCESS_OPTION"
 
 
-def _replace_checker(old, new):
-    """Include pre-imported aliases, plus aliases imported during this scope."""
-    for name, module in list(sys.modules.items()):
-        if name.startswith("dfm_agent.") and module is not None:
-            for attr, value in list(vars(module).items()):
-                if value is old:
-                    setattr(module, attr, new)
+def post_processors(enabled=False):
+    """Bind half-hole policy explicitly; no checker or method aliases are changed."""
+    from .engine import PostProcessor
+
+    return (PostProcessor(
+        partial(process_violations, enabled=enabled),
+        lambda board, edge: (enabled or edge == "vcut") and bool(candidates(board)),
+    ),)
 
 
 @contextmanager
 def castellated_policy(enabled=False, *, inherit=False):
-    """Bound the shared checker adapter to a CLI/workflow invocation.
-
-    The legacy engine has no post-check hook. Adapt its imported aliases here,
-    leaving engine/fix/writer source unchanged. ContextVar controls the policy;
-    aliases and incremental methods are restored even after failure. Half-hole
-    checks depend on all neighboring holes and retained copper, so opt-in uses
-    full-board safety rechecks rather than incomplete local rule subsets.
-    """
-    from ..fix.incremental import IncrementalCheck
-    from . import engine
+    """Scope the engine pipeline and, for try, its child-process option."""
+    from .engine import get_post_processors, post_processor_policy
 
     token = process_option.set(enabled)
     previous = os.environ.get(INHERITED_OPTION)
@@ -50,49 +42,13 @@ def castellated_policy(enabled=False, *, inherit=False):
             os.environ[INHERITED_OPTION] = "castellated"
         else:
             os.environ.pop(INHERITED_OPTION, None)
-    original = engine.check
-    installed = not getattr(original, "_castellated_adapter", False)
-    methods = {}
-
-    @wraps(original)
-    def checked(board, *args, **kwargs):
-        result = original(board, *args, **kwargs)
-        if "violations" not in result or not candidates(board):
-            return result
-        path = args[0] if args else kwargs.get("rules_path")
-        _, selected = engine.load_rules(
-            path, result["layers"], result["copper"], result["profile"], result["edge"], result["process"]
-        )
-        result["violations"] = process_violations(
-            board, result["violations"], {r["kind"]: r for r in selected}, result["process"], result["edge"]
-        )
-        return result
-
-    def full_recheck(method):
-        @wraps(method)
-        def recheck(self, *args, **kwargs):
-            # recheck(before, candidate, current, target); other methods take
-            # (candidate, current, target). Preserve keyword-call compatibility.
-            candidate = kwargs["candidate"] if "candidate" in kwargs else args[
-                1 if method.__name__ == "recheck" else 0]
-            if (process_option.get() or self.args[4] == "vcut") and candidates(candidate):
-                return engine.check(candidate, *self.args)["violations"]
-            return method(self, *args, **kwargs)
-        return recheck
-
     try:
-        if installed:
-            checked._castellated_adapter = True
-            _replace_checker(original, checked)
-            for name in ("recheck", "recheck_text", "recheck_silk_move"):
-                methods[name] = getattr(IncrementalCheck, name)
-                setattr(IncrementalCheck, name, full_recheck(methods[name]))
-        yield
+        # Replace this policy when nested, retaining unrelated engine hooks.
+        hooks = tuple(hook for hook in get_post_processors()
+                      if not (isinstance(hook.process, partial) and hook.process.func is process_violations))
+        with post_processor_policy(hooks + post_processors(enabled)):
+            yield
     finally:
-        if installed:
-            _replace_checker(checked, original)
-            for name, method in methods.items():
-                setattr(IncrementalCheck, name, method)
         if inherit:
             if previous is None:
                 os.environ.pop(INHERITED_OPTION, None)
@@ -146,10 +102,10 @@ def candidates(board):
     return result
 
 
-def process_violations(board, violations, rules, process="standard", edge="cnc"):
+def process_violations(board, violations, rules, process="standard", edge="cnc", *, enabled=None):
     """Annotate defaults; opt-in replaces only proven, eligible half-hole checks.
 
-    Used by the shared checker adapter and the CLI's tier-filtered view.
+    Used by the engine post-check hook and the CLI's tier-filtered view.
     Repeated processing refreshes dedicated entries without duplicating them.
     No input geometry, copper or drill records are modified.
     """
@@ -157,7 +113,7 @@ def process_violations(board, violations, rules, process="standard", edge="cnc")
     definition = rules.get("drill_edge", {}).get("castellated", {})
     params = definition.get("parameters", {}) if process == "standard" else {}
     minimum = params.get("min_hole_diameter_mm")
-    enabled = process_option.get()
+    enabled = process_option.get() if enabled is None else enabled
     rings = _outline_rings(board.board_outline)
     eligible = {key for key, row in found.items()
                 if edge == "cnc" and minimum is not None and 2 * row["radius"] >= minimum - TOLERANCE

@@ -204,7 +204,7 @@ def test_shared_workflow_and_incremental_rechecks_keep_review_authoritative():
     assert vars(board) == original
 
 
-def test_policy_restores_aliases_methods_context_and_environment_on_exception(monkeypatch):
+def test_policy_preserves_aliases_and_restores_context_and_environment_on_exception(monkeypatch):
     import os
 
     from dfm_agent.fix import planner
@@ -216,7 +216,8 @@ def test_policy_restores_aliases_methods_context_and_environment_on_exception(mo
     monkeypatch.setenv(INHERITED_OPTION, "previous")
     with pytest.raises(RuntimeError), castellated_policy(True, inherit=True):
         assert process_option.get() and os.environ[INHERITED_OPTION] == "castellated"
-        assert engine.check is planner.check and engine.check is not before[0]
+        assert engine.check is planner.check is before[0]
+        assert IncrementalCheck.recheck is before[2]
         with castellated_policy(False):
             assert not process_option.get()
         assert process_option.get()

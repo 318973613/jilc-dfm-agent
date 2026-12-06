@@ -135,6 +135,10 @@ def _pcb_label(board, boards):
 
 
 def _check_board(board, args):
+    from dfm_agent.rules.castellated import post_processors
+    from dfm_agent.rules.engine import process_findings
+
+    processors = post_processors(getattr(args, "process_option", None) == "castellated")
     result = check(
         board,
         args.rules,
@@ -144,17 +148,16 @@ def _check_board(board, args):
         edge=args.edge,
         process=args.process,
         heuristics=args.heuristics,
+        post_processors=processors,
     )
     if args.tier == "limit":
         result["violations"] = [v for v in result["violations"] if v.get("tier") == "below_limit"]
-    from dfm_agent.rules.castellated import castellated_policy, process_violations
-
-    if "violations" in result:
+    if args.tier == "limit" and "violations" in result:
         _, definitions = load_rules(args.rules, args.layers, args.copper, result["profile"], args.edge, args.process)
-        with castellated_policy(getattr(args, "process_option", None) == "castellated"):
-            result["violations"] = process_violations(
-                board, result["violations"], {rule["kind"]: rule for rule in definitions}, args.process, args.edge
-            )
+        result["violations"] = process_findings(
+            board, result["violations"], {rule["kind"]: rule for rule in definitions}, args.process, args.edge,
+            post_processors=processors,
+        )
     result.update(fpc_hint(board, args.process, args.project))
     return result
 
@@ -505,9 +508,13 @@ def _main():
             help="显式启用金属化半孔专用复核；默认关闭，普通孔违规仅加半孔提示",
         )
     args = parser.parse_args()
-    from dfm_agent.rules.castellated import process_option
+    from dfm_agent.rules.castellated import castellated_policy
 
-    process_option.set(getattr(args, "process_option", None) == "castellated")
+    with castellated_policy(getattr(args, "process_option", None) == "castellated"):
+        return _dispatch(args, parser)
+
+
+def _dispatch(args, parser):
     recommendation_source.set(getattr(args, "recommend_source", "serviceguide"))
     from dfm_agent.net_identity import canonicalization
 

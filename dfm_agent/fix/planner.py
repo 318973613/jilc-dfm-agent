@@ -1,7 +1,7 @@
 import math
 from copy import deepcopy
 
-from dfm_agent.rules.engine import check, load_rules, resolve_profile
+from dfm_agent.rules.engine import check, get_post_processors, load_rules, resolve_profile
 
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
@@ -63,6 +63,7 @@ class _CheckedPlan(dict):
         self._board = deepcopy(vars(board))
         self._report = deepcopy(report)
         self._context = self._check_context(board, args)
+        self._post_processors = get_post_processors()
 
     @staticmethod
     def _check_context(board, args):
@@ -71,7 +72,8 @@ class _CheckedPlan(dict):
         return load_rules(path, layers, copper, profile, edge, process)
 
     def initial_report(self, board, args):
-        if vars(board) == self._board and self._check_context(board, args) == self._context:
+        if (vars(board) == self._board and self._check_context(board, args) == self._context
+                and get_post_processors() == self._post_processors):
             return deepcopy(self._report)
         return None
 
