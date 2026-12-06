@@ -154,6 +154,51 @@ def plan(
     _report=None,
     tier=None,
 ):
+    return _plan(
+        board, rules_path, layers, copper, profile, edge, process, max_auto_actions, _report, tier,
+        include_suggestions=True,
+    )
+
+
+@clearance_transaction
+def plan_actions(
+    board,
+    rules_path=None,
+    layers=2,
+    copper="1oz",
+    profile=None,
+    edge="cnc",
+    process="standard",
+    max_auto_actions=None,
+    _report=None,
+    tier=None,
+):
+    """Plan ordinary repairs without unused pre-repair move advice.
+
+    Only for callers that will not accept manual moves from this plan. The
+    actions and checked initial report are identical to those returned by plan;
+    the independent application gates and final audit are still required.
+    """
+    return _plan(
+        board, rules_path, layers, copper, profile, edge, process, max_auto_actions, _report, tier,
+        include_suggestions=False,
+    )
+
+
+def _plan(
+    board,
+    rules_path=None,
+    layers=2,
+    copper="1oz",
+    profile=None,
+    edge="cnc",
+    process="standard",
+    max_auto_actions=None,
+    _report=None,
+    tier=None,
+    *,
+    include_suggestions,
+):
     tier = resolve_tier(tier)
     profile = resolve_profile(board, profile, layers)[0]
     validate_limit(max_auto_actions)
@@ -357,7 +402,8 @@ def plan(
             item["reason"] = v["rule_id"] + "：" + item["reason"]
         actions.append(item)
     result = {"actions": actions,
-              "manual_suggestions": manual_suggestions(board, report["violations"], actions, selected)}
+              "manual_suggestions": (manual_suggestions(board, report["violations"], actions, selected)
+                                     if include_suggestions else [])}
     if deferred:
         result["auto_trial_limit"] = max_auto_actions
         result["deferred_actions"] = deferred

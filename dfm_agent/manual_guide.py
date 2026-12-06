@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from dfm_agent.fix import apply_plan, plan
-from dfm_agent.fix.planner import manual_reason
+from dfm_agent.fix.planner import manual_reason, plan_actions
 from dfm_agent.fix.suggestions import MIL_MM, manual_suggestions, suggestion_text
 from dfm_agent.models import Board
 from dfm_agent.rules.engine import load_rules, resolve_profile
@@ -172,7 +172,10 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
 
     profile, profile_source, count = resolve_profile(board, profile, 2)
     options = dict(profile=profile, edge=edge, process=process)
-    fix_plan = plan(board, rules_path, 2, copper, **options)
+    # Pre-fix suggestions are consumed only by explicitly accepted moves.
+    # Always compute the displayed advice below on the authoritative final board.
+    make_plan = plan_actions if accept_moves is None or accept_moves is False else plan
+    fix_plan = make_plan(board, rules_path, 2, copper, **options)
     fixed, verification = apply_plan(board, fix_plan, rules_path, 2, copper, accept_moves=accept_moves, **options)
     _, selected = load_rules(rules_path, 2, copper, **options)
     definitions = {r["id"]: r for r in selected}

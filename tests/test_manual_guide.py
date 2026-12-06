@@ -280,3 +280,77 @@ def test_category_table_precedes_details_and_matches_items():
         assert row["operation"].endswith("。") and row["operation"].count("。") == 1
         assert f"| {row['rule_name']} | {row['count']} |" in text
         assert all(obj["reference"] not in row["operation"] for item in items for obj in item["objects"])
+
+
+@pytest.mark.parametrize("accept_moves", [None, False, "", "track:0"])
+def test_initial_advice_only_computed_when_moves_are_accepted(monkeypatch, accept_moves):
+    import dfm_agent.fix.planner as planner
+    import dfm_agent.manual_guide as guide_module
+
+    board = Board(tracks=[Track(.08, 1, "A", [(1, .1), (2, .1)])],
+                  board_outline=[[(0, 0), (4, 0), (4, 4), (0, 4), (0, 0)]])
+    initial_calls, final_calls = [], []
+    initial_advice = planner.manual_suggestions
+    final_advice = guide_module.manual_suggestions
+
+    def initial(*args, **kwargs):
+        initial_calls.append(args[0])
+        return initial_advice(*args, **kwargs)
+
+    def final(*args, **kwargs):
+        final_calls.append(args[0])
+        return final_advice(*args, **kwargs)
+
+    monkeypatch.setattr(planner, "manual_suggestions", initial)
+    monkeypatch.setattr(guide_module, "manual_suggestions", final)
+    build_guide(board, accept_moves=accept_moves)
+    assert len(initial_calls) == (0 if accept_moves is None or accept_moves is False else 1)
+    assert len(final_calls) == 1
+    assert board.tracks[0].width == .08
+
+
+@pytest.mark.parametrize("copper,profile,edge,process", [
+    ("1oz", "auto", "cnc", "standard"),
+    ("2oz", "2layer", "cnc", "standard"),
+])
+def test_action_only_guide_matches_full_plan_bytes(monkeypatch, copper, profile, edge, process):
+    import dfm_agent.manual_guide as guide_module
+
+    options = dict(copper=copper, profile=profile, edge=edge, process=process)
+    board = Board.from_json(FIXTURE)
+    board.parser_info = {"unknown_primitives": {"TEST": 2}}
+    original = deepcopy(vars(board))
+    optimized = build_guide(board, **options)
+    monkeypatch.setattr(guide_module, "plan_actions", plan)
+    reference = build_guide(board, **options)
+
+    def serialize(value):
+        return json.dumps(value, ensure_ascii=False, indent=2).encode("utf-8")
+
+    assert serialize(optimized) == serialize(reference)
+    assert vars(board) == original
+
+
+@pytest.mark.parametrize("max_auto_actions", [None, 0, 1])
+def test_action_only_plan_preserves_actions_and_initial_check(monkeypatch, max_auto_actions):
+    import dfm_agent.fix.apply as apply
+    from dfm_agent.fix.planner import plan_actions
+
+    board = Board.from_json(FIXTURE)
+    options = dict(max_auto_actions=max_auto_actions)
+    full = plan(board, **options)
+    actions = plan_actions(board, **options)
+    assert dict(actions, manual_suggestions=full["manual_suggestions"]) == full
+    assert actions["manual_suggestions"] == []
+    expected_board, expected = apply_plan(board, full, **options)
+    checks = []
+
+    def measured(*args, **kwargs):
+        checks.append(args[0])
+        return check(*args, **kwargs)
+
+    monkeypatch.setattr(apply, "check", measured)
+    fixed, audit = apply_plan(board, actions, **options)
+    assert audit == expected
+    assert vars(fixed) == vars(expected_board)
+    assert len(checks) == 1  # Independent final audit remains; initial check is reused.
