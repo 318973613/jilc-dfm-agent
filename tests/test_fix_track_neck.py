@@ -92,6 +92,15 @@ def test_unsafe_manual_specific_reason(obstacle, detail):
     assert detail in action['reason']
 
 
+def test_overlapping_copper_has_reroute_reason():
+    b = board()
+    b.tracks[1].points = [(1, -.05), (1, .05)]
+    action = next(a for a in plan(b)['actions'] if a['rule_id'] == 'min_clearance')
+    assert action['action'] == 'manual_review'
+    assert '间距为负' in action['reason']
+    assert '需重新布线' in action['reason']
+
+
 @pytest.mark.parametrize('width', [float('nan'), float('inf'), -.1, 0, .1, .4, .5])
 def test_untrusted_action_revalidated(width):
     b = board()

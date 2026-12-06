@@ -74,7 +74,7 @@ def _copper(board, index, thresholds):
         points, radius = core
         distance = (_segment_polygon_distance(a, b, [points]) if len(points) > 2
                     else _segment_distance(a, b, *points)) - radius
-        yield max(0, distance), max(clearance, thresholds["pad_track_clearance"]), f"pad:{i}"
+        yield distance, max(clearance, thresholds["pad_track_clearance"]), f"pad:{i}"
     for i, via in enumerate(board.vias):
         if relevant(via.layer, via.net):
             yield _point_segment(via.xy, a, b) - via.diameter / 2, clearance, f"via:{i}"
@@ -201,13 +201,24 @@ def propose_neck(board, finding, selected, args, current):
             index = int(target.split(":")[1])
             track = _line(board, index)
             thresholds = _thresholds(selected)
+            copper = list(_copper(board, index, thresholds))
+            overlap = next((label for distance, _, label in copper if distance < -1e-12), None)
+            if overlap:
+                raise ValueError(
+                    f"与邻近异网 {overlap} 铜已重叠（间距为负，所需线宽为非正数），收窄无法解决，需重新布线"
+                )
             cap = min(2 * (d - threshold - CLEARANCE_MARGIN_MM)
-                      for d, threshold, _ in _copper(board, index, thresholds))
+                      for d, threshold, _ in copper)
             if cap <= 0:
                 raise ValueError(f"所需收窄将得到非正数线宽 {cap:.9g} mm，无法仅靠收窄消除间距违规")
             # Round downward at the writer's 12-decimal mil precision. One extra
             # native quantum protects binary division at the rounding boundary.
             width = written_mm(math.floor(cap / SCALE_MM * 1e12 - 1) / 1e12 * SCALE_MM) if cap > 0 else cap
+            if not math.isfinite(width) or not 0 < width < track.width:
+                raise ValueError(
+                    f"所需收窄线宽量化后为 {width:.9g} mm，无法得到小于当前线宽 "
+                    f"{track.width:.9g} mm 的有限正数"
+                )
             action = dict(action=ACTION, target=target, source_object=finding["object"],
                           before=track.width, after=width)
             _, _, reason = evaluate_neck(board, action, selected, args, current)
