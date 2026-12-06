@@ -1,5 +1,7 @@
 # EasyEDA Pro PCB 解析
 
+路径约定：`${EDA_CLIENT_DIR}` 为客户端解压目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 ## EPRJ3 文件夹工程
 
 现代 `.eprj3` 是文件夹工程，而不是 ZIP 或 SQLite：根目录有 JSON 索引（`format: "folder"`、`profile.pcbs`），PCB 数据在 `pcb/*.epcb2`。`.epcb2` 是 `DOCHEAD||JSON|` 逐行容器，记录字段采用命名形式，例如 PCB `LINE` 的 `layerId/startX/endX/width`、`VIA` 的 `holeDiameter/viaDiameter`、`POLY.path`。坐标和尺寸原生单位为 mil；解析器复用 `epru` 严格记录读取、嵌入 `FOOTPRINT`/`DEVICE` 收集和共享几何解码，板名从索引 `profile.pcbs` 映射。旧版目录数组 JSON 仍兼容。
@@ -158,7 +160,7 @@ API：`from dfm_agent.parser import parse_all; boards = parse_all(path, pcb=None
 
 ## headless CLI 交叉核对与限制
 
-本机检测脚本未在常规安装路径找到客户端；根据现有 `scripts/with-session.sh` 的路径验证实际安装为大陆版 **JLCEDA Pro 4.1.126.e878aa07**，可执行文件 `/workspace/work/eda/client/lceda-pro/lceda-pro`。无 DISPLAY 直接启动失败，使用 `xvfb-run -a dbus-run-session` 后 `--help` 和本地 `doc api` 正常。实际查询了 `PCB_PrimitiveLine/Pad/Via.getAll`、`DMT_Project.waitForReady/openProject`、`DMT_Pcb`、`DMT_EditorControl.openDocument/waitForDocumentReady`、`PCB_PrimitiveString.getAll` 文档。
+本机检测脚本未在常规安装路径找到客户端；根据现有 `scripts/with-session.sh` 的路径验证实际安装为大陆版 **JLCEDA Pro 4.1.126.e878aa07**，可执行文件 `${EDA_CLIENT_DIR}/lceda-pro/lceda-pro`。无 DISPLAY 直接启动失败，使用 `xvfb-run -a dbus-run-session` 后 `--help` 和本地 `doc api` 正常。实际查询了 `PCB_PrimitiveLine/Pad/Via.getAll`、`DMT_Project.waitForReady/openProject`、`DMT_Pcb`、`DMT_EditorControl.openDocument/waitForDocumentReady`、`PCB_PrimitiveString.getAll` 文档。
 
 先在一个 headless 会话尝试通过 `dmt_Project.openProject(绝对路径)` 切换五个工程，第一次调用整段脚本就在 180000 ms invoke 预算内未返回：`REQUEST_TIMEOUT`；会话随后按脚本关闭。又通过 `PROJECT_PATH=... scripts/with-session.sh ...` 为五个工程逐一创建会话，`waitForReady` 返回 false，没有得到可激活的 PCB。不能把这些情况当作 getAll() 返回 0。
 

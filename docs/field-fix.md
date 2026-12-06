@@ -1,6 +1,8 @@
 # 真实工程离线修复报告
 
-本版为当前 HEAD `66b4c2a5668644fd8de68e85a574201c40a42ef3` 的实跑。默认报告由 `python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 -o docs/field-fix.md` 生成；末节来自单独的 `--accept-moves` 对照运行。两次默认统计已逐工程核对一致。运行期间其他批次共享 CPU，耗时包含并行竞争。
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录；`${FIELDTEST_LOG_DIR}` 为本地实测日志输出目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
+本版为当前 HEAD `66b4c2a5668644fd8de68e85a574201c40a42ef3` 的实跑。默认报告由 `python scripts/field_fix_report.py ${FIELDTEST_DIR} --jobs 4 -o docs/field-fix.md` 生成；末节来自单独的 `--accept-moves` 对照运行。两次默认统计已逐工程核对一致。运行期间其他批次共享 CPU，耗时包含并行竞争。
 
 本轮以 `66b4c2a` 重跑：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
 
@@ -9,7 +11,7 @@
 原文件 SHA-256 不变：8/8，原文件全部不变。  
 主要剩余人工类别：`min_clearance`（279 项）、`pad_track_clearance`（71 项）、`min_pth_annular_ring`（34 项）。
 
-运行日期：2026-12-06。样本目录：`/workspace/work/fieldtest`。
+运行日期：2026-12-06。样本目录：`${FIELDTEST_DIR}`。
 
 样本来源与许可证记录见 [docs/field-test.md](field-test.md)。样本工程仅原地读取，未再分发；生成的副本存放在仓库外临时目录，运行后已清理。
 
@@ -96,7 +98,7 @@
 复现本批实地运行：
 
 ```bash
-python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --output docs/field-fix.md
+python scripts/field_fix_report.py ${FIELDTEST_DIR} --jobs 4 --output docs/field-fix.md
 ```
 
 ## 人工确认位移（非默认）
@@ -126,5 +128,5 @@ python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --output d
 复现命令：
 
 ```bash
-python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --accept-moves -o /workspace/work/c233/field-fix-moves.md
+python scripts/field_fix_report.py ${FIELDTEST_DIR} --jobs 4 --accept-moves -o ${FIELDTEST_LOG_DIR}/field-fix-moves.md
 ```

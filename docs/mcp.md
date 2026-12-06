@@ -1,5 +1,7 @@
 # 编程智能体接入：MCP stdio 与 jlc-dfm-check 技能
 
+路径约定：`${EPRJ3_SKILL_DIR}` 为本机 easyeda-eprj3 技能目录；`${CLI_SKILL_DIR}` 为本机 easyeda-cli 技能目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 核查日期：**2026-12-04**。服务器仅使用 Python 标准库，运行时无需 MCP SDK、Node、
 桌面客户端或模型密钥。Codex、Claude Code、Cursor 通过本地子进程调用同一组工具。
 
@@ -240,9 +242,9 @@ MCP 用于读取、离线检查与新副本修复；`dfm_fix_plan` 只在内存�
 
    预期 JSON envelope `ok: true` 且保存完成；失败时查看 `error`，停止并重验副本。工程其他
    读取/写入依该技能记录的工作流，不手工猜测记录格式。来源：
-   `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/SKILL.md`、
-   `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/workflow.md`、
-   `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/cli.md`。
+   `${EPRJ3_SKILL_DIR}/SKILL.md`、
+   `${EPRJ3_SKILL_DIR}/docs/workflow.md`、
+   `${EPRJ3_SKILL_DIR}/docs/cli.md`。
 2. 检查源工程，然后将安全闸门通过的更改写入新副本：
 
    ```bash
@@ -263,7 +265,7 @@ MCP 用于读取、离线检查与新副本修复；`dfm_fix_plan` 只在内存�
    预期顶层 `ok: true` 且 `value.ok: true`，同时查看 `value.summary`、`value.problems`。
    内层 `value.ok: false` 是校验失败，即便顶层 `ok` 为 true；按报告修复副本后重验。
    `.eprj3` 是文件夹工程，不能把目录或 manifest 传给 `format validate`。来源：
-   `/workspace/work/eda/easyeda-cli-skill/SKILL.md`“Discover the editor API and file format”。
+   `${CLI_SKILL_DIR}/SKILL.md`“Discover the editor API and file format”。
 4. 依据 `easyeda-cli` 技能探测本机版本与会话，再打开副本：
 
    ```bash
@@ -275,7 +277,7 @@ MCP 用于读取、离线检查与新副本修复；`dfm_fix_plan` 只在内存�
    预期 detector 的 `ok: true`、`doctor` 的 `connected: true` / `versionMatch: true`，以及
    `open` 返回 `ok: true` 和 `value.sessionId`。未连接时先打开桌面客户端再查；版本不匹配时
    重启客户端；若两个发行版都已安装，选择其一并全程使用同一 CLI。来源：
-   `/workspace/work/eda/easyeda-cli-skill/SKILL.md` detector、doctor 与 open 章节。
+   `${CLI_SKILL_DIR}/SKILL.md` detector、doctor 与 open 章节。
 5. 原生 DRC 和 Gerber 导出按当前客户端发现的 API 执行。先查询方法及签名，再按返回文档
    编写调用脚本，通过 `invoke` 执行；不得臆造命令名或方法参数：
 
@@ -291,8 +293,8 @@ MCP 用于读取、离线检查与新副本修复；`dfm_fix_plan` 只在内存�
    停止并报告具体未完成项，由用户按客户端提示处理。CLI 技能要求检查响应 `ok`，`invoke`
    还要检查 `value`，并核实导出文件在磁盘存在。
 
-以上命令依据：`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/SKILL.md` 与
-`/workspace/work/eda/easyeda-cli-skill/SKILL.md`。这些路径用于说明命令来源；其他安装位置
+以上命令依据：`${EPRJ3_SKILL_DIR}/SKILL.md` 与
+`${CLI_SKILL_DIR}/SKILL.md`。这些路径用于说明命令来源；其他安装位置
 应以本机技能目录为准。`.eprj3` 结构校验、`.epcb2` 记录流校验、离线 DFM 和客户端原生
 DRC 是不同检查，各自报告结果；不能把一个步骤的通过解释成其他步骤也通过。
 

@@ -1,5 +1,7 @@
 # 可复现变异基准
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 此表由 `python -m benchmarks.run` 实测生成，完整计数、标签、原始计时、安全闸门动作和告警见 `benchmarks/results.json`。
 
 ## 方法
@@ -218,12 +220,12 @@ python -m benchmarks.perf_eprj3 --sizes 1000 5000 10000 --repeats 3 --output /tm
 
 ```sh
 # 优化前在临时基线目录、优化后在仓库根目录执行；分别使用独立输出名。
-python -m dfm_agent fix /workspace/work/fieldtest/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-serial-after.epro2
-python -m dfm_agent fix /workspace/work/fieldtest/04-*.epro2 --apply -o /tmp/dfm-fix-perf/04-serial-after.epro2
+python -m dfm_agent fix ${FIELDTEST_DIR}/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-serial-after.epro2
+python -m dfm_agent fix ${FIELDTEST_DIR}/04-*.epro2 --apply -o /tmp/dfm-fix-perf/04-serial-after.epro2
 python tests/test_perf_fix.py /tmp/dfm-fix-perf/01-plain-before.json /tmp/dfm-fix-perf/01-serial-after.json
 python tests/test_perf_fix.py /tmp/dfm-fix-perf/04-plain-before.json /tmp/dfm-fix-perf/04-serial-after.json
 # 基线目录执行下列剖析，04 同理：
-python -m cProfile -o /tmp/dfm-fix-perf/01-before.prof -m dfm_agent fix /workspace/work/fieldtest/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-before.epro2
+python -m cProfile -o /tmp/dfm-fix-perf/01-before.prof -m dfm_agent fix ${FIELDTEST_DIR}/01-*.epro2 --apply -o /tmp/dfm-fix-perf/01-before.epro2
 python -m pstats /tmp/dfm-fix-perf/01-before.prof
 ```
 

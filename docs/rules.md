@@ -1,5 +1,7 @@
 # 规则与工艺档位
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 使用 `dfm-agent rules` 查看默认规则中文表格，无需工程文件；例如 `dfm-agent rules --profile 4layer --edge vcut --format json` 可导出结构化目录。`--profile` 支持 `2layer|4layer|6layer`（默认 `2layer`），`--edge` 支持 `cnc|vcut`（默认 `cnc`），`--format` 支持 `text|json`（默认 `text`）；采用 standard / 1oz 基线，从 `dfm_agent/rules/jlc_default.json` 读取并解析当前档位阈值，列出规则 ID、中文名、阈值及单位、严重级别、来源分类与原始来源、默认启用状态和自动修复能力。来源列给出原始摘句与抓取日期；配置的 `verified` 标记对应逐条核验结果，区分官方来源、unverified 启发式和近似待核实；几何/经验来源不标成官方限值，备注保留近似说明。锐角阈值以度显示且默认关闭；过孔焊环同时列出名义焊环与最小外径。自动修复能力表示支持安全试算，实际动作仍须通过间距及连接校验。
 
 ## keepout_violation（禁止区域）
@@ -10,7 +12,7 @@ TRACK 检查走线（含已解析圆弧）中心线与半线宽及泪滴；VIA �
 
 ### 07/08 实地核查（2026-12-04）
 
-只读输入 `/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` 和 `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro`，逐板 `parse_all` 后运行完整 `check`。已在终端打印 07 全部 20 条与 08 全部 3 条 REGION 原始记录。
+只读输入 `${FIELDTEST_DIR}/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` 和 `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro`，逐板 `parse_all` 后运行完整 `check`。已在终端打印 07 全部 20 条与 08 全部 3 条 REGION 原始记录。
 
 - 07/p44e：20 个区域，顶层 8 个仅 TRACK、顶底各 2 个 TRACK+COPPER、底层 8 个空禁止类型；2 个 POUR 均有缓存。新增告警 **0**。抽查 ie222 的最近同层走线 ie80 铜边距 1.340075 mm；ie230/ie231 最近同层走线 ie83/ie67 铜边距分别 0.201723/0.201700 mm，最近覆铜 ie242/ie243 距离均为 4.868921 mm，均未侵入。
 - 08/PCB1：3 个区域 e257/e638/e3524，均为层 12、`[7]`（仅禁止覆铜）；4 个 POUR 均有缓存。新增告警 **0**。三个区域距最近实际覆铜 e5726 均约 0.104136 mm。e638/e3524 内确有走线 e6464/e10823，中心线在禁区内，但该区域允许走线，因此不应报错。e257 原始矩形左上 `(2057.2575,-1066.7507)` mil，宽高 `265.842×244.2857` mil，与命名字段层/类型解释一致。
@@ -258,14 +260,14 @@ Board JSON 当前不保留原生 PCB 名/物理叠层，因此 CLI 检查该格�
 无匹配名称则不加字段；提示属于命名启发式，仍需人工确认实际订板工艺。
 
 以下数字来自本次对现场原文件实际运行 `check` 的 JSON 输出，而非旧报告或估算。
-现场没有名为 `/workspace/work/fieldtest/02`、`06` 的目录，实际输入为上述两个前缀文件。
+现场没有名为 `${FIELDTEST_DIR}/02`、`06` 的目录，实际输入为上述两个前缀文件。
 复现命令如下，第一条省略 `--process` 即默认 standard：
 
 ```bash
-python -m dfm_agent check /workspace/work/fieldtest/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2
-python -m dfm_agent check /workspace/work/fieldtest/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2 --process fpc
-python -m dfm_agent check '/workspace/work/fieldtest/06-F04-八通道软板-原理图+PCB.epro2'
-python -m dfm_agent check '/workspace/work/fieldtest/06-F04-八通道软板-原理图+PCB.epro2' --process fpc
+python -m dfm_agent check ${FIELDTEST_DIR}/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2
+python -m dfm_agent check ${FIELDTEST_DIR}/02-OpenEMG_v0.01_Strap_FPC_A5B1.epro2 --process fpc
+python -m dfm_agent check "${FIELDTEST_DIR}/06-F04-八通道软板-原理图+PCB.epro2"
+python -m dfm_agent check "${FIELDTEST_DIR}/06-F04-八通道软板-原理图+PCB.epro2" --process fpc
 ```
 
 全部沿用默认 auto / 1oz / cnc，未启用 heuristics 或 tier 过滤，全部选择 `2layer`。

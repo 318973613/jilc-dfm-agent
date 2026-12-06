@@ -1,6 +1,8 @@
 # 真实工程实地测试
 
-测试日期：2026-12-04。样本位于 `/workspace/work/fieldtest/`，8 个公开工程包（2 个 `.epro`、6 个 `.epro2`）及从后者取出的 6 个 `.epru`。本轮只读测试，没有写回工程或提交 git commit。
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录；`${EPRJ3_SKILL_DIR}` 为本机 easyeda-eprj3 技能目录；`${FIELDCOUNT_SCRIPT}` 为本地计数脚本（未随仓库发布）。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
+测试日期：2026-12-04。样本位于 `${FIELDTEST_DIR}/`，8 个公开工程包（2 个 `.epro`、6 个 `.epro2`）及从后者取出的 6 个 `.epru`。本轮只读测试，没有写回工程或提交 git commit。
 
 ## 新规则实测（2026-12-05）
 
@@ -87,7 +89,7 @@
 
 ### 改进后锐角结果：8 个原始工程包重跑
 
-本次在提交 `677ec5e` 的代码上，只对 `/workspace/work/fieldtest` 中 8 个原始 `.epro` / `.epro2` 工程包运行
+本次在提交 `677ec5e` 的代码上，只对 `${FIELDTEST_DIR}` 中 8 个原始 `.epro` / `.epro2` 工程包运行
 `parse_all()` 和 `dfm_agent.rules.acute_angle.check_acute_angles(board)`；不把独立日志或模板重复计入。
 10 块板均解析并完成规则调用。下表按同一批工程逐板对照改进前计数。
 改进版只比较恰有两条同网同层走线相接的端点（共点容差 0.000001 mm），默认剔除短于各自线宽 2 倍的端段，并在 90° 阈值留 0.000001° 容差。
@@ -127,9 +129,10 @@
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python - <<'PY'
 from pathlib import Path
+from os import environ
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.acute_angle import check_acute_angles
-root = Path("/workspace/work/fieldtest")
+root = Path(environ["FIELDTEST_DIR"])
 paths = sorted(root.glob("*.epro")) + sorted(root.glob("*.epro2"))
 for path in paths:
     for i, board in enumerate(parse_all(path), 1):
@@ -156,11 +159,12 @@ PY
 ```bash
 PYTHONDONTWRITEBYTECODE=1 python -c '
 from pathlib import Path
+from os import environ
 from dfm_agent.parser import parse_all
 from dfm_agent.rules.acute_angle import check_acute_angles
 from dfm_agent.rules.drill import violations as drill_violations
 from dfm_agent.rules.engine import load_rules, resolve_profile
-root = Path("/workspace/work/fieldtest")
+root = Path(environ["FIELDTEST_DIR"])
 paths = sorted(root.glob("*.epro")) + sorted(root.glob("*.epro2")) + sorted(root.glob("*.epru"))
 templates = root / "eprj3/easyeda-eprj3-skill/templates"
 paths += [templates / "project-index.eprj3", templates / "pcb.epcb2"]
@@ -184,7 +188,7 @@ for path in paths:
 ## 官方 eprj3 样例
 
 测试日期：2026-12-05。本节独立于下文 2026-12-04 的其他格式实测。
-来源为本地官方 MIT 仓库 `/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/`，
+来源为本地官方 MIT 仓库 `${EPRJ3_SKILL_DIR}/`，
 其 origin 为 `https://github.com/easyeda/easyeda-eprj3-skill.git`，
 固定提交 `acb1ed3a8c25cd4365cff95198885e46902b054d`；测试时该来源仓库工作区干净，
 根目录 `LICENSE` 声明 MIT。未联网核实上游最新版本。
@@ -214,7 +218,7 @@ PCB 容器共有 155 条原始记录（含 60 条 LAYER、57 条 PRIMITIVE 等�
 复核命令（输入只读）：
 
 ```bash
-sample_root=/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill
+sample_root=${EPRJ3_SKILL_DIR}
 find "$sample_root" -type f \( -iname '*.eprj3' -o -iname '*.epcb2' \) -print0 |
 while IFS= read -r -d '' f; do
   sha256sum "$f"
@@ -308,11 +312,11 @@ done
 可复核命令：
 
 ```bash
-for f in /workspace/work/fieldtest/*.epro*; do
+for f in ${FIELDTEST_DIR}/*.epro*; do
   python -m dfm_agent.cli stats "$f"
   python -m dfm_agent.cli check "$f"
 done
-for f in /workspace/work/fieldtest/*.epru; do
+for f in ${FIELDTEST_DIR}/*.epru; do
   python -m dfm_agent.cli stats "$f"
   python -m dfm_agent.cli check "$f"
 done
@@ -391,7 +395,7 @@ done
 
 焊环抽样 `pad:64`、`pad:65`、`pad:66`（raw PAD `e9/e49`、`e9/e50`、`e9/e51`）均是 31.496 × 11.811 mil（约 0.8 × 0.3 mm）的矩形焊盘，孔字段同为 0.03937 mil。旧计算 `(0.3−0.001)/2 = 0.1495 mm`，低于 0.25 mm 限值；但空孔没有可判定的 PTH 焊环。该 PCB 的 561 个 PAD 中，491 个孔为零、64 个为此占位值、4 个实际圆孔为 78.7402 mil（约 2 mm），另有 2 个缺孔字段；原始 PAD 未见槽孔或 NPTH，记录的 plating 均为 true。4 个实际大孔仍有 4 条焊环告警：其原始外形约 2 mm、孔径约 2 mm，计算焊环为 0 mm。引擎继续排除显式 `plated=false` 的焊盘焊环检查。
 
-修复在 V3 解析处只把 ROUND 且宽、高均精确匹配 0.03937 mil 的字段归一为零，保留其它钻孔尺寸；回归同时确认两个相邻占位焊盘不会触发孔间距/焊环规则。PCB(2) 检测为 4 层，建议显式使用 `--profile 4layer`；该档仍报告 234 条过孔焊环、4 条真实 PTH 焊环及 1 条丝印高度告警，共 **239 条 warning**；误报的孔间距 27 条和焊环 64 条已消失。实跑命令：`python -m dfm_agent.cli check /workspace/work/fieldtest/01-OpenEMG_v0.01_DualBoard.epro2 --pcb 2 --profile 4layer --format text`。`pytest -q tests/test_rules* tests/test_parser*`：**126 passed**。
+修复在 V3 解析处只把 ROUND 且宽、高均精确匹配 0.03937 mil 的字段归一为零，保留其它钻孔尺寸；回归同时确认两个相邻占位焊盘不会触发孔间距/焊环规则。PCB(2) 检测为 4 层，建议显式使用 `--profile 4layer`；该档仍报告 234 条过孔焊环、4 条真实 PTH 焊环及 1 条丝印高度告警，共 **239 条 warning**；误报的孔间距 27 条和焊环 64 条已消失。实跑命令：`python -m dfm_agent.cli check ${FIELDTEST_DIR}/01-OpenEMG_v0.01_DualBoard.epro2 --pcb 2 --profile 4layer --format text`。`pytest -q tests/test_rules* tests/test_parser*`：**126 passed**。
 
 ### 原始记录抽样与手算
 
@@ -422,7 +426,7 @@ done
 
 ## 系统性误报排查
 
-2026-12-05，在本轮修改前、后分别对 `/workspace/work/fieldtest/` 的 8 个原始工程逐 PCB 执行 `python -m dfm_agent check <工程> --pcb N --format json`，共 10 块 PCB。不合并多板，不重复计算独立 epru，不复制工程进仓库。抽样采用原始工程及规则输出顺序的前 10 条，属于定向核查，不代表随机总体误报率。以下所有坐标、尺寸、净距、阈值均为 **mm**；原始格式尺寸以 mil 存储，乘 0.0254；网络名保持原样。
+2026-12-05，在本轮修改前、后分别对 `${FIELDTEST_DIR}/` 的 8 个原始工程逐 PCB 执行 `python -m dfm_agent check <工程> --pcb N --format json`，共 10 块 PCB。不合并多板，不重复计算独立 epru，不复制工程进仓库。抽样采用原始工程及规则输出顺序的前 10 条，属于定向核查，不代表随机总体误报率。以下所有坐标、尺寸、净距、阈值均为 **mm**；原始格式尺寸以 mil 存储，乘 0.0254；网络名保持原样。
 
 ### 先核查最大类：过孔与工艺档
 
@@ -577,7 +581,7 @@ F04 显式 `--process fpc`（仍为 auto→2layer、1oz）实跑：min_clearance
 
 ## 两级阈值实板复跑（2026-12-05）
 
-输入为 `/workspace/work/fieldtest/manifest.json` 的8个工程、共10块PCB，逐板调用 `parse_all` 与 `check(profile="auto", process="standard", copper="1oz", edge="cnc")`。保持原标准档统计口径，不按文件名自动切换FPC；结果只对解析模型中可用几何负责。
+输入为 `${FIELDTEST_DIR}/manifest.json` 的8个工程、共10块PCB，逐板调用 `parse_all` 与 `check(profile="auto", process="standard", copper="1oz", edge="cnc")`。保持原标准档统计口径，不按文件名自动切换FPC；结果只对解析模型中可用几何负责。
 
 推荐值未变，总计仍为 **1393** 条。`below_limit` 为低于能力页加工极限（error），`below_recommended` 为仅低于推荐值或无独立极限依据（warning）。
 
@@ -618,8 +622,8 @@ manufacturing 的焊盘核心也接受真实轮廓，因此其阻焊桥筛查可
 
 ### 同口径前后计数
 
-修改前、修改后分别执行 `python3 /workspace/work/fieldcount.py "$PWD"`。
-输入仍为 `/workspace/work/fieldtest/0*` 的8个原始工程包、10块PCB，CLI 默认 auto/standard/1oz/CNC，
+修改前、修改后分别执行 `python3 "${FIELDCOUNT_SCRIPT}" "$PWD"`。
+输入仍为 `${FIELDTEST_DIR}/0*` 的8个原始工程包、10块PCB，CLI 默认 auto/standard/1oz/CNC，
 不重复计入独立日志，不切换FPC档。前值与任务给定的1393条一致。
 
 | 规则 | 修改前 | 修改后 | 差值 |

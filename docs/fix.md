@@ -1,5 +1,7 @@
 # 修复规划与安全闸门
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录；`${EDA_CLIENT_DIR}` 为客户端解压目录；`${LCEDA_USER_DIR}` 为本机 LCEDA-Pro 用户数据目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 `dfm-agent fix` 和报告中的修复计划只对内存中的 `Board` 副本试算，不写回工程。规划器可为线宽不足、过孔焊环不足、插件孔焊环不足、丝印线宽不足、丝印字高不足和丝印超出板框生成自动候选；候选必须通过安全闸门，其他规则保留人工复核项。
 
 
@@ -74,7 +76,7 @@ dfm-agent fix 工程.eprj2 --apply -o 修复后.eprj2
 
 写回定位 `documents.docType=3` 的原生图元记录，只改目标 `LINE` 的线宽、`VIA` 的外径、`PAD` 尺寸或 `STRING` / `ATTR` 丝印尺寸数值 token；保留行内其他文本、空白、换行及其他 PCB/工程文档内容。封装库焊盘和 ARC 曲线宽度等无法映射的动作会跳过，不影响同批可映射动作写回。副本先写入临时文件，再由项目 parser 重新解析并 check；只有可映射目标违规消失且各 PCB 的 track/via/pad/text/板框对象数保持一致后，才发布到输出路径。
 
-早期验证仅确认 Headless 会话与版本探针可用，未确认 PCB 图元：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=/home/sandbox/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
+早期验证仅确认 Headless 会话与版本探针可用，未确认 PCB 图元：将写回副本放在 `~/LCEDA-Pro/projects/dfm-agent-writer-validation.eprj2`，运行 `PROJECT_PATH=${LCEDA_USER_DIR}/projects/dfm-agent-writer-validation.eprj2 scripts/with-session.sh scripts/probe.js`；客户端成功创建并关闭 headless session，probe 返回 `ok:true`、版本 `4.1.126`。
 
 ## EPRJ3 文件夹工程离线副本
 
@@ -96,10 +98,10 @@ python -m dfm_agent fix 工程.epro2 --apply -o 修复后.epro2
 
 写回先暂存，再重新解析并检查目标违规已消失、对象数不变，成功后才发布新文件。已有输出需 `--force`，输入及指向输入的符号链接均不可作为输出。V3 文件可能由编辑器校验；上述离线检查不能证明编辑器接受更改后的日志，**待桌面验证**，本轮已尝试 headless 打开，但尚未确认 PCB 图元可读，见下节“客户端打开验证”。
 
-2026-12-04 实跑样本 `/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2`：
+2026-12-04 实跑样本 `${FIELDTEST_DIR}/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2`：
 
 ```bash
-python -m dfm_agent fix '/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2' --apply -o /tmp/x.epro2 --force
+python -m dfm_agent fix "${FIELDTEST_DIR}/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2" --apply -o /tmp/x.epro2 --force
 python -m dfm_agent check /tmp/x.epro2
 ```
 
@@ -118,16 +120,16 @@ python -m dfm_agent check /tmp/x.epro2
 ```bash
 python -m dfm_agent try -o /tmp/dfm-headless-demo
 cp /tmp/dfm-headless-demo/demo_fixed.eprj2 ~/LCEDA-Pro/projects/wb_test.eprj2
-python -m dfm_agent fix '/workspace/work/fieldtest/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2' --apply -o ~/LCEDA-Pro/projects/wb_v3.epro2
+python -m dfm_agent fix "${FIELDTEST_DIR}/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2" --apply -o ~/LCEDA-Pro/projects/wb_v3.epro2
 PYTHONPATH=. xvfb-run -a dbus-run-session -- python scripts/headless/run.py
 ```
 
-客户端为 `/workspace/work/eda/client/lceda-pro/lceda-pro`。技能检测器未发现此非标准路径；直接运行 `--help` 在无 DISPLAY 时报 `Missing X server or $DISPLAY`，加 Xvfb 后正常返回帮助与版本。`open --help` 列出 `.eprj/.eprj2/.eprj3/.elib`，未列 `.epro2`；因此实际尝试 V3 路径，没有仅凭帮助文字判定不支持。
+客户端为 `${EDA_CLIENT_DIR}/lceda-pro/lceda-pro`。技能检测器未发现此非标准路径；直接运行 `--help` 在无 DISPLAY 时报 `Missing X server or $DISPLAY`，加 Xvfb 后正常返回帮助与版本。`open --help` 列出 `.eprj/.eprj2/.eprj3/.elib`，未列 `.epro2`；因此实际尝试 V3 路径，没有仅凭帮助文字判定不支持。
 
 `run.py` 先用 dfm-agent parser 生成期望值，再调用 `open --path ... --headless true`。随后执行的核心命令如下（SID 来自本次 open，参数文件由 runner 生成）：
 
 ```bash
-/workspace/work/eda/client/lceda-pro/lceda-pro invoke --session "$SID" --code-file scripts/headless/verify_open.js --args '{"pcbUuid":"dfm-original-demo","parserTrackCount":5,"lineCount":9,"viaCount":2,"objects":[{"kind":"line","id":"thin","mm":0.127},{"kind":"via","id":"small-ring","mm":0.5}]}' --timeout 140000
+${EDA_CLIENT_DIR}/lceda-pro/lceda-pro invoke --session "$SID" --code-file scripts/headless/verify_open.js --args '{"pcbUuid":"dfm-original-demo","parserTrackCount":5,"lineCount":9,"viaCount":2,"objects":[{"kind":"line","id":"thin","mm":0.127},{"kind":"via","id":"small-ring","mm":0.5}]}' --timeout 140000
 ```
 
 `verify_open.js` 每次 `DMT_Project.waitForReady(undefined,8000)`，查询就绪状态和 PCB 列表，调用 `openDocument`；拿到 tab 才激活并 `waitForDocumentReady`。列表不可读时仍用工程内离线提取的 PCB UUID 尝试打开。每个工程重试 4 次，逐次延时 2/4/6/8 秒；包括前期探测，共实跑三轮。无 tab 时也执行 `PCB_PrimitiveLine/Via.getAll` 留下诊断，计数保持 `null`。若取得对象，按 ID 读取 `getState_LineWidth` / `getState_Diameter`，用 `mil × 0.0254` 对比 parser 的 mm 值，容差 0.000001 mm。API 签名核验原文见 `scripts/headless/evidence/api.txt`、`api-methods.jsonl`、`project-api.json`、`project-methods.jsonl`。
@@ -244,13 +246,13 @@ Python API 支持 `plan(..., tier="limit")`、`apply_plan(..., tier="limit")`，
 
 ### 实板 dry-run
 
-样本 `/workspace/work/fieldtest/03-AFE-30P.epro` 未加入仓库，未写回。
+样本 `${FIELDTEST_DIR}/03-AFE-30P.epro` 未加入仓库，未写回。
 命令与完整 JSON 保存在本机 `/tmp/afe-poly-all.json`、
 `/tmp/afe-poly-limit.json`：
 
 ```bash
-python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run
-python -m dfm_agent fix /workspace/work/fieldtest/03-AFE-30P.epro --dry-run --tier limit
+python -m dfm_agent fix ${FIELDTEST_DIR}/03-AFE-30P.epro --dry-run
+python -m dfm_agent fix ${FIELDTEST_DIR}/03-AFE-30P.epro --dry-run --tier limit
 ```
 
 自动检测为 **4 层 / 4layer**，140 个过孔焊环候选全部为推荐级。
@@ -299,7 +301,7 @@ JSON 往返、无效/缺失轮廓和扩径后边缘冲突；
 
 ## 实板写回复检一致性与单项回退（2026-12-05）
 
-基线 `/workspace/work/field-fix-baseline.md` 中 01/04 因单个过孔复检失败而没有副本。
+基线 field-fix-baseline.md（本地实测记录，未随仓库发布） 中 01/04 因单个过孔复检失败而没有副本。
 排查发现两个风险：临界值未预留写回余量；规划由 CLI 自动选择多层板档位，
 但写回过孔独立复检直接把 `profile=None` 交给 `load_rules`，使用了默认两层档位。
 例如 04 的规划采用四层推荐铜间距 0.09 mm，旧写回复检却要求 0.127 mm。
@@ -362,9 +364,9 @@ JSON 往返、无效/缺失轮廓和扩径后边缘冲突；
 未宣称通过桌面编辑器 DRC。
 
 ```bash
-python scripts/field_fix_report.py /workspace/work/fieldtest/07*.epro2 /workspace/work/fieldtest/05*.epro2 -o /tmp/ff_small.md
-python -m dfm_agent fix /workspace/work/fieldtest/04*.epro2 --apply -o /tmp/dfm-field-04-fixed.epro2 --force
-python -m dfm_agent fix /workspace/work/fieldtest/01*.epro2 --apply -o /tmp/dfm-field-01-fixed.epro2 --force
+python scripts/field_fix_report.py ${FIELDTEST_DIR}/07*.epro2 ${FIELDTEST_DIR}/05*.epro2 -o /tmp/ff_small.md
+python -m dfm_agent fix ${FIELDTEST_DIR}/04*.epro2 --apply -o /tmp/dfm-field-04-fixed.epro2 --force
+python -m dfm_agent fix ${FIELDTEST_DIR}/01*.epro2 --apply -o /tmp/dfm-field-01-fixed.epro2 --force
 python -m dfm_agent check /tmp/dfm-field-04-fixed.epro2
 python -m dfm_agent try -o /tmp/dfm-field-fix-try-20261205
 ```
@@ -405,7 +407,7 @@ PCB ATTR。按 `project.json.pcbs` 的顺序和 ID 定位 PCB，只修改对应 
 
 ### 实板结果
 
-默认自动工艺档位，未降低 gate；输入为 `/workspace/work/fieldtest/` 的 03、08。
+默认自动工艺档位，未降低 gate；输入为 `${FIELDTEST_DIR}/` 的 03、08。
 实板文件未加入仓库，输出和报告均在 `/tmp`。
 
 | 实板 | 原违规 → 实际剩余 | 写回结果 |
@@ -429,8 +431,8 @@ PCB ATTR。按 `project.json.pcbs` 的顺序和 ID 定位 PCB，只修改对应 
 复现命令与产物：
 
 ```bash
-python -m dfm_agent fix /workspace/work/fieldtest/03*.epro --apply -o /tmp/dfm-task-b-03-fixed.epro --force
-python -m dfm_agent fix /workspace/work/fieldtest/08*.epro --apply -o /tmp/dfm-task-b-08-fixed.epro --force
+python -m dfm_agent fix ${FIELDTEST_DIR}/03*.epro --apply -o /tmp/dfm-task-b-03-fixed.epro --force
+python -m dfm_agent fix ${FIELDTEST_DIR}/08*.epro --apply -o /tmp/dfm-task-b-08-fixed.epro --force
 python -m dfm_agent check /tmp/dfm-task-b-03-fixed.epro
 python -m ruff check .
 python -m pytest -q tests/test_writer_epro.py tests/test_fix_writeback.py
@@ -532,7 +534,7 @@ CLI 应用结果。完整调用脚本 `/tmp/dfm-via-hole-field.py`，逐项原�
 
 ### 01 / 04 / 05 离线验证
 
-使用 `/workspace/work/fieldtest/` 下对应 `.epro2`，默认自动档位，未降低规则。
+使用 `${FIELDTEST_DIR}/` 下对应 `.epro2`，默认自动档位，未降低规则。
 完整 CLI dry-run 与 `--apply` 副本结果一致；下表按原违规对应的动作计数，
 安全数为通过累计应用且写回复检的动作数，人工数可含已被先前动作覆盖的条目。
 
@@ -604,7 +606,7 @@ PCB 可见 ATTR，包括位号）。原违规对象对保存在 `source_object`�
 
 ### 指定实板 dry-run / 写回副本验证
 
-输入位于 `/workspace/work/fieldtest/`；默认自动工艺档位，无预算或阈值降级。
+输入位于 `${FIELDTEST_DIR}/`；默认自动工艺档位，无预算或阈值降级。
 产物位于 `/tmp/dfm-silk-bbox/`，实板及副本未加入仓库。
 下表安全/人工按动作计数，01 合并两个 PCB；括号内是 `silk_pad_overlap`。
 
@@ -760,11 +762,11 @@ EPRJ2、EPRO2、EPRJ3 支持将受影响的每条原生 LINE 拆成对应的连�
 04 号实测工程：建议可计算 **3**、不可计算 **58**；3 项均为单段 jog，全部应用，
 jog 应用拒绝 **0**。全部动作应用 **282**、拒绝或转人工 **58**，违规 **340→58**，
 与上次最终 58 条一致；本次未新增可计算的跨顶点方案。副本
-`/workspace/work/jog2/04.副本` 写回复检通过，原文件 SHA-256 不变。
+jog2 的 04.副本（本地实测产物，未随仓库发布） 写回复检通过，原文件 SHA-256 不变。
 解析器报告的 31 个 `ELE_PLACEHOLDER` 仍未纳入几何检查。
 
 
-本轮覆盖诊断（2026-12-05，`/workspace/work/jog3`）：改前 04 建议可计算 3、
+本轮覆盖诊断（2026-12-05，jog3 本地诊断目录（未随仓库发布））：改前 04 建议可计算 3、
 不可计算 58；01 两块 PCB 合计可计算 0、不可计算 41。按完整原因文本计数，
 两工程合并前五类如下（坐标 mm，保留解析器轴方向）：
 
@@ -780,7 +782,7 @@ jog 应用拒绝 **0**。全部动作应用 **282**、拒绝或转人工 **58**�
 已低于 0.127 + 0.001 mm；本轮不自动处理这些端点。其余端点安全项尝试
 上述有限候选，不能通过同网接触、异网铜或完整规则复检时仍转人工。
 完整逐原因计数（包括每板前五类及全部尾部原因）和坐标/网络例子见
-`/workspace/work/jog3/diagnosis.json`。
+jog3 的 diagnosis.json（本地实测记录，未随仓库发布）。
 
 
 本轮最终验证：指定六文件 **144 passed（120.84 秒）**，ruff 与 diff 检查通过；
@@ -790,7 +792,7 @@ jog 应用拒绝 **0**。全部动作应用 **282**、拒绝或转人工 **58**�
 全部应用动作 **359**，最终 **402→42**（分板 162→37、240→5）。
 01 建议不可计算数 41 与最终违规数 42 口径不同：另有一项丝印位移应用阶段转人工。
 **两板实际覆盖未提升**：04 与上次 58 一致，01 与默认 42 一致。
-副本 `/workspace/work/jog3/04.final.副本`、`/workspace/work/jog3/01.final.副本`
+副本 jog3 的 04.final.副本（本地实测产物，未随仓库发布）、jog3 的 01.final.副本（本地实测产物，未随仓库发布）
 均完成写回复检，原文件 SHA-256 不变。新增短走线/共线链路回归证明候选能力增加，
 但不能据此声称实板改进；剩余端点安全项在本轮有限搜索中仍未找到通过全部闸门的路径。
-逐板前五类、对象坐标/网络及验证数字见 `/workspace/work/jog3/report.md`。
+逐板前五类、对象坐标/网络及验证数字见 jog3 的 report.md（本地实测记录，未随仓库发布）。

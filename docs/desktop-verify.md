@@ -1,5 +1,7 @@
 # 桌面路径 B 验证
 
+路径约定：`${EDA_CLIENT_DIR}` 为客户端解压目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 2026-12-04 本机 headless 实跑补充：已生成 `~/LCEDA-Pro/projects/wb_test.eprj2` 与 `wb_v3.epro2`，执行三轮打开/就绪等待探测。CLI 会话成功，但工程数据始终 `notLoaded`，`openDocument` 无 tab，LINE/VIA getAll 报 null.map，故图元计数及写回尺寸**未验证**。V3 路径被 open 接受仍不足以证明格式可读。完整命令、输出摘录、尺寸期望及限制见 [fix.md 的客户端打开验证](fix.md#客户端打开验证)，原始证据在 `scripts/headless/evidence/`。本次实跑不构成 Windows 原生 DRC/Gerber 流程通过的证据。
 
 探针入口：`PYTHONPATH=. xvfb-run -a dbus-run-session -- python scripts/headless/run.py`；先按上述文档生成两个副本。`verify_open.js` 是 CLI invoke 的异步函数体，不能直接用 Node 执行。探针只读取图元，但客户端可能迁移 SQLite 数据库，因此始终打开专用副本。runner 退出 0 仅代表执行完，须检查每个响应及 `value.status`。
@@ -50,6 +52,6 @@ Windows 启动器 `scripts/desktop/run_windows.bat` / `run_windows.ps1` 支持 `
 
 ## 本地 API 文档核验记录
 
-核验环境：2026-12-04，`/workspace/work/eda/client/lceda-pro/lceda-pro`，JLCEDA Pro 4.1.126.e878aa07；本轮调用使用 `xvfb-run -a dbus-run-session --`。方法详情由 `doc api --class-name <类> --method-name <方法>` 获取，类方法表用于确认缺失方法。`PCB_ManufactureData.getGerberFile` 文档示例明确展示文件名前缀字符串及 `File | undefined` 返回；`SYS_FileSystem.saveFile` 文档示例和备注明确写明保存对话框会在 CLI 中阻塞交互。`doc api --search` 对复合词曾返回 0 项，不能单独作为存在性证据。曾观察到 `DMT_Project.waitForReady` 返回 false、DRC 报 `UNSUPPORTED`、`getGerberFile` 返回 undefined；因此本文不把旧探针输出当作当前用户工程结果。
+核验环境：2026-12-04，`${EDA_CLIENT_DIR}/lceda-pro/lceda-pro`，JLCEDA Pro 4.1.126.e878aa07；本轮调用使用 `xvfb-run -a dbus-run-session --`。方法详情由 `doc api --class-name <类> --method-name <方法>` 获取，类方法表用于确认缺失方法。`PCB_ManufactureData.getGerberFile` 文档示例明确展示文件名前缀字符串及 `File | undefined` 返回；`SYS_FileSystem.saveFile` 文档示例和备注明确写明保存对话框会在 CLI 中阻塞交互。`doc api --search` 对复合词曾返回 0 项，不能单独作为存在性证据。曾观察到 `DMT_Project.waitForReady` 返回 false、DRC 报 `UNSUPPORTED`、`getGerberFile` 返回 undefined；因此本文不把旧探针输出当作当前用户工程结果。
 
 `SYS_FileSystem.saveFile` 仅保存传入的 File/Blob 并弹出系统保存对话框，不是工程另存 API。没有核实的工程导出接口，也不会伪造工程导出调用。

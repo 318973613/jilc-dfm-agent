@@ -1,5 +1,7 @@
 <h1 align="center">AI 辅助 DFM 检查与自动修复 Agent</h1>
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 > **在线体验（已上线）：** [免安装在线体验页](https://318973613.github.io/jilc-dfm-agent/)
 
 面向嘉立创 EDA 专业版 PCB 的离线 DFM 检查与安全修复副本工具；AI Agent 协助交互与解释，确定性规则负责判定。
@@ -317,8 +319,8 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 人工确认位移 `--accept-moves` | 离线已验证，桌面DRC待验证 | `python -m dfm_agent try --accept-moves`：合成演示 **4→0**（默认 **4→2**）；`python -m pytest -q tests/test_fix_accept_moves.py tests/test_fix_clearance_moves.py`，见[确认位移测试](tests/test_fix_accept_moves.py)、[间距位移测试](tests/test_fix_clearance_moves.py)及[闸门说明](docs/fix.md#人工确认建议位移---accept-moves)；实板：8 个公开工程全量统计（commit `c234e51`）默认修复后 **487**，确认位移后 **484**，被闸门拒绝 **0**；剩余不可计算主因：固定端点本身间距不足（04 号工程 32 条中 21+11 条），保持端点的 jog 无法解决，需人工调整封装/布线；复现：`python scripts/field_fix_report.py <工程目录> --jobs 4 --accept-moves -o <输出>.md`（需外部工程） |
 | 解析器畸形输入健壮性 | 已验证 | `python -m pytest -q tests/test_parser_robustness.py`；[健壮性回归](tests/test_parser_robustness.py)：12 个崩溃场景、6 类异常转为中文 `ProjectError`，CLI 退出码 **2**；限所列畸形输入，不代表任意输入均兼容；本次未重跑 |
 | HTML 报告展示建议位移 | 已验证 | `python -m pytest -q tests/test_report_html_suggestions.py`；[报告回归](tests/test_report_html_suggestions.py)、[展示与状态说明](docs/report.md)：展示建议 Δx / Δy、不可计算原因及确认/拒绝状态，缺少写回与复检证据不标为已应用；本次未重跑 |
-| 丝印文字平移 `silk_move`（保守闸门） | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk_move.py`；[平移回归](tests/test_fix_silk_move.py)、[闸门与指定实板记录](docs/fix.md#丝印焊盘重叠的保守文字平移2026-12-05)；实板复现：`python scripts/field_fix_report.py /workspace/work/fieldtest --boards 01 --output /tmp/dfm-field-silk-01.md`（需外部工程）；01 号工程的 **8 项 `silk_pad_overlap` 全部仍转人工**，板框缺失或包含多轮廓/挖孔，无法证明安全平移；本次未重跑 |
-| fix 实板 08 号工程性能 | 部分验证 | `time python -m dfm_agent fix /workspace/work/fieldtest/08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro --apply -o /tmp/dfm-perf-08.epro --format json`（需外部工程及全新输出路径）；既有实测 **63s**（修复 `silk_move` 回退前 **13 分 17 秒**）（提交 3735c92，输出 JSON 与回退前逐字节一致）；仅该工程 fix 耗时，不代表检查+导出完整链路达标；本次未重跑 |
+| 丝印文字平移 `silk_move`（保守闸门） | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk_move.py`；[平移回归](tests/test_fix_silk_move.py)、[闸门与指定实板记录](docs/fix.md#丝印焊盘重叠的保守文字平移2026-12-05)；实板复现：`python scripts/field_fix_report.py ${FIELDTEST_DIR} --boards 01 --output /tmp/dfm-field-silk-01.md`（需外部工程）；01 号工程的 **8 项 `silk_pad_overlap` 全部仍转人工**，板框缺失或包含多轮廓/挖孔，无法证明安全平移；本次未重跑 |
+| fix 实板 08 号工程性能 | 部分验证 | `time python -m dfm_agent fix ${FIELDTEST_DIR}/08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro --apply -o /tmp/dfm-perf-08.epro --format json`（需外部工程及全新输出路径）；既有实测 **63s**（修复 `silk_move` 回退前 **13 分 17 秒**）（提交 3735c92，输出 JSON 与回退前逐字节一致）；仅该工程 fix 耗时，不代表检查+导出完整链路达标；本次未重跑 |
 | 真实板系统性误报排查与量化回归 | 已验证 | `python -m pytest -q tests/test_rules_field_geometry.py`；现场复核用 `python -m dfm_agent check <工程> --pcb N --format json`（N 为逐板编号，需外部工程）；[记录](docs/field-test.md#系统性误报排查)为定向核查，1395→1393，不是总体误报率；本次未重跑 |
 | 丝印修复后编辑器复核、真实订单工艺 DRC 对照 | 待桌面验证 | `python -m dfm_agent desktop --help` 查看桌面入口；按[桌面步骤](docs/desktop-verify.md)保存重开及原生 DRC 证据，离线 gate 不替代此验收 |
 | MIT 许可证 | 已验证 | `head -n 3 LICENSE`；[许可证原文](LICENSE)，保留版权及许可声明 |

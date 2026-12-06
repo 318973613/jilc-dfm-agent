@@ -1,10 +1,10 @@
 # 第二批公开工程离线复测
 
-复测日期：2026-12-06（UTC）。代码 HEAD：`66b4c2a5668644fd8de68e85a574201c40a42ef3`。上一轮代码：`c234e519d4484c01434ced3d5d99aeb390a4d64c`；对照记录为 `/workspace/work/fieldtest2/rerun/summary.json`。
+复测日期：2026-12-06（UTC）。代码 HEAD：`66b4c2a5668644fd8de68e85a574201c40a42ef3`。上一轮代码：`c234e519d4484c01434ced3d5d99aeb390a4d64c`；对照记录为上一轮 summary.json（本地实测记录，未随仓库发布）。
 
 **工程文件不在本仓库内再分发。所有数字均为离线试算，未经桌面 DRC；不能据此认定可直接投产。** 来源与许可证依据本地 `SOURCES.md`、`manifest.json` 及下载的许可证原文；许可证为仓库声明，独立工程权属以原作者声明为准。
 
-输入为 `/workspace/work/fieldtest2/downloads/` 的原始文件；有效工程为 02–10，共 9 个。使用当前工作目录源码、默认规则、auto profile、standard / 1oz / cnc，不启用 heuristics，不传入 accept-moves。每条命令独立限时 300 秒，超时杀死进程组；耗时为 wall-clock 秒，包含启动、解析和 JSON 输出，逐项串行执行。本轮其他批次同时运行，耗时包含共享 CPU 竞争，不据此推断代码性能变化。
+输入为第二批原始样本目录（未随仓库发布）的原始文件；有效工程为 02–10，共 9 个。使用当前工作目录源码、默认规则、auto profile、standard / 1oz / cnc，不启用 heuristics，不传入 accept-moves。每条命令独立限时 300 秒，超时杀死进程组；耗时为 wall-clock 秒，包含启动、解析和 JSON 输出，逐项串行执行。本轮其他批次同时运行，耗时包含共享 CPU 竞争，不据此推断代码性能变化。
 
 ```sh
 python -m dfm_agent check <project> --format json
@@ -13,7 +13,7 @@ python -m dfm_agent fix <project> --dry-run --format json
 
 单 PCB 取根级 `violations`；多 PCB 必须逐项累加 `pcbs[].check.violations`。试算剩余取根级或 `pcbs[].check.verification.violations_after`，并与 `remaining_violations` 长度核对。两档为互斥的 `below_limit`（低于加工极限）和 `below_recommended`（低于推荐值）；`invalid_geometry` 独列，因此总数不一定等于前两档之和。试算未写回工程。
 
-原始 stdout、stderr、命令、退出码、开始时间、耗时及辅助盘点均在 [本轮日志](/workspace/work/c233/fieldtest2/)，索引为 [results.json](/workspace/work/c233/fieldtest2/results.json)，汇总为 [summary.json](/workspace/work/c233/fieldtest2/summary.json)。环境设置 `PYTHONDONTWRITEBYTECODE=1`，临时目录和缓存均指向本轮日志目录。
+原始 stdout、stderr、命令、退出码、开始时间、耗时及辅助盘点均在本轮日志（本地实测记录，未随仓库发布），索引为 results.json（本地实测记录，未随仓库发布），汇总为 summary.json（本地实测记录，未随仓库发布）。环境设置 `PYTHONDONTWRITEBYTECODE=1`，临时目录和缓存均指向本轮日志目录。
 
 |ID|工程|PCB 数|低于加工极限|低于推荐值|无效几何|check 总数|试算剩余|check / fix 秒|
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -46,7 +46,7 @@ python -m dfm_agent fix <project> --dry-run --format json
 |09|[v0id-byte/lceda-pcb-automation / ldo-breakout.eprj3](https://github.com/v0id-byte/lceda-pcb-automation/blob/8edf100a2abbc4928f33e6a9d5257c7d7bd1c307/examples/ldo-breakout/routed/ldo-breakout/ldo-breakout.eprj3)|[MIT](https://github.com/v0id-byte/lceda-pcb-automation/blob/8edf100a2abbc4928f33e6a9d5257c7d7bd1c307/LICENSE)|
 |10|[easyeda/easyeda-viewer / RA6E2.eprj3](https://github.com/easyeda/easyeda-viewer/blob/6277485e405449557185f5112fc6ba69defc21f0/samples/RA6E2-eprj3/RA6E2.eprj3)|[Apache-2.0](https://github.com/easyeda/easyeda-viewer/blob/6277485e405449557185f5112fc6ba69defc21f0/LICENSE)|
 
-固定 commit 的完整 SHA 已包含在以上链接中。上一轮逐文件 SHA-256 对照 manifest 的结果见 [manifest-verification.json](/workspace/work/fieldtest2/rerun/manifest-verification.json)；本轮输入运行前后哈希见 [inputs-before.json](/workspace/work/c233/fieldtest2/inputs-before.json) / [inputs-after.json](/workspace/work/c233/fieldtest2/inputs-after.json)。
+固定 commit 的完整 SHA 已包含在以上链接中。上一轮逐文件 SHA-256 对照 manifest 的结果见 manifest-verification.json（本地实测记录，未随仓库发布）；本轮输入运行前后哈希见 inputs-before.json（本地实测记录，未随仓库发布） / inputs-after.json（本地实测记录，未随仓库发布）。
 
 ## 逐板计数与未覆盖图元
 
@@ -101,9 +101,9 @@ python -m dfm_agent fix <project> --dry-run --format json
 
 ## 边界与源几何核实
 
-本批次 **01 nes-rom-reader** 是空工程：只读 SQLite 实测 `documents` 为 0 行，PCB 数为 0。补跑 check / fix 均受控退出 2，违规数与剩余均记为“无结果”，不能记为 0；不纳入 9 个有效工程的统计。空工程历史盘点见 [01-empty.json](/workspace/work/fieldtest2/rerun/01-empty.json)，本轮 CLI 拒绝见日志目录的 `01-check.stderr` / `01-fix.stderr`。
+本批次 **01 nes-rom-reader** 是空工程：只读 SQLite 实测 `documents` 为 0 行，PCB 数为 0。补跑 check / fix 均受控退出 2，违规数与剩余均记为“无结果”，不能记为 0；不纳入 9 个有效工程的统计。空工程历史盘点见 01-empty.json（本地实测记录，未随仓库发布），本轮 CLI 拒绝见日志目录的 `01-check.stderr` / `01-fix.stderr`。
 
-Daaga 源板框有真实缺口。上轮只读拼接实测 32 个闭合环、47 条未闭合链；其中一条端点 `(38.227254, 8.536686)` 与 `(38.227254, 7.3366376)` 相距 1.2000484 mm。不能通过提高拼接容差或自动补线声称其闭合。本轮 JSON 仍有一条 `outside_board`（`track:6`，-0.508 mm），来自走线铜宽与已知板边相交；它不表示恢复了完整板内外判定。完整端点与距离见 [outline-evidence.json](/workspace/work/fieldtest2/rerun/outline-evidence.json)。
+Daaga 源板框有真实缺口。上轮只读拼接实测 32 个闭合环、47 条未闭合链；其中一条端点 `(38.227254, 8.536686)` 与 `(38.227254, 7.3366376)` 相距 1.2000484 mm。不能通过提高拼接容差或自动补线声称其闭合。本轮 JSON 仍有一条 `outside_board`（`track:6`，-0.508 mm），来自走线铜宽与已知板边相交；它不表示恢复了完整板内外判定。完整端点与距离见 outline-evidence.json（本地实测记录，未随仓库发布）。
 
 旧批次 **01 OpenEMG v0.01 DualBoard 的 PCB(1)** 与本批次空工程 01 不同，不计入本表。上轮为核实已知限制，只读解析其源文件：PCB(1) 一条开链两端为 `(0.30649672, -13.5730742)` 与 `(0.30649672, -22.92215888)`，实测间距 9.34908468 mm（约 9.35 mm）；PCB(2) 实测闭合。证据同见 outline-evidence.json。
 
@@ -113,4 +113,4 @@ RA6E2 含 IMAGE / DIMENSION，均按上表所列类型计数，未纳入几何�
 
 ## 执行完整性
 
-本轮仅刷新指定文档和基线，未修改源工程、规则或实现，未运行 git commit，未操作仓库 out/。原始日志与辅助脚本均写在 `/workspace/work/c233/`；输入运行前后 SHA-256 一致，范围核对和结果摘要见 [summary.md](/workspace/work/c233/summary.md)。
+本轮仅刷新指定文档和基线，未修改源工程、规则或实现，未运行 git commit，未操作仓库 out/。原始日志与辅助脚本均写在 c233 本地日志目录（未随仓库发布）；输入运行前后 SHA-256 一致，范围核对和结果摘要见 summary.md（本地实测记录，未随仓库发布）。

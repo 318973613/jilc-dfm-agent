@@ -1,10 +1,12 @@
 # 更新日志
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 ## Unreleased
 
 - 按当前 HEAD `66b4c2a` 刷新[首轮副本实测](docs/field-fix.md)：8 个原始工程包 1402→487，901 项写回并经副本复检确认，原文件 SHA-256 8/8 不变；额外 `--accept-moves` 实测剩余 484，被拒位移 0（无法计算或不支持执行的建议不计入拒绝数）。
 - 按原口径刷新[第二批实测](docs/field-test-2.md)：9 个有效工程、12 块 PCB，check 744→内存试算剩余 314，不写回源工程，空工程受控拒绝且不计入总数。
-- 使用 `python scripts/regress_fieldtest.py /workspace/work/fieldtest --update-baseline` 的本次成功结果刷新 `benchmarks/fieldtest_baseline.json`（14 个输入，各运行 check / fix / guide）；含提取的 `.epru`，不与 8 个原始工程包总数混算。
+- 使用 `python scripts/regress_fieldtest.py ${FIELDTEST_DIR} --update-baseline` 的本次成功结果刷新 `benchmarks/fieldtest_baseline.json`（14 个输入，各运行 check / fix / guide）；含提取的 `.epru`，不与 8 个原始工程包总数混算。
 - 本轮以 `66b4c2a` 重跑：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
 
 ## v0.3.0（2026-12-06）

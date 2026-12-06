@@ -9,6 +9,8 @@ description: >-
 
 # JLC DFM Check
 
+路径约定：`${EPRJ3_SKILL_DIR}` 为本机 easyeda-eprj3 技能目录；`${CLI_SKILL_DIR}` 为本机 easyeda-cli 技能目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 适用触发：用户要求“检查能否投板”“找出 DFM 问题”“给出安全修复计划”，或对
 指定工程生成几何预览、中文报告。所有几何数值为 **mm**。
 
@@ -145,9 +147,9 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 对 `.eprj3` 使用下列顺序；输入、输出必须是不同工程路径。`<eprj3-skill>` 和
 `<cli-skill>` 分别是 `easyeda-eprj3`、`easyeda-cli` 技能目录，`<cli>` 是检测到的
 `lceda-pro` 或 `easyeda-pro` 可执行命令。下列官方格式与工作流依据：
-`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/SKILL.md`、
-`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/workflow.md`、
-`/workspace/work/eda/easyeda-cli-skill/SKILL.md`。在其他机器上使用对应安装路径。
+`${EPRJ3_SKILL_DIR}/SKILL.md`、
+`${EPRJ3_SKILL_DIR}/docs/workflow.md`、
+`${CLI_SKILL_DIR}/SKILL.md`。在其他机器上使用对应安装路径。
 
 1. 先用 `easyeda-eprj3` 技能检查并理解源工程；不要用该技能的重建流程覆盖原工程。
    需要提取工程网表时，技能提供以下读取命令；预期 `ok: true` 并生成 JSON 网表：
@@ -172,7 +174,7 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
 
    预期命令返回 JSON envelope 且顶层 `ok: true`；`ok: false` 时检查 `error` 并停止。保存后
    再运行 `validate.js` 并确认副本磁盘文件已更新。不要在原工程上试写，不自行拼接文件格式。
-   来源：`/workspace/work/fieldtest/eprj3/easyeda-eprj3-skill/docs/cli.md` 的 CLI 命令表、
+   来源：`${EPRJ3_SKILL_DIR}/docs/cli.md` 的 CLI 命令表、
    `docs/workflow.md` 第 9 节及 `SKILL.md` 工作流。
 2. 先检查，再将通过安全闸门的修复写入新副本：
 
@@ -195,7 +197,7 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
    预期顶层 `ok: true` 且内层 `value.ok: true`，查看 `value.summary` 与 `value.problems`。
    顶层成功但内层失败仍是校验失败；定位问题记录后停止并修复副本，再重验。不要以
    `--lenient` 隐藏新写入数据的问题。来源：
-   `/workspace/work/eda/easyeda-cli-skill/SKILL.md`“Discover the editor API and file format”。
+   `${CLI_SKILL_DIR}/SKILL.md`“Discover the editor API and file format”。
 4. 发现并启动桌面会话，打开副本：
 
    ```bash
@@ -207,7 +209,7 @@ CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表
    预期检测 `ok: true`、`doctor` 的 `connected: true` 且 `versionMatch: true`；`open` 的
    JSON 返回 `ok: true`、`value.sessionId` 和副本 `path`。若两版本不匹配，重启桌面端后
    再检查；未连接时先打开桌面客户端或按本机 `--help` 处理。若检测到两个发行版，选择
-   其中一个并全程使用同一 CLI。来源：`/workspace/work/eda/easyeda-cli-skill/SKILL.md`
+   其中一个并全程使用同一 CLI。来源：`${CLI_SKILL_DIR}/SKILL.md`
    的 detector、doctor、session 与 open 命令说明。
 5. 在桌面端做原生 DRC。先按当前已安装版本查询 DRC API 和命令签名，再用该版本文档中的
    方法写入 DRC 调用脚本并执行；不能照抄旧版本或猜测接口：

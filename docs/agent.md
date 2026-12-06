@@ -1,5 +1,7 @@
 # Agent 配置与验证
 
+路径约定：`${LCEDA_USER_DIR}` 为本机 LCEDA-Pro 用户数据目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 Agent 通过兼容 OpenAI 的 Chat Completions 或 Responses 接口调用模型，用本地工具生成事实依据。模型只规划和解释，确定性规则引擎结论为准，不执行板文件修改。
 
 Agent 检查结果按 `below_limit`（低于加工极限）与 `below_recommended`（低于推荐）分别计数。处理顺序先看 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能表述为违规必改。
@@ -52,7 +54,7 @@ check、explain_rule 和 fix_dry_run 共用所选 profile/edge 阈值。报告�
 
 保存结果：[bad_board](../samples/bad_board/agent_report.md)、[quickstart](../samples/quickstart/agent_report.md)。两份文件均在开头写明调用失败，并在结尾标记 `status=offline`。它们不能当作真实模型工具调用成功证据；下一步应接入上述官方端点，记录真实模型与工具调用结果。历史 docs/env-setup.md 所记载 gpt-6-astra 在另一网关的成功记录属于旧运行，不代表本次星驰网关已成功；本次覆盖后的 bad_board 样例以本页和报告自身记录为准。
 
-quickstart 输入为 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`，六项违规都是插件孔焊环实测0.199390低于建议0.25，仍高于极限0.18；不是六项硬极限超标。bad_board 输入为仓库夹具，报告与各自同目录的 check.json 使用相同2layer+cnc基线。
+quickstart 输入为 `${LCEDA_USER_DIR}/example-projects/示例工程_快速入门.eprj2`，六项违规都是插件孔焊环实测0.199390低于建议0.25，仍高于极限0.18；不是六项硬极限超标。bad_board 输入为仓库夹具，报告与各自同目录的 check.json 使用相同2layer+cnc基线。
 
 ## Codex CLI 后端
 

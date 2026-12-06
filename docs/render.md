@@ -1,5 +1,7 @@
 # SVG 几何预览
 
+路径约定：`${LCEDA_USER_DIR}` 为本机 LCEDA-Pro 用户数据目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 `render` 将解析后的 `Board` 直接画成 SVG，仅使用 Python 标准库，无 matplotlib、EDA 桌面或模型服务依赖。它是解析结果的诊断预览，不是 Gerber、原生 DRC 或可制造性验收结果。
 
 ## 使用
@@ -47,11 +49,11 @@ render(board, "/tmp/preview.svg")  # 写文件，返回 Path
 
 ## quickstart 实测与解析问题记录
 
-2026-12-04，读取本机真实 SQLite 样例 `/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2`，查询 `documents.docType=3` 的逐行 JSON 并对照 `parse()` 结果。未修改 parser 或样例检查 JSON。可复现命令：
+2026-12-04，读取本机真实 SQLite 样例 `${LCEDA_USER_DIR}/example-projects/示例工程_快速入门.eprj2`，查询 `documents.docType=3` 的逐行 JSON 并对照 `parse()` 结果。未修改 parser 或样例检查 JSON。可复现命令：
 
 ```bash
 python -m dfm_agent render \
-  '/home/sandbox/LCEDA-Pro/example-projects/示例工程_快速入门.eprj2' \
+  "${LCEDA_USER_DIR}/example-projects/示例工程_快速入门.eprj2" \
   --check samples/quickstart/check.json -o samples/quickstart/preview.svg
 ```
 

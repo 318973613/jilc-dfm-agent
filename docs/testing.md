@@ -1,5 +1,7 @@
 # 测试与覆盖率
 
+路径约定：`${FIELDTEST_DIR}` 为外部实测样本目录。运行命令前请设置为本机实际路径；外部样本、安装文件及本地日志未随仓库发布。
+
 安装开发依赖并运行检查：
 
 ```bash
@@ -20,7 +22,7 @@ GitHub Actions 在 Python 3.10、3.11、3.12 上运行，分别上传
 实测日期：2026-12-05（UTC）。环境为 Linux aarch64、Python 3.12.16、
 pytest 9.2.0、pytest-cov 7.1.0、coverage.py 7.18.0、ruff 0.17.6。
 本地含 `~/LCEDA-Pro/example-projects` 的五个官方 example 工程样本，
-也存在 `/workspace/work/fieldtest` 样本目录，测试使用默认路径。
+也存在 `${FIELDTEST_DIR}` 样本目录，测试使用默认路径。
 可通过 `DFM_EXAMPLE_PROJECTS` 和 `DFM_FIELDTEST` 指向其他样本位置。
 CI 没有这些本地样本，对应测试会跳过，因此 CI 环境覆盖率会略低。
 `bash scripts/ci_local.sh` 会将上述两个变量指向不存在的目录，模拟 CI 的样本缺失环境。
