@@ -146,6 +146,14 @@ def _check_board(board, args):
     )
     if args.tier == "limit":
         result["violations"] = [v for v in result["violations"] if v.get("tier") == "below_limit"]
+    from dfm_agent.rules.castellated import castellated_policy, process_violations
+
+    if "violations" in result:
+        _, definitions = load_rules(args.rules, args.layers, args.copper, result["profile"], args.edge, args.process)
+        with castellated_policy(getattr(args, "process_option", None) == "castellated"):
+            result["violations"] = process_violations(
+                board, result["violations"], {rule["kind"]: rule for rule in definitions}, args.process
+            )
     result.update(fpc_hint(board, args.process, args.project))
     return result
 
@@ -490,7 +498,15 @@ def _main():
             "--recommend-source", choices=["serviceguide", "capability"], default="serviceguide",
             help="推荐值来源；默认 serviceguide，capability 仅替换有明确多层数据的推荐值",
         )
+    for command in ("check",):
+        sub.choices[command].add_argument(
+            "--process-option", choices=["castellated"], default=None,
+            help="显式启用金属化半孔专用复核；默认关闭，普通孔违规仅加半孔提示",
+        )
     args = parser.parse_args()
+    from dfm_agent.rules.castellated import process_option
+
+    process_option.set(getattr(args, "process_option", None) == "castellated")
     recommendation_source.set(getattr(args, "recommend_source", "serviceguide"))
     from dfm_agent.net_identity import canonicalization
 
@@ -698,8 +714,9 @@ def main():
         sys.argv[:] = [arg for arg in sys.argv if arg != "--debug"]
     try:
         from dfm_agent.net_identity import net_policy
+        from dfm_agent.rules.castellated import castellated_policy
 
-        with net_policy(), recommendation_policy():
+        with net_policy(), recommendation_policy(), castellated_policy():
             _main()
     except Exception as exc:
         if debug:

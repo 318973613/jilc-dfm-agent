@@ -351,6 +351,28 @@
     },
     {
       "id": "drill_to_board_edge",
+      "castellated": {
+        "source_url": "https://www.jlc.com/portal/vtechnology.html",
+        "parameters": {
+          "min_hole_diameter_mm": 0.5,
+          "min_hole_edge_spacing_mm": 0.5,
+          "min_hole_to_other_board_edge_mm": 1,
+          "min_board_size_mm": [
+            10,
+            10
+          ],
+          "min_board_thickness_mm": 0.6,
+          "recommended_retained_annular_ring_mm": 0.25,
+          "min_retained_annular_ring_mm": 0.18,
+          "annular_ring_source_url": "https://www.jlc.com/portal/server_guide_4068.html",
+          "outside_center_min_hole_diameter_mm": 1.5,
+          "outside_center_min_retained_fraction": 0.3333333333333333
+        },
+        "additional_source_urls": [
+          "https://www.jlc.com/portal/1/serviceGuide",
+          "https://www.jlc.com/portal/server_guide_4068.html"
+        ]
+      },
       "kind": "drill_edge",
       "threshold_mm": 0.3,
       "edge_thresholds_mm": {

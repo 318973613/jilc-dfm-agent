@@ -148,4 +148,10 @@ def violations(board, rules):
             else:
                 item["approximation"] += "; circular drill model; slot geometry unavailable"
             result.append(item)
+    from .castellated import HINT, candidates
+
+    half_holes = candidates(board)
+    for item in result:
+        if item["rule_id"] == "drill_to_board_edge" and item["object"] in half_holes:
+            item["hint"] = HINT
     return result

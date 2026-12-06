@@ -60,19 +60,22 @@ python -m dfm_agent.mcp_server --root "$PWD/mcp-demo" --output-dir "$PWD/mcp-res
 共 8 个工具，新增 `dfm_diff` 为只读版本对比。除 `dfm_diff` 使用 `old_project`、`new_project` 外，其余工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
 `dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示达到已知极限但低于推荐值，或无独立极限依据；需人工复核，不能据此承诺可生产或断言必须修改。
-`profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
-除 `dfm_stats`、`dfm_manual_guide`、`dfm_diff` 外，其他工具均接受这两个参数。
+`profile` 可选 `auto`/`2layer`/`4layer`/`6layer`；普通检查、修复和输出工具仍默认 `2layer`。
+`edge` 为 `cnc`（默认）/`vcut`；`process` 为 `standard`（默认）/`fpc`。
+除 `dfm_stats`、`dfm_diff`、`dfm_manual_guide` 外均接受这三个参数；
+`dfm_manual_guide` 沿用自动层数 `auto` 与默认工艺，不接受这三个参数覆盖。
+除 `dfm_stats` 外，所有工具均接受 `net_canonicalize`；除 `dfm_stats`、`dfm_diff` 外接受 `recommend_source`，默认值见下表。
 
 | 工具 | 额外参数 | 返回 |
 | --- | --- | --- |
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
-| `dfm_check` | `profile`、`edge`、`tier` | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度、`coverage`（逐板及汇总） |
-| `dfm_diff` | 必填 `old_project`、`new_project`；可选 `pcb`、`format`（json/md，默认 json） | 两个版本间新增、已解决和仍存在的违规；只读，不写文件 |
-| `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
-| `dfm_fix_apply_copy` | 必填 `output`；profile/edge；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
-| `dfm_manual_guide` | 可选 `pcb`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json | 自动修复试算后剩余违规的分类汇总与人工操作清单；只读 |
-| `dfm_render_svg` | 必填 `output`；profile/edge | 新 SVG 的绝对路径、字节数、source |
-| `dfm_report_html` | 必填 `output`；profile/edge | 新 HTML 的绝对路径、字节数、source |
+| `dfm_check` | `profile`、`edge`、`process`、`tier`、`strict_coverage`；两项策略参数 | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度、`coverage`（逐板及汇总） |
+| `dfm_diff` | 必填 `old_project`、`new_project`；可选 `pcb`、`format`（json/md，默认 json）、`net_canonicalize` | 两个版本间新增、已解决和仍存在的违规；只读，不写文件 |
+| `dfm_fix_plan` | `profile`、`edge`、`process`；两项策略参数 | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
+| `dfm_fix_apply_copy` | 必填 `output`；profile/edge/process；两项策略参数；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
+| `dfm_manual_guide` | 可选 `pcb`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json；`net_canonicalize`、`recommend_source` | 自动修复试算后剩余违规的分类汇总与人工操作清单；只读 |
+| `dfm_render_svg` | 必填 `output`；profile/edge/process；两项策略参数 | 新 SVG 的绝对路径、字节数、source |
+| `dfm_report_html` | 必填 `output`；profile/edge/process；两项策略参数 | 新 HTML 的绝对路径、字节数、source |
 
 成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`；
 `dfm_manual_guide` 的 `format=md` 将文本改为 Markdown，仍保留 JSON `structuredContent`。
@@ -84,7 +87,7 @@ python -m dfm_agent.mcp_server --root "$PWD/mcp-demo" --output-dir "$PWD/mcp-res
 同后缀。它调用现有 writer，将安全动作写入全新副本并重新解析、离线复检所有 PCB。
 返回 `applied_actions`（实际写入）、`manual_actions`（含安全闸门拒绝、无法映射的动作），
 动作以 `pcb_index` 区分 PCB；`violations_before` / `violations_after` 是输入/磁盘副本的
-违规总数，包含指定 profile/edge。若所有候选动作均无法映射，`output=null`，应用列表为空，
+违规总数，包含指定 profile/edge/process。若所有候选动作均无法映射，`output=null`，应用列表为空，
 前后数量相同，不生成副本。`desktop_verified=false`：**写副本≠桌面验证**，仍需客户端打开、
 原生 DRC 与 Gerber 检查，不能把内存试算数量当作写入结果。
 SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成，不自动查找邻近 BOM，
@@ -93,17 +96,22 @@ SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成�
 
 ### CLI 新增策略与 MCP 参数边界
 
-按 `1cffd36` 的[输入 schema](../dfm_agent/mcp_server.py)核对，MCP 尚未暴露以下 CLI 开关，也不接受 `strict_coverage`、`net_canonicalize`、`recommend_source` 等额外参数。需要显式选择策略时使用 CLI：
+MCP 参数使用下划线命名，策略在每次调用内生效，覆盖初检、修复验证、磁盘复检与报告；调用结束或失败后恢复，不影响后续请求。
 
-| CLI 选项 | 适用命令与默认值 | MCP 当前行为 |
-| --- | --- | --- |
-| `--strict-coverage` | 仅 `check`；默认关闭，不完整时先输出结果再退出 1 | `dfm_check` 返回覆盖状态，覆盖不完整仍是成功调用；消费方检查 `coverage.complete` |
-| `--net-canonicalize` | `check/fix/guide/diff/report`；默认关闭 | 保持默认大小写敏感的规则检查，不能通过 MCP 开启检查副本归一化 |
-| `--recommend-source {serviceguide,capability}` | `rules/check/fix/guide/report/agent`；默认 `serviceguide` | 沿用默认推荐来源，不能通过 MCP 选择 capability |
+| MCP 参数 | 对应 CLI 选项 | 适用工具与默认值 | 行为 |
+| --- | --- | --- | --- |
+| `strict_coverage` | `--strict-coverage` | 仅 `dfm_check`；布尔，默认 false | true 时逐板及汇总结果增加 `gate_failed = !coverage.complete`；覆盖不完整仍返回 `isError=false`，不使用进程退出码表达。省略或 false 保持原结果结构 |
+| `net_canonicalize` | `--net-canonicalize` | 除 `dfm_stats` 外全部工具；布尔，默认 false | 仅在检查模型内按本板 NET 表唯一大小写匹配归一化，不写回网络名 |
+| `recommend_source` | `--recommend-source` | 除 `dfm_stats`、`dfm_diff` 外全部工具；serviceguide（默认）/capability | 所有嵌套检查使用同一推荐来源 |
+| `profile` | `--profile` | 除 stats/diff/manual_guide；默认 2layer | auto/2layer/4layer/6layer；diff 保持自身自动层数配置 |
+| `edge` | `--edge` | 除 stats/diff/manual_guide；默认 cnc | cnc/vcut |
+| `process` | `--process` | 除 stats/diff/manual_guide；默认 standard | standard/fpc |
 
-网络身份诊断使用本板 NET 表唯一 casefold 声明证据，默认电气间距项可含 `net_identity: suspected_same_net` 与 `net_identity_evidence`，CLI 逐板结果还含 `net_name_conflicts`。缺表、缺匹配或声明歧义不推断；CLI 显式归一化只影响检查副本、不写回网络名，详见[网络身份说明](rules.md#网络名大小写身份诊断)。
+示例：`{"project":"demo.eprj3","profile":"4layer","recommend_source":"capability","strict_coverage":true}`。
 
-capability 仅替换有明确数据的 standard 4/6 层 PTH 焊环推荐值 0.25→0.20 mm，独立加工极限不变；双层、FPC、无明确数据的自定义规则不变。初检、候选安全验证、复检与报告使用同一选择，详见[推荐来源说明](rules.md#插件孔焊环推荐来源)。既有 summary 实测：fieldtest3 06 默认修复后的同一原生内存板标注 46 条、归一化后 63→17、新增 0；六块四层板切换 capability 仅减少推荐级 16 条、极限 error 不变。上述是 CLI/离线模型结果，不是 MCP 新参数或物理修复记录，详见[验收表](judging.md#要求与证据)。
+网络身份诊断使用本板 NET 表唯一 casefold 声明证据，默认电气间距项可含 `net_identity: suspected_same_net` 与 `net_identity_evidence`，CLI 逐板结果还含 `net_name_conflicts`。缺表、缺匹配或声明歧义不推断；显式归一化只影响检查副本、不写回网络名，详见[网络身份说明](rules.md#网络名大小写身份诊断)。
+
+capability 仅替换有明确数据的 standard 4/6 层 PTH 焊环推荐值 0.25→0.20 mm，独立加工极限不变；双层、FPC、无明确数据的自定义规则不变。初检、候选安全验证、复检与报告使用同一选择，详见[推荐来源说明](rules.md#插件孔焊环推荐来源)。既有 summary 实测：fieldtest3 06 默认修复后的同一原生内存板标注 46 条、归一化后 63→17、新增 0；六块四层板切换 capability 仅减少推荐级 16 条、极限 error 不变。上述是既有 CLI/离线模型实测，不是物理修复记录，详见[验收表](judging.md#要求与证据)。
 
 槽孔胶囊模型由共同规则引擎执行，不需要额外 MCP 参数；完整 SLOT 的孔壁间距/孔到板边证据含长宽、角度、中心线、半径与 `geometry_model`。缺失信息及未支持孔形仍保留圆模型回退提示，孔到板边阈值仍为近似 warning，详见[实现](../dfm_agent/rules/drill.py)与[第三轮记录](field-test-3.md#槽孔胶囊模型已实现)。
 
@@ -114,7 +122,7 @@ capability 仅替换有明确数据的 standard 4/6 层 PTH 焊环推荐值 0.25
 例如：`{"project":"fixed-001.eprj3","pcb":"1","format":"json"}`。
 `pcb` 接受名称或从 1 开始的序号（字符串），省略时逐板生成；Board JSON 同样支持选择。
 工具复用 CLI `dfm-agent guide` 的 `build_guide` / `render_markdown`，采用相同的自动层数
-profile 与默认工艺；不接受 profile/edge 覆盖。JSON 返回 `source`、`pcbs` 和剩余总数
+profile 与默认工艺；不接受 profile/edge/process 覆盖。JSON 返回 `source`、`pcbs` 和剩余总数
 `total`，各 PCB 含 `summary.categories`、`summary.workload_order`、对象定位、不能自动修复
 的原因与 `manual_steps`。`format=md` 可直接向用户展示中文分类表与逐条操作步骤。
 
@@ -361,7 +369,7 @@ Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用�
 3. 需用户明确确认后才可传入 `accept_moves` 调用 `dfm_fix_apply_copy`：`true` 接受全部建议，
    `["track:1", "via:1"]` 这样的对象 ID 列表仅接受指定对象。
    ID 从 0 开始，按每个 PCB 分别匹配；多 PCB 工程应展示 `pcb_index` 并明确同名 ID 的影响。
-   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge；
+   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge/process 及两项策略参数；
    若工程或建议变化，重新展示并确认。
 4. 读取 `applied_actions`、`manual_actions` 和磁盘复检数量。接受位移复用 CLI
    `--accept-moves` 的 `apply_plan` 逻辑，仍须通过连通性、板框、新增违规及 writer 写回闸门；

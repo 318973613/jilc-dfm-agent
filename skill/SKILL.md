@@ -46,13 +46,13 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 | 工具 | 参数示例 | 看什么 |
 | --- | --- | --- |
 | `dfm_stats` | `{"project":"board.eprj2"}` | 对象数、铜层、最小线宽和孔径 |
-| `dfm_check` | `{"project":"board.eprj2","profile":"2layer","edge":"cnc"}` | 违规对象、测量值、阈值、规则来源及 `coverage`（多板含逐板与汇总） |
-| `dfm_diff` | `{"old_project":"before.eprj2","new_project":"after.eprj2","format":"json"}`；可选 `pcb`、`format`（json/md，默认 json） | 用户改板后查看已解决问题、仍存在问题和新引入问题；只读，不写文件 |
-| `dfm_fix_plan` | 同 `dfm_check` | 仅内存试算的动作、验证闸门、人工复核项 |
-| `dfm_fix_apply_copy` | 上述参数加 `"output":"board-fixed.eprj2"`；用户明确确认位移后才可加 `accept_moves` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
-| `dfm_manual_guide` | `{"project":"board-fixed.eprj2","format":"json"}`；可选 `pcb`、布尔 `accept_moves`（默认 false） | 自动修复试算后剩余违规的分类汇总、对象定位、人工操作清单；不落盘 |
-| `dfm_render_svg` | 上述参数加 `"output":"board-check.svg"` | 几何位置和违规编号 |
-| `dfm_report_html` | 上述参数加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
+| `dfm_check` | `{"project":"board.eprj2","profile":"2layer","edge":"cnc","process":"standard","tier":"all","strict_coverage":false,"net_canonicalize":false,"recommend_source":"serviceguide"}` | 违规对象、测量值、阈值、规则来源及 `coverage`（多板含逐板与汇总） |
+| `dfm_diff` | `{"old_project":"before.eprj2","new_project":"after.eprj2","format":"json"}`；可选 `pcb`、`format`（json/md，默认 json）、`net_canonicalize` | 用户改板后查看已解决问题、仍存在问题和新引入问题；只读，不写文件 |
+| `dfm_fix_plan` | project、profile/edge/process；两项策略参数（见下表） | 仅内存试算的动作、验证闸门、人工复核项 |
+| `dfm_fix_apply_copy` | project、profile/edge/process、两项策略参数，加 `"output":"board-fixed.eprj2"`；用户明确确认位移后才可加 `accept_moves` | 新副本、实际应用/人工动作、磁盘复检前后违规数 |
+| `dfm_manual_guide` | `{"project":"board-fixed.eprj2","format":"json"}`；可选 `pcb`、布尔 `accept_moves`（默认 false）、`net_canonicalize`、`recommend_source` | 自动修复试算后剩余违规的分类汇总、对象定位、人工操作清单；不落盘 |
+| `dfm_render_svg` | project、profile/edge/process、两项策略参数，加 `"output":"board-check.svg"` | 几何位置和违规编号 |
+| `dfm_report_html` | project、profile/edge/process、两项策略参数，加 `"output":"board-report.html"` | 单文件中文汇总；无模型调用、不自动读取 BOM |
 
 检查 `result.isError`；为 true 时先处理路径、解析或写入错误。为 false 时读取
 `structuredContent`（`content[].text` 也含同一 JSON；人工清单 `format=md` 时为 Markdown）。
@@ -68,7 +68,7 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 已有修复副本时传其路径；仅 dry-run 时传源工程并说明清单基于内存试算。
 工具复用 CLI `dfm-agent guide`，不写回任何文件、不创建输出目录，也不接受 `output`。
 `pcb` 为名称或从 1 开始的序号字符串，省略时逐板生成；采用 guide 的自动层数 profile
-和默认工艺，不传 profile/edge。`format` 默认 `json`，返回 `source`、`pcbs`、`total`；
+和默认工艺，不接受 profile/edge/process 覆盖。`format` 默认 `json`，返回 `source`、`pcbs`、`total`；
 展示各板的 `summary.categories` / `workload_order`、对象定位、不能自动修复的原因和
 `manual_steps`。需要可直接展示的正文时传 `format="md"`，JSON 数据仍在 `structuredContent`。
 `accept_moves` 仅接受布尔，默认 false；仅在用户已明确确认全部建议位移后才传 true，
@@ -104,7 +104,20 @@ dfm-agent check /absolute/board.eprj2 --net-canonicalize
 dfm-agent check /absolute/board.eprj2 --profile 4layer --recommend-source capability
 ```
 
-当前 MCP 输入 schema 未暴露 `strict_coverage`、`net_canonicalize` 或 `recommend_source`；不要向工具传这些参数。需要上述策略时走 CLI，并在交付中注明实际选项。默认诊断字段和槽孔计算来自规则引擎，不代表 MCP 已支持切换策略。详见[规则说明](../docs/rules.md)、[MCP 参数边界](../docs/mcp.md#cli-新增策略与-mcp-参数边界)。
+MCP 使用下列参数，默认保持现有行为；策略覆盖一次调用的全部嵌套检查，结束后恢复。
+
+| 参数 | 适用工具 | 默认值与含义 |
+| --- | --- | --- |
+| `net_canonicalize` | 除 `dfm_stats` 外全部工具 | false；仅检查模型内归一化，不写回网络名 |
+| `recommend_source` | 除 `dfm_stats`、`dfm_diff` 外全部工具 | serviceguide；可选 capability |
+| `strict_coverage` | 仅 `dfm_check` | false；true 时逐板和汇总返回 `gate_failed = !coverage.complete`，仍为 `isError=false`，不以进程退出码表达；false 或省略不增加该字段 |
+| `profile` | 除 stats/diff/manual_guide 外全部工具 | 2layer；可选 auto/2layer/4layer/6layer |
+| `edge` | 除 stats/diff/manual_guide 外全部工具 | cnc；可选 vcut |
+| `process` | 除 stats/diff/manual_guide 外全部工具 | standard；可选 fpc |
+
+例如 `dfm_check` 参数：`{"project":"board.eprj2","profile":"4layer","recommend_source":"capability","strict_coverage":true}`。
+`dfm_diff` 保持自身自动层数配置；CLI diff 支持 net canonicalization，不提供 recommend-source。`dfm_manual_guide` 沿用 CLI guide 的 auto profile 与默认工艺，不接受 profile/edge/process 覆盖。
+详见[规则说明](../docs/rules.md)、[MCP 参数表](../docs/mcp.md#cli-新增策略与-mcp-参数边界)。
 
 ## 结果解读
 
@@ -279,7 +292,7 @@ Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用�
 3. 需用户明确确认后才可传入 `accept_moves` 调用 `dfm_fix_apply_copy`：`true` 接受全部建议，
    `["track:1", "via:1"]` 这样的对象 ID 列表仅接受指定对象。
    ID 从 0 开始，按每个 PCB 分别匹配；多 PCB 工程应展示 `pcb_index` 并明确同名 ID 的影响。
-   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge；
+   `false`、空列表或省略均不接受位移。计划和执行使用同一源工程、profile/edge/process 及两项策略参数；
    若工程或建议变化，重新展示并确认。
 4. 读取 `applied_actions`、`manual_actions` 和磁盘复检数量。接受位移复用 CLI
    `--accept-moves` 的 `apply_plan` 逻辑，仍须通过连通性、板框、新增违规及 writer 写回闸门；

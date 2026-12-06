@@ -348,3 +348,21 @@ EPRJ2、旧版 ZIP、V3 EPRU/ZIP、EPRJ3/epcb2 共用此证据；无声明或存
 候选验证和最终复检，退出命令后恢复默认。修复写回仍只写获准的几何动作，不写回网络名。
 Python 调用可用 `check(board, net_canonicalize=True)`；多阶段流程用
 `with dfm_agent.net_identity.net_policy(True): ...`，显式传入 check 的值优先于上下文。
+
+## 金属化半孔 / 邮票孔边缘焊盘
+
+默认关闭半孔工艺。只有闭合外板框、明确 `plated=true`、已知圆孔或完整槽孔几何，且孔中心/槽中脊在外板框线上或穿过外板框时，才形成几何候选。采用 1e-6 mm 数值容差；仅孔壁靠近或越过板边、内槽孔、板角接触、未知孔形/镀铜状态均不豁免。未选择工艺时，相关普通孔边/插件孔焊环违规仅增加 `hint`，计数与数值保持不变。
+
+显式选项示例：
+
+```sh
+python -m dfm_agent check project.epro2 --process-option castellated
+```
+
+当前选项仅用于 CLI `check`，尚未接入 `fix`、修复安全闸门及修复后复检。满足已配置官方最小孔径且孔中心在板内/板边的确定候选，以每孔一条 `castellated_hole_review` 替代 `drill_to_board_edge` / `min_pth_annular_ring`；其它规则仍执行。小于最小孔径的候选保留普通违规，并报告半孔孔径失败。专用复核始终是人工工艺复核项（`tier=process_review`），不是自动修铜动作或制造通过证明。
+
+依据 [嘉立创 FR4 能力页](https://www.jlc.com/portal/vtechnology.html)、[制造工艺要求](https://www.jlc.com/portal/1/serviceGuide)及其中链接的[半孔板设计说明](https://www.jlc.com/portal/server_guide_4068.html)：孔径≥0.5 mm，孔边间距≥0.5 mm，单板尺寸≥10×10 mm、板厚≥0.6 mm；半孔边到板边 L≥1 mm，保留侧单边焊环推荐0.25 mm、极限0.18 mm，半孔边必须CNC成形。serviceGuide 对尺寸使用“大于10MM”，能力页/专文使用最小10×10 / ≥10，边界需厂家确认。参数及来源存于 `jlc_default.json` 的 `drill_to_board_edge.castellated`，没有更改任何原有阈值。
+
+专用报告检查实际孔短轴尺寸及相邻候选孔壁最小间隙（槽孔用 capsule）；对同心圆形铜盘和圆孔可确定的保留侧焊环，单独按半孔依据检查。槽形/偏孔/方盘的保留侧焊环、L方向、板厚、实际单板尺寸、铜完整性、表面处理和拼版成形等列人工复核，不以未知模型量冒充检查通过。官方允许圆形和椭圆形半孔，特殊外偏孔及长槽仍需厂家确认。FPC不套用此组FR4参数，保留普通检查并提示人工确认。没有官方依据的参数不设经验数值门槛。
+
+孔中心位于板外的特殊设计：官方专文要求孔径大于1.5 mm且至少1/3孔在板内。当前不自动证明该比例，保留普通检查并增加专用人工复核，避免把所有跨边槽孔直接放行。
