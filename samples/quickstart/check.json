@@ -19,7 +19,12 @@
         -11.0
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "min_pth_annular_ring",
@@ -32,7 +37,12 @@
         -8.9985
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "min_pth_annular_ring",
@@ -45,7 +55,12 @@
         -16.7485
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "min_pth_annular_ring",
@@ -58,7 +73,12 @@
         -18.75
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "min_pth_annular_ring",
@@ -71,7 +91,12 @@
         -38.5
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "min_pth_annular_ring",
@@ -84,7 +109,12 @@
         -38.5
       ],
       "source": "https://www.jlc.com/portal/1/serviceGuide",
-      "approximation": "minimum pad dimension approximation; slot orientation unavailable"
+      "approximation": "minimum pad dimension approximation; slot orientation unavailable",
+      "tier": "below_recommended",
+      "limit": 0.18,
+      "limit_mm": 0.18,
+      "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
+      "consequence": "低于推荐值，未低于加工极限。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -104,7 +134,12 @@
         -48.895,
         129.0574,
         -42.545
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -124,7 +159,12 @@
         -56.127,
         125.9542,
         -53.841
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -144,7 +184,12 @@
         -58.627,
         116.0442,
         -56.341
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -164,7 +209,12 @@
         -17.127,
         124.985,
         -10.777
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -184,7 +234,12 @@
         -7.377,
         125.5478,
         -1.027
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -204,7 +259,12 @@
         -29.127,
         133.5194,
         -20.745
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -224,7 +284,12 @@
         -38.127,
         111.9802,
         -33.809
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -244,7 +309,12 @@
         -21.971,
         180.8734,
         -15.621
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -264,7 +334,12 @@
         -5.715,
         175.599,
         -1.461
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -284,7 +359,12 @@
         -13.843,
         181.2798,
         -7.493
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -304,7 +384,12 @@
         -33.655,
         184.531,
         -23.241
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -324,7 +409,12 @@
         -54.991,
         184.9374,
         -48.641
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -344,7 +434,12 @@
         -41.275,
         184.1246,
         -34.925
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     },
     {
       "rule_id": "silk_outside_board",
@@ -364,7 +459,12 @@
         -46.863,
         172.339,
         -42.545
-      ]
+      ],
+      "tier": "below_recommended",
+      "limit": null,
+      "limit_mm": null,
+      "limit_source_url": null,
+      "consequence": "低于推荐值；无独立加工极限依据，需人工复核。"
     }
   ]
 }
