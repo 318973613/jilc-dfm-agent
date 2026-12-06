@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -29,7 +30,9 @@ _EFFORT = {
     "keepout_violation": (4, "布局及用途复核"),
 }
 _TYPES = {"track": "走线", "via": "过孔", "pad": "焊盘", "text": "丝印文字",
-          "fill": "填充铜", "teardrop": "泪滴", "region": "禁止区域", "component": "元件", "copper": "覆铜"}
+          "fill": "填充铜", "teardrop": "泪滴", "region": "禁止区域", "component": "元件", "copper": "覆铜",
+          "board_outline": "板框"}
+_OUTLINE_WARNING = "板框未闭合：请优先修复板框；闭合前板内外判断与部分规则结果不可靠。"
 
 
 def _number(value):
@@ -83,7 +86,8 @@ def _objects(board, violation):
         result.append({"reference": ref, "type": _TYPES.get(kind, kind), "id": ident,
                        "source_id": getattr(obj, "source_id", None) or native.get("id"),
                        "net": getattr(obj, "net", None) if obj is not None else native.get("net"),
-                       "layer": getattr(obj, "layer", None) if obj is not None else native.get("layer"),
+                       "layer": ("Board Outline" if kind == "board_outline" else
+                                 getattr(obj, "layer", None) if obj is not None else native.get("layer")),
                        "positions": _points(points), "component": getattr(obj, "component", None)})
     return result
 
@@ -93,7 +97,17 @@ def _steps(violation, objects, suggestion):
     threshold = violation.get("threshold_mm")
     target = _distance(threshold)
     select = "在嘉立创EDA中按下列对象 ID、网络、层和坐标定位并选中对象。"
-    if rule == "min_track_width":
+    if rule == "unclosed_board_outline":
+        steps = ["在嘉立创EDA板框层（Board Outline）选中相邻板框线段→补画/延长线段连接两端点→"
+                 "确认板框闭合后重新运行 DFM 检查；闭合前板内外判断与部分规则结果不可靠。"]
+        for index, gap in enumerate(violation.get("outline_gaps", []), 1):
+            endpoints = []
+            for point in gap["endpoints"]:
+                endpoints.append(f"({', '.join(_number(x) for x in point['mm'])}) mm / "
+                                 f"({', '.join(_number(x) for x in point['mil'])}) mil")
+            steps.append(f"缺口 {index}：自由端点 A {endpoints[0]}；自由端点 B {endpoints[1]}；"
+                         f"缺口长度（两端点直线距离）：{_distance(gap['length_mm'])}。")
+    elif rule == "min_track_width":
         steps = [f"选中该走线→属性面板把线宽改为≥{target}；若邻近铜不允许加宽，先移动相邻走线或局部重布线。"]
     elif rule in {"min_silk_width", "min_silk_height"}:
         field = "笔画宽度" if rule == "min_silk_width" else "字高"
@@ -118,7 +132,11 @@ def _steps(violation, objects, suggestion):
     elif rule == "solder_mask_bridge":
         steps = [f"选中相邻焊盘→检查阻焊开窗扩展、焊盘尺寸和封装间距；按规则说明核对实际阻焊桥，目标≥{target}。",
                  "铜边间距不等于实际阻焊桥宽；先核对开窗与油墨条件，再决定调整封装/焊盘或向板厂确认开窗方案。"]
-    elif rule in {"silk_pad_overlap", "silk_outside_board", "silk_on_board_edge"}:
+    elif rule == "silk_on_board_edge":
+        steps = [f"在嘉立创EDA丝印层选中该文字/线条→向板内移动或缩短线条，"
+                 f"使实际字形/线条边界到板框层（Board Outline）的间距≥{target}→重新运行 DFM 检查。",
+                 "检查实际字形边界及可读性；本条如为包围盒近似，应在编辑器中核对真实轮廓。"]
+    elif rule in {"silk_pad_overlap", "silk_outside_board"}:
         steps = [f"选中丝印→拖动文字/线条，避开焊盘并移入板框；以本规则的边界对象测量间距，目标≥{target}。",
                  "检查实际字形边界及可读性；本条如为包围盒近似，应在编辑器中核对真实轮廓。"]
     elif rule == "keepout_violation":
@@ -191,10 +209,17 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
     items = []
     for violation, action, suggestion in zip(remaining, aligned, suggestions, strict=True):
         rule = violation["rule_id"]
+        if rule == "unclosed_board_outline":
+            # Preserve rule evidence; derive only display units and straight-line distances.
+            violation = {**violation, "outline_gaps": [
+                {"endpoints": _points(pair), "length_mm": math.dist(*pair),
+                 "length_mil": math.dist(*pair) / MIL_MM}
+                for pair in violation.get("open_chain_endpoints_mm", [])]}
         definition = definitions.get(rule, {})
         objects = _objects(fixed, violation)
         items.append({**violation, "rule_name": _RULE_NAMES.get(rule, {
-            "outside_board": "铜图元超出板框", "via_track_clearance": "过孔到走线间距"}.get(rule, rule)),
+            "outside_board": "铜图元超出板框", "via_track_clearance": "过孔到走线间距",
+            "unclosed_board_outline": "板框未闭合"}.get(rule, rule)),
             "objects": objects, "position": _points([violation["location"]])[0] if violation.get("location") else None,
             "cannot_auto_fix": _reasons(action["reason"], suggestion["reason"]),
             "suggestion": suggestion, "manual_steps": _steps(violation, objects, suggestion),
@@ -212,7 +237,8 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
             "accept_moves": accept_moves,
             "edge": edge, "process": process, "copper": copper,
             "violations_before": verification["violations_before"], "total": len(items), "items": items,
-            "summary": {"categories": dict(categories), "tiers": dict(Counter(i.get("tier") for i in items)),
+            "summary": {"warnings": [_OUTLINE_WARNING] if "unclosed_board_outline" in categories else [],
+                        "categories": dict(categories), "tiers": dict(Counter(i.get("tier") for i in items)),
                         "workload_order": [{"rule_id": r, "rule_name": names[r], "count": categories[r],
                                             "effort": _EFFORT.get(r, (3, "局部重布线并复核"))[1],
                                             "severity": list(dict.fromkeys(i.get("severity", "未提供")
@@ -240,6 +266,8 @@ def render_markdown(guide):
              "（超过 6 个时仅列前 3 个及总数），不声称是最小间距点。",
              "先在工程副本中落实已通过的自动修复，再执行此清单；修改后重新检查。",
              "以下后果原样引用剩余违规的 consequence 字段；缺失值不推断。", ""]
+    for warning in reversed(guide["summary"].get("warnings", [])):
+        lines[2:2] = [f"> **⚠ {safe(warning)}**", ""]
     if guide.get("diagnostics"):
         lines.extend(["覆盖范围提示（沿用解析数据，请在编辑器 DRC 中复核）：" +
                       safe(_coverage_notes(guide["diagnostics"])), ""])
@@ -405,6 +433,8 @@ def render_html(guides):
         blocks.extend([
             f'<article aria-labelledby="{prefix}"><header><p class="eyebrow">DFM AGENT / 人工修复清单</p>',
             f'<h1 id="{prefix}">{e(guide["pcb"])}</h1>',
+            *[f'<p class="notice" role="alert"><strong>⚠ {e(warning)}</strong></p>'
+              for warning in guide["summary"].get("warnings", [])],
             f'<p class="muted">修复试算前 {e(guide["violations_before"])} 条；以下为最终复检的剩余违规。</p>',
             '<div class="metrics">',
         ])
