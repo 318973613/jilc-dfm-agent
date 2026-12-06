@@ -444,7 +444,7 @@
         6
       ],
       "copper": "any",
-      "note": "插件孔建议焊环0.25，极限0.18；仅检查有孔且有尺寸的焊盘，未区分镀铜。",
+      "note": "插件孔焊环推荐来源：serviceguide https://www.jlc.com/portal/1/serviceGuide 通用推荐0.25、极限0.18；capability https://www.jlc.com/portal/vtechnology.html 多层推荐0.20、极限0.15。默认推荐0.25；已有极限仍按档位/铜厚独立选择；仅检查有孔且有尺寸的镀铜焊盘，槽孔需复核。",
       "limit_source_url": "https://www.jlc.com/portal/vtechnology.html",
       "profile_limits_mm": {
         "2layer": 0.18,
@@ -453,7 +453,24 @@
       },
       "limit_copper": [
         "1oz"
-      ]
+      ],
+      "recommendation_sources": {
+        "serviceguide": {
+          "source_url": "https://www.jlc.com/portal/1/serviceGuide",
+          "profile_thresholds_mm": {
+            "2layer": 0.25,
+            "4layer": 0.25,
+            "6layer": 0.25
+          }
+        },
+        "capability": {
+          "source_url": "https://www.jlc.com/portal/vtechnology.html",
+          "profile_thresholds_mm": {
+            "4layer": 0.2,
+            "6layer": 0.2
+          }
+        }
+      }
     }
   ]
 }

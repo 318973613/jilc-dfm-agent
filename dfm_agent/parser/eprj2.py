@@ -442,6 +442,11 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
             minimum = MIN_FIELDS.get(r[0], 1)
             if len(r) < minimum:
                 raise ProjectError(f"{context} 第 {line} 条 {r[0]} 记录字段不足；请修复后重新导出")
+        declarations = [r for r in rs if r[0] == "NET"]
+        board.net_table_names = [r[1] for r in declarations if len(r) > 1 and isinstance(r[1], str)]
+        board.net_table_status = (
+            "known" if declarations and len(board.net_table_names) == len(declarations) else "unknown"
+        )
         pours = {}
         components = {str(r[1]): r for r in rs if r[0] == "COMPONENT"}
         attrs = {(str(r[3]), str(r[7])): r[8] for r in rs if r[0] == "ATTR" and len(r) > 8}

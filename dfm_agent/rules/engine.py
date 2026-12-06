@@ -1,6 +1,8 @@
 import json
 import math
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from dfm_agent.models import point_polygon_distance
@@ -340,7 +342,27 @@ def resolve_profile(board, profile=None, layers=2):
     return f"{tier}layer", f"auto(检测到{count}层)", count
 
 
-def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard"):
+recommendation_source = ContextVar("recommendation_source", default="serviceguide")
+
+
+@contextmanager
+def recommendation_policy(source="serviceguide"):
+    """Keep all nested checks, repair gates and report reloads on one policy."""
+    if source not in ("serviceguide", "capability"):
+        raise ValueError("unknown recommendation source")
+    token = recommendation_source.set(source)
+    try:
+        yield
+    finally:
+        recommendation_source.reset(token)
+
+
+def load_rules(
+    rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", recommend_source=None
+):
+    recommend_source = recommendation_source.get() if recommend_source is None else recommend_source
+    if recommend_source not in ("serviceguide", "capability"):
+        raise ValueError("unknown recommendation source")
     if profile not in (None, "auto"):
         if profile not in ("2layer", "4layer", "6layer"):
             raise ValueError("unknown profile")
@@ -396,6 +418,14 @@ def load_rules(rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc"
                 # Preserve the existing recommendation citation; capability evidence
                 # comes from the user-verified Chinese FPC table.
                 r["source_url"] = "https://jlcpcb.com/pcb-fabrication/flexible-pcb"
+        # Only opt in where this rule has explicit data for this rigid-board
+        # profile. Never infer missing capabilities or override FPC guidance.
+        if process == "standard" and recommend_source != "serviceguide":
+            alternative = r.get("recommendation_sources", {}).get(recommend_source, {})
+            value = alternative.get("profile_thresholds_mm", {}).get(f"{layers}layer")
+            if value is not None:
+                r["threshold_mm"] = value
+                r["source_url"] = alternative["source_url"]
         if r["limit_mm"] is None:
             r["limit_source_url"] = None
         selected.append(r)
@@ -433,8 +463,15 @@ def _classify(item, rule, measured=None, tolerance=1e-6):
 
 
 def check(
-    board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", heuristics=False
+    board, rules_path=None, layers=2, copper="1oz", profile=None, edge="cnc", process="standard", heuristics=False,
+    net_canonicalize=None
 ):
+    from dfm_agent.net_identity import NetIdentity, canonicalization
+
+    identity = NetIdentity(board)
+    normalize = canonicalization.get() if net_canonicalize is None else net_canonicalize
+    if normalize:
+        board = identity.checking_board(board)
     profile, profile_source, detected_count = resolve_profile(board, profile, layers)
     layers, selected = load_rules(rules_path, layers, copper, profile, edge, process)
     violations = []
@@ -924,7 +961,12 @@ def check(
     for item in violations:
         if "tier" not in item:
             _classify(item, definitions.get(item["rule_id"], {}))
+    for item in violations:
+        identity.annotate(item)
     result = {
+        "net_table_status": identity.status,
+        "net_name_conflicts": identity.conflicts,
+        "net_canonicalize": bool(normalize),
         "units": "mm",
         "layers": layers,
         "copper": copper,

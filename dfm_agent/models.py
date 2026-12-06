@@ -94,6 +94,10 @@ class Board:
     copper_polygons: list[CopperPolygon] = field(default_factory=list)
     silkscreen_images: int = 0
 
+    # Raw per-PCB NET declaration spellings, including the empty net if declared.
+    net_table_names: list[str] = field(default_factory=list)
+    net_table_status: str = "unknown"
+
     def to_dict(self):
         return asdict(self)
 
@@ -150,6 +154,8 @@ class Board:
                 for x in data.get("copper_polygons", [])
             ],
             silkscreen_images=data.get("silkscreen_images", 0),
+            net_table_names=data.get("net_table_names", []),
+            net_table_status=data.get("net_table_status", "unknown"),
         )
 
     @classmethod

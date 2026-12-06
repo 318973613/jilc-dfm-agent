@@ -121,6 +121,17 @@ def _source_link(source, label):
     return _e(source or "未收录来源")
 
 
+def _net_identity_html(report):
+    from dfm_agent.net_identity import summary
+
+    rows = "".join(
+        f"<li>{_e(' / '.join(c['original_names']))} → "
+        f"{_e(c['canonical_name'] or c['status'])}</li>"
+        for c in report.get("net_name_conflicts", [])
+    )
+    return f'<aside class="net-identity"><p>{_e(summary(report))}</p><ul>{rows}</ul></aside>'
+
+
 def _violations_html(report):
     from dfm_agent.rules.engine import load_rules
 
@@ -169,6 +180,14 @@ def _violations_html(report):
                     if item.get("limit_source_url") else '<small>无独立加工极限来源</small>'
                 )
             )
+            if item.get("net_identity") == "suspected_same_net":
+                identity = item["net_identity_evidence"]
+                evidence += (
+                    '<p class="net-identity">疑似同网：'
+                    + _e(" / ".join(identity["original_names"]))
+                    + "；NET 唯一规范名：" + _e(identity["canonical_name"])
+                    + "；默认保留违规，请用编辑器 DRC 确认。</p>"
+                )
             rows.append(
                 f'<tr id="finding-{number}" data-tier="{_e(tier)}">'
                 f'<td data-label="编号"><a href="#violation-{number}">#{number}</a></td>'
@@ -194,7 +213,7 @@ def _violations_html(report):
         )
     counts = Counter(v.get("tier", "below_recommended") for v in violations)
     summary = f"<p>低于极限 {counts['below_limit']} 条 / 低于推荐 {counts['below_recommended']} 条</p>"
-    return summary + controls + ("".join(groups) if groups else '<p class="ok">✓ 未发现违规。</p>')
+    return _net_identity_html(report) + summary + controls + ("".join(groups) if groups else '<p class="ok">✓ 未发现违规。</p>')
 
 
 def _sources_html(report):

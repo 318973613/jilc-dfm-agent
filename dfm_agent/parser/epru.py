@@ -104,6 +104,16 @@ def _pad_row(head, value):
 def _array_record(head, value):
     """Map one documented V3 property object to an equivalent legacy record."""
     kind = head["type"]
+    if kind == "NET":
+        # The declaration name is in the composite key, NOT netName/payload.
+        raw_id = head.get("id")
+        try:
+            parts = json.loads(raw_id) if isinstance(raw_id, str) else raw_id
+        except ValueError:
+            parts = None
+        if isinstance(parts, list) and len(parts) == 2 and parts[0] == "NET" and isinstance(parts[1], str):
+            return ["NET", parts[1]]
+        return ["NET"]  # Retain an unreadable declaration as unknown evidence.
     if kind == "IMAGE":
         # V3 image objects are decorative; their geometry is not decoded.
         # Use a distinct name so even incomplete objects reach the shared
@@ -255,7 +265,6 @@ def _array_record(head, value):
         "LAYER_PHYS",
         "RULE",
         "RULE_SELECTOR",
-        "NET",
         "PRIMITIVE",
         "DOCHEAD",
         "BOARD",

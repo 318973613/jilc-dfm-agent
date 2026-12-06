@@ -4,6 +4,25 @@
 
 使用 `dfm-agent rules` 查看默认规则中文表格，无需工程文件；例如 `dfm-agent rules --profile 4layer --edge vcut --format json` 可导出结构化目录。`--profile` 支持 `2layer|4layer|6layer`（默认 `2layer`），`--edge` 支持 `cnc|vcut`（默认 `cnc`），`--format` 支持 `text|json`（默认 `text`）；采用 standard / 1oz 基线，从 `dfm_agent/rules/jlc_default.json` 读取并解析当前档位阈值，列出规则 ID、中文名、阈值及单位、严重级别、来源分类与原始来源、默认启用状态和自动修复能力。来源列给出原始摘句与抓取日期；配置的 `verified` 标记对应逐条核验结果，区分官方来源、unverified 启发式和近似待核实；几何/经验来源不标成官方限值，备注保留近似说明。锐角阈值以度显示且默认关闭；过孔焊环同时列出名义焊环与最小外径。自动修复能力表示支持安全试算，实际动作仍须通过间距及连接校验。
 
+## 插件孔焊环推荐来源
+
+`--recommend-source {serviceguide,capability}` 显式选择推荐值来源，默认 `serviceguide`，保持原有阈值及违规计数。支持 `rules/check/fix/guide/report/agent`；同一次调用中的检查、修复候选、验证和报告阈值重载沿用同一选择。Python 可使用 `load_rules(..., recommend_source="capability")`；涉及完整检查/修复流程时使用 `with recommendation_policy("capability"):`（从 `dfm_agent.rules.engine` 导入），退出作用域后恢复默认，不修改环境变量或规则文件。
+
+| 来源 | 官方依据 | `min_pth_annular_ring` 推荐值 | 现有加工极限 |
+| --- | --- | --- | --- |
+| `serviceguide`（默认） | [制造工艺要求](https://www.jlc.com/portal/1/serviceGuide) 通用推荐0.25、极限0.18 | 2/4/6层均0.25 mm | 1oz：双层0.18、多层0.15 mm |
+| `capability` | [工艺能力页](https://www.jlc.com/portal/vtechnology.html) 明确多层推荐0.20、极限0.15 | 仅 standard 4/6层改为0.20 mm；双层仍0.25 mm | 保持已有极限，不随推荐来源改变 |
+
+来源证据：2026-12-06 官方页面核对记录。仅在规则配置 `recommendation_sources.capability.profile_thresholds_mm` 明确列出的档位上覆盖推荐阈值与 `source_url`；没有明确多层数据的规则、缺少此数据的自定义规则、FPC 工艺均保持原值，不从极限值推导推荐值。铜厚限制下未知的极限仍保持未知。规则目录备注同时展示两个来源和数值；每条违规的 `source` 为实际推荐阈值来源 URL，`limit_source_url` 单独记录极限依据，其他规则继续使用各自来源。
+
+```bash
+python -m dfm_agent rules --profile 4layer --recommend-source capability
+python -m dfm_agent check board.epro2 --recommend-source capability --format json
+python -m dfm_agent fix board.epro2 --recommend-source capability --dry-run
+```
+
+比较始终使用原始几何精度与 `1e-6 mm` 容差，先判定、后显示；JSON/文本的4位小数不能反向用于筛选。例：实际焊环0.1999869 mm显示为0.2000，仍小于0.20−0.000001，capability 下仍报推荐级警告；0.20−0.0000009则容差内通过。选择来源不会改变极限 error 的比较或放行条件。
+
 ## keepout_violation（禁止区域）
 
 默认启用，所有工艺档位均为 error。出处为官方 [PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-%E5%8C%BA%E5%9F%9F)；2026-12-05 通过 `curl` 抓取页面，原文摘句：“prohibitType 禁止类型，可同时存在多个”“禁止布线”“禁止元件”“禁止过孔”“禁止覆铜”“禁止内电层”。该来源定义禁用类型，没有 0 mm 几何阈值；0 表示边界相交即违规。旧数组/V3 字符串兼容见 [parser.md](parser.md)。同层或层 12 多层对象与区域相交即报错，含边界接触；复杂多边形内洞不属于禁区。输出包含 `object_id`、`region_id`、`object_type`、`source`，以及可定位的 `object` 字符串。
@@ -40,7 +59,7 @@ JSON 检查结果记录实际 `profile`、`detected_copper_layer_count` 和 `pro
 | min_clearance | 0.127 | 0.09 | 不同网同层走线边距；双面极限0.1；2oz为0.20 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“单面和双面板最小线宽线隙：0.127/0.127mm(极限0.1/0.1mm)”；“四层和六层板最小线宽线隙：0.09/0.09mm”；“2OZ成品铜厚最小线宽线隙：0.20/0.20mm”。 |
 | min_via_hole | 0.3 | 0.2 | 过孔内径 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“单面和双面板最小过孔：内径0.3mm/外径0.5mm”；“四层和六层板最小过孔：内径0.2mm/外径0.45mm”。 |
 | min_via_annular_ring | 外径0.5 | 外径0.45 | 保留历史规则ID和修复接口；实际用 `(最小外径−实际孔径)/2` 检查单边焊环，等价于外径检查。配置名义焊环0.1/0.125由标准内外径推导，厂家并未另定该焊环。四六层外径极限0.40，默认不采用 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“内径0.3mm/外径0.5mm”；“内径0.2mm/外径0.45mm（外径极限0.40mm）”。配置焊环值由这些孔径/外径推导，0.1/0.125mm 并非原文独立列出的焊环要求。 |
-| min_pth_annular_ring | 0.25 | 0.25 | 插件孔建议焊环，极限0.18；`(min(盘宽,盘高)−孔径)/2`；有孔且有尺寸的焊盘参与，未区分孔壁镀铜及槽形，近似说明 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“插件孔焊盘：建议焊环0.25mm（极限0.18mm）”。 |
+| min_pth_annular_ring | 0.25 | 默认0.25；capability为0.20 | 插件孔建议焊环，1oz双层极限0.18、多层0.15；`(min(盘宽,盘高)−孔径)/2`；有孔且有尺寸的焊盘参与，未区分孔壁镀铜及槽形，近似说明 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“插件孔焊盘：建议焊环0.25mm（极限0.18mm）”。 |
 | via_hole_spacing | 0.254 | 0.254 | 过孔与过孔，按中心距减两个孔半径 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“过孔孔边与孔边最小间距0.254mm”。 |
 | pth_hole_spacing | 0.45 | 0.45 | 插件孔与插件孔、插件孔与过孔，完整遍历每对孔一次 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“过孔孔边与孔边最小间距0.254mm（插件孔0.45mm）”。 |
 | pad_track_clearance | 0.127 | 0.127 | 页面单列的焊盘边到线边要求，不随层数降至0.09；按焊盘形状和线段中心投影点近似 | [嘉立创工艺要求](https://www.jlc.com/portal/1/serviceGuide)：“最小焊盘边距离线边:0.127mm”。 |
@@ -303,3 +322,29 @@ python -m dfm_agent check "${FIELDTEST_DIR}/06-F04-八通道软板-原理图+PCB
 FPC 阈值、未知极限及官方来源全部沿用 `dfm_agent/rules/fpc.json` 已标注的
 [嘉立创能力页](https://www.jlc.com/portal/vtechnology.html) 和已有规则加载逻辑，
 本次未修改配置或新增任何制造阈值。
+
+### 网络名大小写身份诊断
+
+解析模型的 `net_table_names` 保存每块 PCB 原始 NET 声明拼写（V2 数组的名称字段，
+V3 复合 `header.id` 的名称部分），`net_table_status` 为 `known` 或 `unknown`。
+EPRJ2、旧版 ZIP、V3 EPRU/ZIP、EPRJ3/epcb2 共用此证据；无声明或存在无法读取的声明时为
+`unknown`。绝不从图元名、相接坐标或其它 PCB 推造 NET 表。Board JSON 往返保留这两个字段，旧 JSON 默认为 unknown。
+
+默认大小写敏感比较及违规计数保持不变。如果一条电气间距违规的两端名字不同、casefold 相同，
+且本板 NET 表中该 casefold 恰有一个不同拼写，则增加 `net_identity: "suspected_same_net"`，
+`net_identity_evidence` 保存两端对象、两原始名、规范名和 NET 表唯一匹配证据。
+这表示强疑似同网，仍需编辑器 DRC 确认。孔距、丝印和阻焊等物理间距不会因此标注或豁免。
+
+单板检查和每板 `check` JSON 提供 `net_name_conflicts` 列表（无差异时为空）；多板顶层在有 NET 表证据或
+拼写差异时汇总该列表并带 `pcb`，全为 unknown 且无差异时保留原有聚合结构。
+列表包含 `original_names`、`declared_names`、`canonical_name`、`status` 和 `evidence`：
+唯一声明为 `suspected_same_net`，多个大小写拼写声明为 `ambiguous`，无声明匹配为 `unknown`。
+重复的完全相同声明不构成歧义；空网络名不参与身份推断。文本摘要和 HTML 报告展示诊断与复核提示。
+
+`check --net-canonicalize` 默认关闭。打开后，仅在检查模型的内存副本内用每板 NET 表唯一匹配名
+比较 tracks/pads/vias/polygons/pours/arcs；NET 表缺失、读取状态 unknown、该名称无匹配或其 casefold
+存在多个声明时一律维持原名。其它无歧义网络仍可独立归一化。不修改源 Board 或工程，不等于编辑器确认合网。
+`fix`、`guide`、`diff` 和 `report` 接受相同选项；CLI 使用有界上下文将该策略传递给其内的初检、
+候选验证和最终复检，退出命令后恢复默认。修复写回仍只写获准的几何动作，不写回网络名。
+Python 调用可用 `check(board, net_canonicalize=True)`；多阶段流程用
+`with dfm_agent.net_identity.net_policy(True): ...`，显式传入 check 的值优先于上下文。

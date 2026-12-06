@@ -8,7 +8,7 @@ from dfm_agent.parser import parse as _parse_project
 from dfm_agent.parser import parse_all as _parse_project_all
 from dfm_agent.report_coverage import aggregate_coverage
 from dfm_agent.report_coverage import check_with_coverage as check
-from dfm_agent.rules.engine import load_rules, resolve_profile
+from dfm_agent.rules.engine import load_rules, recommendation_policy, recommendation_source, resolve_profile
 from dfm_agent.rules.profile_hint import fpc_hint
 
 _RULE_NAMES = {
@@ -174,7 +174,13 @@ def _fix_board(board, args):
         max_auto_actions=args.max_auto_actions,
         accept_moves=getattr(args, "accept_moves", None),
     )
+    from dfm_agent.net_identity import NetIdentity, canonicalization
+
+    identity = NetIdentity(board)
     result = {
+        "net_table_status": identity.status,
+        "net_name_conflicts": identity.conflicts,
+        "net_canonicalize": canonicalization.get(),
         "plan": fix_plan,
         "manual_suggestions": fix_plan.get("manual_suggestions", []),
         "verification": verification,
@@ -192,6 +198,11 @@ def _grouped_results(boards, values):
     if len(boards) == 1:
         return values[0]
     return {
+        **({"net_name_conflicts": [
+            {"pcb": _pcb_label(board, boards), **conflict}
+            for board, value in zip(boards, values, strict=False)
+            for conflict in value.get("net_name_conflicts", [])
+        ]} if any(v.get("net_table_status") == "known" or v.get("net_name_conflicts") for v in values) else {}),
         **({"coverage": aggregate_coverage(v["coverage"] for v in values)}
            if all("coverage" in v for v in values) else {}),
         "pcbs": [
@@ -324,6 +335,11 @@ def _text_summary(command, result):
             ]
         if len(screening) > limit:
             lines.append(f"另有 {len(screening) - limit} 条启发式警告；完整明细请使用 --format json。")
+    from dfm_agent.net_identity import summary as net_summary
+
+    net_report = (dict(result, violations=result["verification"].get("remaining_violations", []))
+                  if command == "fix" else result)
+    lines.append(net_summary(net_report))
     if result.get("process_notice"):
         lines[1:1] = [result["process_notice"]] + [
             f"  依据：{item['source']}={item['value']}（关键字 {item['keyword']}）"
@@ -464,7 +480,21 @@ def _main():
     from dfm_agent.manual_guide import register_command
 
     register_command(sub)
+    for command in ("check", "fix", "guide", "diff", "report"):
+        sub.choices[command].add_argument(
+            "--net-canonicalize", action="store_true",
+            help="仅在检查模型内采用每板 NET 表唯一大小写匹配；无声明或歧义不推断，不写回网络名",
+        )
+    for command in ("rules", "check", "fix", "guide", "report", "agent"):
+        sub.choices[command].add_argument(
+            "--recommend-source", choices=["serviceguide", "capability"], default="serviceguide",
+            help="推荐值来源；默认 serviceguide，capability 仅替换有明确多层数据的推荐值",
+        )
     args = parser.parse_args()
+    recommendation_source.set(getattr(args, "recommend_source", "serviceguide"))
+    from dfm_agent.net_identity import canonicalization
+
+    canonicalization.set(getattr(args, "net_canonicalize", False))
     if args.command == "diff":
         from dfm_agent.diff import run_diff
 
@@ -667,7 +697,10 @@ def main():
     if debug:
         sys.argv[:] = [arg for arg in sys.argv if arg != "--debug"]
     try:
-        _main()
+        from dfm_agent.net_identity import net_policy
+
+        with net_policy(), recommendation_policy():
+            _main()
     except Exception as exc:
         if debug:
             import traceback
