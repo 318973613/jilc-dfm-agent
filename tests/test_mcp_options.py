@@ -1,10 +1,16 @@
 """MCP options reach real workflows and remain isolated between requests."""
 
+import json
+import os
+import sqlite3
+import subprocess
+import sys
 from functools import wraps
 
 import pytest
 
 from dfm_agent import mcp_server as mcp
+from dfm_agent.cli import _display_values
 from dfm_agent.models import Board, Track
 from dfm_agent.net_identity import canonicalization, net_policy
 from dfm_agent.quickstart import generate_demo
@@ -348,3 +354,135 @@ def test_check_default_profile_matches_cli_auto_and_explicit_override(tmp_path):
     assert explicit["profile"] == "2layer" and explicit["profile_source"] == "user"
     assert not any(v["rule_id"] == "min_track_width" for v in auto["violations"])
     assert any(v["rule_id"] == "min_track_width" for v in explicit["violations"])
+
+
+@pytest.mark.parametrize("name,key,bad", [
+    (name, "profile_compare", bad)
+    for name in ("dfm_check", "dfm_manual_guide", "dfm_report_html")
+    for bad in (None, True, 1, [], {}, "", "FPC", "standard")
+] + [("dfm_manual_guide", "as_is", bad) for bad in (None, 0, 1, "true", [], {})]
+  + [("dfm_manual_guide", "writer_audit", bad) for bad in (None, True, 1, [], {}, "", "\x00")])
+def test_new_options_strict_validation(project, name, key, bad):
+    server, source = project
+    with pytest.raises(mcp.RpcError) as error:
+        server.call(name, {**arguments(name, source), key: bad})
+    assert error.value.code == -32602
+    assert not server.output_dir.exists()
+
+
+def cli_json(*args):
+    result = subprocess.run([sys.executable, "-m", "dfm_agent", *map(str, args)],
+                            capture_output=True, text=True, check=True,
+                            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    return json.loads(result.stdout)
+
+
+def test_stdio_profile_hints_comparisons_cards_and_recovery(tmp_path):
+    from tests.test_guide_copper_cards import fixture
+    from tests.test_guide_hole_cards import OUTLINE, pad
+
+    board = fixture()
+    board.pads.append(pad())
+    board.board_outline = OUTLINE
+    source = tmp_path / "FPC-input.json"
+    board.to_json(source)
+    original = source.read_bytes()
+    client = Client(tmp_path, tmp_path / "outputs")
+    try:
+        client.initialize()
+        tools = {t["name"]: t for t in client.request("tools/list")["result"]["tools"]}
+        for name in ("dfm_check", "dfm_manual_guide", "dfm_report_html"):
+            schema = tools[name]["inputSchema"]
+            props = {**schema["properties"], **schema.get("patternProperties", {})}
+            assert props.get("profile_compare", props.get("^profile_compare$"))["enum"] == ["fpc"]
+        base = value(client.call("dfm_check", project=source.name))
+        assert _display_values(base["profile_hint"]) == cli_json("check", source)["profile_hint"]
+        compared = value(client.call("dfm_check", project=source.name, profile_compare="fpc"))
+        expected = cli_json("check", source, "--profile-compare", "fpc")
+        assert _display_values(compared["profile_hint"]) == expected["profile_hint"]
+        assert all("rows" in c for c in compared["profile_hint"]["comparisons"])
+        limited = value(client.call("dfm_check", project=source.name, profile_compare="fpc", tier="limit"))
+        assert limited["profile_hint"] == compared["profile_hint"]
+        assert value(client.call("dfm_check", project=source.name)) == base
+        guide = value(client.call("dfm_manual_guide", project=source.name, as_is=True, profile_compare="fpc"))
+        assert guide == cli_json("guide", source, "--as-is", "--profile-compare", "fpc", "--format", "json")
+        pcb = guide["pcbs"][0]
+        assert pcb["state"] == "input_check"
+        assert pcb["hole_card_count"] > 0 and pcb["copper_card_count"] > 0
+        assert pcb["hole_card_count"] == len(pcb["hole_cards"])
+        assert pcb["copper_card_count"] == len(pcb["copper_cards"])
+        md = client.call("dfm_manual_guide", project=source.name, as_is=True, format="md")["result"]
+        assert "profile_hint" in md["content"][0]["text"]
+        assert md["structuredContent"]["pcbs"][0]["hole_cards"] == pcb["hole_cards"]
+        assert value(client.call("dfm_manual_guide", project=source.name))["pcbs"][0]["state"] == "fix_simulation"
+        for args in ({"as_is": "true"}, {"profile_compare": "standard"},
+                     {"writer_audit": "audit.json"}, {"as_is": True, "accept_moves": True}):
+            assert client.call("dfm_manual_guide", project=source.name, **args)["error"]["code"] == -32602
+    finally:
+        client.close()
+    assert source.read_bytes() == original
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_stdio_writer_audit_attribution_and_rejection(tmp_path):
+    from tests.test_guide_hole_cards import OUTLINE, pad
+
+    source = tmp_path / "copy.json"
+    Board(pads=[pad()], board_outline=OUTLINE).to_json(source)
+    audit_path = tmp_path / "audit.json"
+    audit = {"writeback": {"output": str(source), "manual_actions": [
+        {"rule_id": "min_pth_annular_ring", "target": "pad:0", "reason": "shared footprint rejected"}
+    ]}}
+    audit_path.write_text(json.dumps(audit))
+    client = Client(tmp_path, tmp_path / "outputs")
+    try:
+        client.initialize()
+        base = value(client.call("dfm_manual_guide", project=source.name, as_is=True))
+        result = value(client.call("dfm_manual_guide", project=source.name, as_is=True, writer_audit=audit_path.name))
+        assert result == cli_json("guide", source, "--as-is", "--writer-audit", audit_path, "--format", "json")
+        pcb = result["pcbs"][0]
+        assert "shared footprint rejected" in json.dumps(pcb)
+        assert pcb["total"] == base["total"]
+        assert [i["original_violation"] for i in pcb["items"]] == [
+            i["original_violation"] for i in base["pcbs"][0]["items"]]
+        for invalid in (None, [], {}, {"pcbs": []}, {"pcbs": [{"check": None}]},
+                        {"writeback": {"output": str(tmp_path / "other.json")}},
+                        {"writeback": {"output": str(source), "manual_actions": [None]}}):
+            audit_path.write_text(json.dumps(invalid))
+            assert client.call("dfm_manual_guide", project=source.name, as_is=True,
+                               writer_audit=audit_path.name)["error"]["code"] == -32602
+        for path in ("../audit.json", "missing.json"):
+            assert client.call("dfm_manual_guide", project=source.name, as_is=True,
+                               writer_audit=path)["error"]["code"] == -32602
+        assert value(client.call("dfm_manual_guide", project=source.name, as_is=True)) == base
+    finally:
+        client.close()
+
+
+
+def test_writer_audit_multi_pcb_selection(project):
+    server, source = project
+    with sqlite3.connect(source) as db:
+        db.execute("INSERT INTO documents SELECT 'second', docType, '第二块', dataStr FROM documents")
+    entry = {"writeback": {"output": str(source), "manual_actions": []}}
+    audit = source.parent / "audit.json"
+    audit.write_text(json.dumps({"pcbs": [{"check": entry}, {"check": entry}]}))
+    args = {"project": source.name, "as_is": True, "writer_audit": audit.name, "pcb": "2"}
+    result = server.call("dfm_manual_guide", args)
+    assert result["isError"] is False
+    assert result["structuredContent"] == cli_json(
+        "guide", source, "--as-is", "--writer-audit", audit, "--pcb", "2", "--format", "json")
+    assert result["structuredContent"]["pcbs"][0]["pcb_index"] == 2
+    audit.write_text(json.dumps({"pcbs": [{"check": entry}]}))
+    with pytest.raises(mcp.RpcError) as error:
+        server.call("dfm_manual_guide", args)
+    assert error.value.code == -32602
+    assert not server.output_dir.exists()
+
+
+def test_profile_compare_report_reuses_renderer(project):
+    server, source = project
+    result = server.call("dfm_report_html", {"project": source.name, "output": "compare.html",
+                                             "profile_compare": "fpc"})
+    assert result["isError"] is False
+    assert "profile_hint" in (server.output_dir / "compare.html").read_text()

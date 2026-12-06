@@ -71,13 +71,13 @@ python -m dfm_agent.mcp_server --root "$PWD/mcp-demo" --output-dir "$PWD/mcp-res
 | 工具 | 额外参数 | 返回 |
 | --- | --- | --- |
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
-| `dfm_check` | `profile`、`edge`、`process`、`process_option`、`tier`、`strict_coverage`；两项策略参数 | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度、`coverage`（逐板及汇总） |
+| `dfm_check` | `profile`、`edge`、`process`、`process_option`、`tier`、`strict_coverage`、`profile_compare`；两项策略参数 | `profile_hint`（适用时）、分档计数、筛选后的检查项、测量值、阈值、来源、严重度、`coverage`（逐板及汇总） |
 | `dfm_diff` | 必填 `old_project`、`new_project`；可选 `pcb`、`format`（json/md，默认 json）、`net_canonicalize`、`process_option` | 两个版本间新增、已解决和仍存在的违规；只读，不写文件 |
 | `dfm_fix_plan` | `profile`、`edge`、`process`、`process_option`；两项策略参数 | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
 | `dfm_fix_apply_copy` | 必填 `output`；profile/edge/process、process_option；两项策略参数；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
-| `dfm_manual_guide` | 可选 `pcb`、`edge`、`process_option`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json；`net_canonicalize`、`recommend_source` | 自动修复试算后剩余违规的分类汇总与人工操作清单；只读 |
+| `dfm_manual_guide` | 可选 `pcb`、`edge`、`process_option`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json；`as_is`、`writer_audit`、`profile_compare`；`net_canonicalize`、`recommend_source` | 试算或当前输入的清单、孔卡/铜卡及计数、适用的 `profile_hint`；只读 |
 | `dfm_render_svg` | 必填 `output`；profile/edge/process、process_option；两项策略参数 | 新 SVG 的绝对路径、字节数、source |
-| `dfm_report_html` | 必填 `output`；profile/edge/process、process_option；两项策略参数 | 新 HTML 的绝对路径、字节数、source |
+| `dfm_report_html` | 必填 `output`；profile/edge/process、process_option、profile_compare；两项策略参数 | 新 HTML 的绝对路径、字节数、source |
 
 成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`；
 `dfm_manual_guide` 的 `format=md` 将文本改为 Markdown，仍保留 JSON `structuredContent`。
@@ -98,16 +98,21 @@ SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成�
 
 ### CLI 新增策略与 MCP 参数边界
 
-当前 HEAD 的 `--profile-compare fpc`、`guide --as-is` 和 `guide --writer-audit` **仅 CLI**，MCP schema 未暴露 `profile_compare`、`as_is`、`writer_audit`，不要向工具传入这些参数。MCP `dfm_check` / `dfm_manual_guide` 未接入 CLI 的 `profile_hint` 展示适配器；`dfm_report_html` 复用报告渲染器，显式 `profile=auto` 且保留有 FPC 迹象时可显示自动提示，但没有显式对照参数。现有 `process=fpc` 只是单次指定工艺检查，不等于两档完整逐项对照。
+`dfm_check` 与 `dfm_manual_guide` 已复用 CLI 的 `profile_hint` 适配器：auto + standard 且保留 FPC 迹象时自动返回提示，不自动切换工艺。`profile_compare="fpc"` 显式对同一输入 PCB 只读复检 FPC 1oz/0.5oz，返回新增、消失、保留、分级变化计数与完整 `rows`。`dfm_report_html` 同样接受此参数，报告内显示对照；其默认 profile 仍为 2layer。`process=fpc` 是单次指定工艺检查。对照始终基于输入几何，不能与 guide 默认修复试算后的剩余数混用，也不能按最少告警选择订单铜厚。
 
-`dfm_manual_guide` 仍先执行内存修复试算，即使传入已写回副本也不能称其结果为“当前落盘清单”。需直接检查输入并附 writer 拒绝归因时，使用 CLI `guide <副本> --as-is --writer-audit <fix.json>`；审计核对副本路径和 PCB 序号，只作归因，不替代当前 check。
+`dfm_manual_guide` 默认仍生成内存修复试算清单；`as_is=true` 直接检查当前输入，不做修复试算，返回 `state="input_check"`。此时禁止 `accept_moves=true`；false 或省略均表示不接受位移。`writer_audit="fix.json"` 必须配合 `as_is=true`，路径限定在 root/output-dir，复用 CLI 校验审计输出路径与 PCB 序号，仅附 writer 拒绝原因；告警始终来自当前输入的 fresh check。非法类型、枚举、互斥组合、审计格式或路径/PCB 不匹配返回 JSON-RPC `-32602`。
 
-MCP 人工清单复用 `build_guide`，JSON 可包含 `hole_cards` / `copper_cards` 及卡数、覆盖数，md 也可展示任务卡；这不表示已支持上述新选项。孔卡 186 张覆盖 391 条、铜卡 101 张覆盖 746 条是 codex268/270 的 CLI/Python 实测，不能表述为 MCP stdio 本次实测，更不等于减少违规。详见[清单数据与落盘模式](guide.md)。
+JSON 每个 PCB 包含 `hole_cards` / `copper_cards`、`hole_card_count` / `copper_card_count` 及对应 `hole_coverage_count` / `copper_coverage_count`，保留完整 items 和分档；md 同样展示任务卡及适用的 FPC 提示。卡片组织不代表减少违规。详见[清单数据与落盘模式](guide.md)。
+
+codex272 真实 JSONL stdio（initialize → initialized → tools/list → tools/call）实测：首轮 06（F04）默认出现 `profile_hint`，基线 253 条；显式 FPC 对照 1oz/0.5oz 为 101/1 条，消失 152/252、保留 101/1、新增均 0、分级变化 28/0，与 CLI 一致。fieldtest3 05 的 `as_is=true` 为 828 条，80 张半孔卡覆盖 160 条，88 张铜卡覆盖 229 条；完整 guide JSON 与 CLI 一致。F04 guide 的 as-is + FPC 对照也与 CLI 一致。CLI check 展示值舍入到四位小数，MCP 保留检查原精度；此差异不影响计数。离线结果不代表桌面 DRC 或制造放行。
 
 MCP 参数使用下划线命名，策略在每次调用内生效，覆盖初检、修复验证、磁盘复检与报告；调用结束或失败后恢复，不影响后续请求。
 
 | MCP 参数 | 对应 CLI 选项 | 适用工具与默认值 | 行为 |
 | --- | --- | --- | --- |
+| `profile_compare` | `--profile-compare` | check/manual_guide/report_html；可选 fpc | 对输入 PCB 完整逐项比较 FPC 1oz/0.5oz；不切换基线工艺 |
+| `as_is` | `--as-is` | 仅 manual_guide；布尔，默认 false | true 直接检查输入；与 accept_moves=true 互斥 |
+| `writer_audit` | `--writer-audit` | 仅 manual_guide；可选 JSON 路径 | 必须 as_is=true；核对工程路径和 PCB，只附拒绝归因 |
 | `strict_coverage` | `--strict-coverage` | 仅 `dfm_check`；布尔，默认 false | true 时逐板及汇总结果增加 `gate_failed = !coverage.complete`；覆盖不完整仍返回 `isError=false`，不使用进程退出码表达。省略或 false 保持原结果结构 |
 | `net_canonicalize` | `--net-canonicalize` | 除 `dfm_stats` 外全部工具；布尔，默认 false | 仅在检查模型内按本板 NET 表唯一大小写匹配归一化，不写回网络名 |
 | `recommend_source` | `--recommend-source` | 除 `dfm_stats`、`dfm_diff` 外全部工具；serviceguide（默认）/capability | 所有嵌套检查使用同一推荐来源 |
@@ -146,13 +151,13 @@ codex251 已验证：fieldtest3 的 05 原生四层工程经真实 JSONL stdio
 已有修复副本时，`project` 使用副本路径；只做 dry-run 时可使用源工程，并说明清单基于内存试算。
 例如：`{"project":"fixed-001.eprj3","pcb":"1","format":"json"}`。
 `pcb` 接受名称或从 1 开始的序号（字符串），省略时逐板生成；Board JSON 同样支持选择。
-工具复用 CLI `dfm-agent guide` 的 `build_guide` / `render_markdown`，采用相同的自动层数
+工具复用 CLI `dfm-agent guide` 的 `run_cli` / `build_guide` / `render_markdown`，采用相同的自动层数
 profile 与 standard 工艺；支持 edge=cnc/vcut，不接受 profile/process 覆盖。JSON 返回 `source`、`pcbs` 和剩余总数
 `total`，各 PCB 含 `summary.categories`、`summary.workload_order`、对象定位、不能自动修复
 的原因与 `manual_steps`。`format=md` 可直接向用户展示中文分类表与逐条操作步骤。
 
 `accept_moves=false` 默认不接受建议位移；仅在用户已明确确认全部建议位移后传 true，
-清单会列出确认位移试算后的剩余项。此工具仅内存试算，不写回任何文件、不创建输出目录，
+清单会列出确认位移试算后的剩余项。`as_is=true` 时直接检查输入且不能接受位移。此工具不写回任何文件、不创建输出目录，
 无需 `output` 参数。人工处理完成后应重新检查，并在编辑器中复核网络连接及原生 DRC。
 
 ### 路径安全

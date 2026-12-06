@@ -17,8 +17,10 @@ import re
 import stat
 import sys
 from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from dfm_agent.cli import _grouped_results, stats
 from dfm_agent.diff import compare as compare_projects
@@ -29,7 +31,8 @@ from dfm_agent.manual_guide import build_guide, render_markdown
 from dfm_agent.models import Board
 from dfm_agent.net_identity import net_policy
 from dfm_agent.parser import parse, parse_all
-from dfm_agent.parser.common import select_boards
+from dfm_agent.profile_hint import attach as attach_profile_hint
+from dfm_agent.profile_hint import text as profile_hint_text
 from dfm_agent.render import render_svg
 from dfm_agent.report_coverage import check_with_coverage as check
 from dfm_agent.report_html import create_report
@@ -95,6 +98,17 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
             "description": "覆盖不完整时返回 gate_failed=true；仍为成功的工具调用。",
         }
         properties["tier"] = {"type": "string", "enum": ["all", "limit"], "default": "all"}
+    if name in ("dfm_check", "dfm_manual_guide", "dfm_report_html"):
+        spec = {"type": "string", "enum": ["fpc"], "description": "只读 FPC 1oz/0.5oz 完整逐项对照"}
+        if name == "dfm_manual_guide":
+            pattern_properties["^profile_compare$"] = spec
+            pattern_properties["^as_is$"] = {"type": "boolean", "default": False}
+            pattern_properties["^writer_audit$"] = {
+                "type": "string", "minLength": 1,
+                "description": "root/output-dir 内对应输入副本的 fix JSON 审计；须配合 as_is=true",
+            }
+        else:
+            properties["profile_compare"] = spec
     if name == "dfm_manual_guide":
         properties.update(
             pcb={"type": "string", "description": "PCB 名称或从 1 开始的序号；省略时逐板生成"},
@@ -174,7 +188,7 @@ TOOLS = [
     _tool(
         "dfm_manual_guide",
         "Read-only manual repair checklist for violations remaining after automatic fixes. "
-        "复用 guide 的内存试算，返回分类汇总、对象定位和人工操作步骤；不写入任何文件。",
+        "复用 guide 的内存试算或 as_is 输入检查，返回分类汇总、孔卡、铜卡和人工操作步骤；不写文件。",
         rules=False,
     ),
     _tool(
@@ -385,18 +399,67 @@ class Server:
                 raise RpcError(-32602, f"{key} must be a nonempty string")
             if "enum" in spec and value not in spec["enum"]:
                 raise RpcError(-32602, f"invalid {key}")
+        if name == "dfm_manual_guide":
+            if args.get("writer_audit") is not None and not args.get("as_is", False):
+                raise RpcError(-32602, "writer_audit requires as_is=true")
+            if args.get("as_is", False) and args.get("accept_moves", False):
+                raise RpcError(-32602, "as_is cannot be combined with accept_moves=true")
 
-    def manual_guide(self, project, pcb=None, accept_moves=False, **options):
-        if project.suffix.lower() == ".json":
-            board = Board.from_json(project)
-            board.pcb_name, board.pcb_index = project.stem, 1
-            boards = select_boards([board], pcb)
+    def manual_guide(self, project, pcb=None, accept_moves=False, as_is=False,
+                     writer_audit=None, profile_compare=None, **options):
+        from dfm_agent import manual_guide
+
+        if writer_audit is not None:
+            try:
+                audit_path = self.input_path(writer_audit)
+                if audit_path.suffix.lower() != ".json" or not audit_path.is_file():
+                    raise ValueError("writer_audit must be a JSON file")
+                audit = json.loads(audit_path.read_text(encoding="utf-8"))
+                if not isinstance(audit, dict) or not audit or (
+                    "pcbs" in audit and (not isinstance(audit["pcbs"], list) or not audit["pcbs"])
+                ):
+                    raise ValueError("writer_audit must contain a writer result object")
+                entries = [p.get("check") if isinstance(p, dict) else None for p in audit["pcbs"]] \
+                    if "pcbs" in audit else [audit]
+                for entry in entries:
+                    writeback = entry.get("writeback") if isinstance(entry, dict) else None
+                    if not isinstance(writeback, dict) or not isinstance(writeback.get("output"), str) \
+                            or not writeback["output"].strip():
+                        raise ValueError("writer_audit requires a writeback output for each PCB")
+                    actions = writeback.get("manual_actions", [])
+                    if not isinstance(actions, list) or not all(
+                        isinstance(a, dict) and isinstance(a.get("target"), str)
+                        and isinstance(a.get("reason"), str) for a in actions
+                    ):
+                        raise ValueError("invalid writer_audit manual_actions")
+            except (OSError, ValueError) as exc:
+                raise RpcError(-32602, str(exc)) from exc
         else:
-            boards = parse_all(project, pcb)
-        # Match CLI guide semantics: None means no confirmed moves. In
-        # particular, its Markdown renderer treats any non-None as confirmed.
-        guides = [build_guide(board, accept_moves=True if accept_moves else None, **options) for board in boards]
-        return {"source": str(project), "pcbs": guides, "total": sum(g["total"] for g in guides)}
+            audit_path = None
+
+        def build(board, **kwargs):
+            guide = build_guide(board, **kwargs, **options)
+            report = check(board, **options)
+            attach_profile_hint(board, report, project=project, compare=profile_compare,
+                                profile=options["profile"], edge=options["edge"])
+            if "profile_hint" in report:
+                guide["profile_hint"] = report["profile_hint"]
+            return guide
+
+        # Reuse CLI parsing, PCB selection and writer path/PCB attribution checks.
+        # None preserves CLI's unconfirmed-move semantics, including Markdown.
+        args = argparse.Namespace(project=project, pcb=pcb, output=None, format="json",
+                                  accept_moves=True if accept_moves else None, as_is=as_is,
+                                  writer_audit=audit_path)
+        stream = StringIO()
+        try:
+            with patch.object(manual_guide, "build_guide", build), redirect_stdout(stream):
+                manual_guide.run_cli(args)
+            return json.loads(stream.getvalue())
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            if writer_audit is not None:
+                raise RpcError(-32602, str(exc)) from exc
+            raise
 
     def call(self, name, args):
         self._arguments(name, args)
@@ -430,7 +493,11 @@ class Server:
                 "process": args.get("process", "standard"),
             }
             if name == "dfm_manual_guide":
-                data = self.manual_guide(project, args.get("pcb"), args.get("accept_moves", False), **options)
+                data = self.manual_guide(
+                    project, args.get("pcb"), args.get("accept_moves", False),
+                    as_is=args.get("as_is", False), writer_audit=args.get("writer_audit"),
+                    profile_compare=args.get("profile_compare"), **options,
+                )
             elif name == "dfm_fix_apply_copy":
                 data = self.fix_apply_copy(
                     project, args["output"], options, accept_moves=args.get("accept_moves", False)
@@ -446,6 +513,8 @@ class Server:
                 checks = []
                 for board in boards:
                     checked = check(board, **options)
+                    attach_profile_hint(board, checked, project=project, compare=args.get("profile_compare"),
+                                        profile=options["profile"], edge=options["edge"])
                     checked["tier_counts"] = {
                         tier: sum(v.get("tier") == tier for v in checked["violations"])
                         for tier in ("below_limit", "below_recommended")
@@ -481,7 +550,8 @@ class Server:
                     with TemporaryDirectory(prefix="dfm-mcp-") as temp:
                         source = Path(temp) / "board.snapshot.json"
                         board.to_json(source)
-                        rendered = create_report(board, source, Path(temp) / "report.html", agent=False, **options)
+                        rendered = create_report(board, source, Path(temp) / "report.html", agent=False,
+                                                 profile_compare=args.get("profile_compare"), **options)
                         document = rendered.read_text(encoding="utf-8")
                 output.parent.mkdir(parents=True, exist_ok=True)
                 _no_links(output)
@@ -500,12 +570,17 @@ class Server:
             text = json.dumps(data, ensure_ascii=False, allow_nan=False)
             content = text
             if name == "dfm_manual_guide" and args.get("format", "json") == "md":
-                content = "\n".join(render_markdown(g) for g in data["pcbs"])
+                content = "\n".join(
+                    render_markdown(g) + ("\n```text\n" + profile_hint_text(g["profile_hint"]) + "\n```\n"
+                                          if "profile_hint" in g else "") for g in data["pcbs"]
+                )
             return {
                 "content": [{"type": "text", "text": content}],
                 "structuredContent": json.loads(text),
                 "isError": False,
             }
+        except RpcError:
+            raise
         except Exception as exc:
             return {"content": [{"type": "text", "text": f"{type(exc).__name__}: {exc}"}], "isError": True}
 

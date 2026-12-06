@@ -93,12 +93,13 @@ CLI 写输出没有 MCP 的目录限制和拒绝覆盖保护；先检查目标�
 CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表实时库存。
 
 
-### FPC 对照与落盘清单（仅 CLI）
+### FPC 对照与落盘清单（CLI / MCP）
 
 - CLI `check/report/guide` 在 auto + standard 且有迹象时附 `profile_hint`，不自动改工艺；显式 `--profile-compare fpc` 对同一输入实际只读检查 FPC 1oz/0.5oz，保留新增、消失、保留与分级变化明细。guide 对照输入几何，默认人工清单仍基于修复试算；不能混用这两个计数。25 工程默认结果保持一致，仅首轮 02、06 出提示；叠层材料/厚度尚未进入模型，须核对编辑器叠层和订单，不能按告警最少者选铜厚。
 - `guide --as-is` 直接检查当前输入，不做修复试算，不与 `--accept-moves` 同用；`--writer-audit fix.json` 必须配合 `--as-is`，核对副本路径与 PCB 序号，仅附写回拒绝归因，告警来自 fresh check。共享封装存在未计划实例的拒绝必须保留，planner 的 applied 不等于落盘。
 - JSON 的 `hole_cards` / `copper_cards` 组织完整原始告警，保留 items、总数和分级。孔卡实测 186 张覆盖 391 条，半孔 80 张覆盖 160 条；半孔先确认订单半孔工艺、CNC 与保留侧铜，不建议向内移孔。铜卡实测 746 条组织为 101 张；排除 FPC 与大小写候选后的分析口径为 468 条 / 73 张，产品仍保留全部候选。集合数不代表修复数，编辑后重新生成。
-- `--profile-compare`、`--as-is`、`--writer-audit` 当前**仅 CLI**；MCP 未暴露对应参数，`dfm_check` / `dfm_manual_guide` 未接入 CLI `profile_hint` 展示适配器；`dfm_report_html` 复用报告渲染器，显式 auto 且有保留迹象时可显示自动提示，仍无显式对照参数。MCP 可返回卡片，但默认仍是内存试算清单。
+- MCP 已对齐：`dfm_check` / `dfm_manual_guide` 自动附适用的 `profile_hint`；check/manual_guide/report_html 接受 `profile_compare="fpc"`。manual_guide 接受 `as_is=true` 与 `writer_audit="fix.json"`，审计须配合 as_is，限定 root/output-dir 内 JSON，并核对输入路径与 PCB；只附拒绝归因。as_is 禁止 accept_moves=true，false 或省略均可；非法参数或审计返回 `-32602`。JSON 每 PCB 的孔卡、铜卡、卡数和覆盖数与 CLI 一致，md 同样展示卡片及适用提示。默认 guide 仍为内存试算清单；FPC 对照始终检查原输入。
+- codex272 真实 stdio 与 CLI 对照：F04 基线 253，FPC 1oz/0.5oz 为 101/1；fieldtest3 05 as_is 清单 828 条，80 张半孔卡覆盖 160 条、88 张铜卡覆盖 229 条，完整 JSON 一致。卡数不代表减少违规。
 
 ```bash
 dfm-agent check /absolute/board.eprj2 --profile-compare fpc
@@ -127,6 +128,9 @@ MCP 使用下列参数，默认保持现有行为；策略覆盖一次调用的�
 | --- | --- | --- |
 | `net_canonicalize` | 除 `dfm_stats` 外全部工具 | false；仅检查模型内归一化，不写回网络名 |
 | `recommend_source` | 除 `dfm_stats`、`dfm_diff` 外全部工具 | serviceguide；可选 capability |
+| `profile_compare` | check/manual_guide/report_html | 可选 fpc；对输入 PCB 只读比较 1oz/0.5oz，完整 rows 与计数，不切换基线工艺 |
+| `as_is` | 仅 manual_guide | false；true 直接检查输入，不做修复试算，禁止 accept_moves=true |
+| `writer_audit` | 仅 manual_guide | 可选 fix JSON 路径；须 as_is=true，只附 writer 拒绝归因 |
 | `strict_coverage` | 仅 `dfm_check` | false；true 时逐板和汇总返回 `gate_failed = !coverage.complete`，仍为 `isError=false`，不以进程退出码表达；false 或省略不增加该字段 |
 | `profile` | 除 stats/diff/manual_guide 外全部工具 | check 默认 auto（与 CLI check 一致），其余 2layer；可选 auto/2layer/4layer/6layer |
 | `edge` | 除 stats/diff 外全部工具 | cnc；可选 vcut |
