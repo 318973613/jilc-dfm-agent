@@ -414,3 +414,14 @@ Strap 的自定义“补强-F/B”是弱线索；`parser_info.unknown_primitives
 LAYER_PHYS 在旧格式仅有忽略计数、V3 转换时被丢弃，介质、厚度及覆盖膜属性均未进入
 Board，当前无法据此判断 PI/聚酰亚胺、FR4 或成品厚度。不得将缺失信息当作刚性板证据，
 也不得把预设补强层误判成所有工程都是 FPC。使用编辑器叠层和订单核对这些信息。
+
+
+codex267 对实际落盘副本的 **25 工程 / 31 PCB / 1411 条**默认 violations 数组逐条比对不变，输入散列不变；仅首轮 02（两板）、06 出现 `profile_hint`，其它 23 工程无提示。对同一输入的实际对照如下，不是阈值估算或修复结果：
+
+| PCB | 默认 | FPC 1oz | FPC 0.5oz | 反向影响 |
+| --- | ---: | ---: | ---: | --- |
+| F04 | 225 | 101 | 1 | 两档无新增，分别消失 124 / 224 条 |
+| Strap A | 42 | 106 | 106 | 两档均新增 64 条 `min_via_annular_ring` |
+| Strap B | 15 | 99 | 99 | 两档均新增 84 条 `min_via_annular_ring` |
+
+不得按告警最少者自动选择铜厚。`profile_hint` 由 CLI 展示适配器及 HTML 报告渲染器附加；MCP `dfm_check` / `dfm_manual_guide` 未接入该适配器，`dfm_report_html` 复用渲染器，auto 档位且有保留迹象时可显示自动提示。显式 `--profile-compare fpc` **仅 CLI**；MCP 的 `process=fpc` 单次检查不等于完整逐项对照。

@@ -98,6 +98,12 @@ SVG 含对应配置的违规标注。HTML 使用受控临时 Board 快照生成�
 
 ### CLI 新增策略与 MCP 参数边界
 
+当前 HEAD 的 `--profile-compare fpc`、`guide --as-is` 和 `guide --writer-audit` **仅 CLI**，MCP schema 未暴露 `profile_compare`、`as_is`、`writer_audit`，不要向工具传入这些参数。MCP `dfm_check` / `dfm_manual_guide` 未接入 CLI 的 `profile_hint` 展示适配器；`dfm_report_html` 复用报告渲染器，显式 `profile=auto` 且保留有 FPC 迹象时可显示自动提示，但没有显式对照参数。现有 `process=fpc` 只是单次指定工艺检查，不等于两档完整逐项对照。
+
+`dfm_manual_guide` 仍先执行内存修复试算，即使传入已写回副本也不能称其结果为“当前落盘清单”。需直接检查输入并附 writer 拒绝归因时，使用 CLI `guide <副本> --as-is --writer-audit <fix.json>`；审计核对副本路径和 PCB 序号，只作归因，不替代当前 check。
+
+MCP 人工清单复用 `build_guide`，JSON 可包含 `hole_cards` / `copper_cards` 及卡数、覆盖数，md 也可展示任务卡；这不表示已支持上述新选项。孔卡 186 张覆盖 391 条、铜卡 101 张覆盖 746 条是 codex268/270 的 CLI/Python 实测，不能表述为 MCP stdio 本次实测，更不等于减少违规。详见[清单数据与落盘模式](guide.md)。
+
 MCP 参数使用下划线命名，策略在每次调用内生效，覆盖初检、修复验证、磁盘复检与报告；调用结束或失败后恢复，不影响后续请求。
 
 | MCP 参数 | 对应 CLI 选项 | 适用工具与默认值 | 行为 |

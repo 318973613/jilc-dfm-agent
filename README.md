@@ -14,11 +14,11 @@ bash scripts/judge_demo.sh
 
 脚本在仓库外生成演示工程、修复副本和报告，打开输出路径中的 `report.html` 即可查看。[Windows 与详细步骤](docs/quickstart.md)
 
-- **真实板端到端**：8 个公开开源工程离线违规 1402→472，accept-moves 后 469，两种模式新增均为 0，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
+- **真实板端到端**：8 个公开开源工程落盘违规 1402→472，accept-moves 落盘后 469，两种模式新增均为 0，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
 - 解析器文字包络变换已修正，V3 defaultPad 焊盘尺寸支持有限写回；`text_box` 改用解析器包络两次评估均因尺寸近似偏大导致误报等原因被拒，当前未采用。见[规则限制](docs/rules.md#已知限制文字尺寸为近似包络)。
-- 第二轮公开工程实测：HEAD `0952bea`，9 个有效工程 / 12 PCB，默认落盘口径 **744→323**，写回失败与 dry-run 值见[逐工程报告](docs/field-test-2.md)。01 空工程排除。
-- 第三轮公开工程实测：HEAD `0952bea`，8 工程 / 9 PCB，默认落盘口径 **1252→620**，无副本工程及覆盖限制见[第三轮报告](docs/field-test-3.md)。
-- `60a77db` 已修复缓存重规划入口遗漏 `rule_id` 的 bug；三轮均由 codex264 在 HEAD `0952bea` 重跑真实写回，失败与无副本工程如实单列。
+- 第二轮公开工程实测：codex264 基线经 codex265 补验，9 个有效工程 / 12 PCB，默认落盘口径 **744→319**，逐工程值见[逐工程报告](docs/field-test-2.md)。01 空工程排除。
+- 第三轮公开工程实测：codex264 基线经 codex265 核对，8 工程 / 9 PCB，默认落盘口径 **1252→620**，共享封装拒绝与覆盖限制见[第三轮报告](docs/field-test-3.md)。
+- `60a77db` 已修复缓存重规划入口遗漏 `rule_id` 的 bug；codex264 在 `0952bea` 完成三轮真实写回，codex265 补齐旧版 PAD 写回并独立复检，第二轮剩余降至 319；第三轮共享封装拒绝保留。
 - 历史 `66b4c2a` 批次记录：`9443434` 为丝印平移加入量化后边距验证及必要的向内余量；`66b4c2a` 在钻孔检查中去重完全相同的物理孔记录，保留真实近孔。试算变化还包含 `fd8d68d` 的 PTH 焊环扩径包络修正；离线降数不代表桌面 DRC 通过。
 - **演示板默认 4→2，人工确认位移后 4→0**：原创合成工程完成检查、修复副本及复检；剩余两项默认只建议位移，用户确认后可用 `--accept-moves` 接受；[演示证据](docs/judging.md#3-分钟体验路径)。
 - **两级阈值**：推荐值与加工极限分开；实板 10 块 PCB 共 1393 条，低于极限 217 条、仅低于推荐或无独立极限依据 1176 条；[分级记录](docs/field-test.md#两级阈值实板复跑2026-12-05)。
@@ -127,6 +127,9 @@ python -m dfm_agent rules
 | 文字增高＋短距平移原子事务 | 默认执行，量化后全闸门、整板检查及副本重解析；`--accept-moves` 用于铜图元建议位移；[06 实测与限制](docs/field-test-3.md#06-文字增高平移事务codex248) |
 | 安全修复副本 | 线宽、焊环、丝印候选经安全闸门与副本复检；[写回边界](docs/fix.md) |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证；对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；[清单测试](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)，实板例子见[目标验收表](#目标验收表) |
+| FPC `profile_hint` / `--profile-compare fpc` | CLI check/report/guide 对同一输入只读复检 1oz/0.5oz，含反向新增项，不自动切换工艺；25 工程默认结果不变，仅首轮 02、06 出提示；[规则与证据](docs/rules.md#fpc-工艺只读对照codex267)。对照选项仅 CLI |
+| 孔/焊环联合处置卡 | 186 张卡覆盖 391 条原告警；f3-05 的 80 张半孔卡覆盖 160 条，先确认半孔订单与 CNC 工艺；`guide --as-is / --writer-audit` 仅 CLI；[使用与边界](docs/guide.md#孔焊环联合处置卡) |
+| 铜冲突处置任务卡 | 746 条铜告警组织为 101 张卡；排除 FPC 与大小写候选后 468 条对应 73 张卡。原始告警、分级和计数保留，集合数不等于修复数；[清单与报告](docs/guide.md#铜冲突处置任务卡) |
 | 版本对比 `dfm-agent diff` | 离线已验证；比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次未重跑 diff 命令；codex258 已重跑 04 写回及独立 check，demo 沿用 codex248 证据 |
 | Agent / MCP / SARIF | 中文解释、工具调用与 CI 输出；[逐项证据](docs/judging.md#功能列表) |
 | 桌面保存、原生 DRC、Gerber | 待桌面验证；[当前记录](docs/desktop-verify.md) |
@@ -319,7 +322,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 
 ## 目标验收表
 
-状态统一为：**已验证**（限定证据范围）、**离线已验证**（仅软件侧核验）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。本次同步至 HEAD `0952bea`；codex264 从原件重跑首轮默认与 accept-moves，以及第二、三轮默认真实写回，有副本均另起 check 独立复检。最多 2 并发、单命令 timeout 600 秒；无副本及写回失败单列 dry-run，不能将试算收益当作落盘收益。外部 c264 证据未随仓库发布。历史能力记录保留原口径，不作为当前 HEAD 的重新验收；本次执行文档测试与 ruff，不运行全套 CI。
+状态统一为：**已验证**（限定证据范围）、**离线已验证**（仅软件侧核验）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。本次文档同步至 HEAD `35f375e`，依据 codex265、267、268、270 的实测记录；本次未重跑外部工程。codex264 三轮真实写回与独立复检为基线，codex265 补验 f2-02 **11→1**，第二轮落盘剩余 **323→319**，第三轮仍为 **620**，其中 f3-05 保留 **4** 项共享封装焊盘写回拒绝。首轮默认 **472**、accept-moves 后 **469** 均为落盘口径；codex267/270 对 25 工程 / 31 PCB 的默认结果核对保持一致，默认合计 **1411** 条。外部证据未随仓库发布，历史记录保留原口径；本次仅执行指定文档相关测试与 ruff。
 
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
@@ -335,6 +338,9 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 受控几何准确度：900 个样本、0 误判 | 已验证 | `python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md`；[存档](docs/accuracy.md) FP=0、FN=0，条件准确度，不代表生产板准确率或制造良率；本次未重跑 |
 | 丝印尺寸与出板修复、安全 gate 及副本写回 | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk.py`；[名单与机制](docs/fix.md)，`min_silk_width` / `min_silk_height` / `silk_outside_board`；拒绝新增违规、结束整板审计，三种格式重解析复检；本次未重跑此专项 |
 | 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)；codex248 公开工程 04 默认修后 **61**、accept-moves 后 **58**，新增 **0**；当前逐类别清单计数部分验证，未从旧记录外推 |
+| FPC `profile_hint` / `--profile-compare fpc` | 离线已验证 | CLI check/report/guide 对同一输入只读复检 1oz/0.5oz，含反向新增项，不自动切换工艺；25 工程默认结果不变，仅首轮 02、06 出提示；[规则与证据](docs/rules.md#fpc-工艺只读对照codex267)。对照选项仅 CLI |
+| 孔/焊环联合处置卡 | 离线已验证 | 186 张卡覆盖 391 条原告警；f3-05 的 80 张半孔卡覆盖 160 条，先确认半孔订单与 CNC 工艺；`guide --as-is / --writer-audit` 仅 CLI；[使用与边界](docs/guide.md#孔焊环联合处置卡) |
+| 铜冲突处置任务卡 | 离线已验证 | 746 条铜告警组织为 101 张卡；排除 FPC 与大小写候选后 468 条对应 73 张卡。原始告警、分级和计数保留，集合数不等于修复数；[清单与报告](docs/guide.md#铜冲突处置任务卡) |
 | 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次未重跑 diff 命令；codex258 已重跑 04 写回及独立 check，demo 沿用 codex248 证据 |
 | 人工确认位移 `--accept-moves` | 离线已验证，桌面DRC待验证 | codex248 历史 demo 默认 **4→2**，accept-moves **4→0**；codex264 首轮 8 个工程默认 **1402→472**，`--accept-moves` 后 **469**，两种模式新增违规均为 **0**，所有原件 SHA-256 不变，04 默认 **61**、确认后 **58**。文字增高与短距平移默认执行，此选项用于铜图元建议位移；[逐工程证据](docs/field-fix.md) |
 | 解析器畸形输入健壮性 | 已验证 | `python -m pytest -q tests/test_parser_robustness.py`；[健壮性回归](tests/test_parser_robustness.py)：12 个崩溃场景、6 类异常转为中文 `ProjectError`，CLI 退出码 **2**；限所列畸形输入，不代表任意输入均兼容；本次未重跑 |
@@ -358,7 +364,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 局部线宽/过孔及插件孔焊环修复规划 | 已验证 | [修复测试](tests/test_fix.py)；内存试算、安全闸门、人工复核 |
 | `.eprj2` 离线写回新副本 | 离线已验证，桌面DRC待验证 | [写回测试](tests/test_writer_eprj2.py)；仅可映射的原生图元，封装内焊盘需人工处理 |
 | V3 `.epro2` 离线写回 | 离线已验证，桌面DRC待验证 | [实板逐工程结果](docs/field-fix.md)、[写回与回退机制](docs/fix.md)；副本重解析复检，原件保持不变，限安全且可映射动作 |
-| 旧版 `.epro` 有限离线副本写回 | 离线已验证，桌面DRC待验证 | [旧版写回机制与实板结果](docs/fix.md#任务-b旧版-epro-离线写回2026-12-05)、[本轮汇总](docs/field-fix.md)；仅 VIA 外径、STRING / 可见 ATTR 丝印尺寸与安全文字平移；无安全可写动作时不生成副本 |
+| 旧版 `.epro` 有限离线副本写回 | 离线已验证，桌面DRC待验证 | [旧版写回机制与实板结果](docs/fix.md#任务-b旧版-epro-离线写回2026-12-05)、[本轮汇总](docs/field-fix.md)；支持 VIA 外径、STRING / 可见 ATTR 丝印尺寸与安全文字平移，以及可映射 ELLIPSE/RECT/OVAL 的旧版 PAD 宽高标量写回；codex265 f2-02 落盘 **11→1**，无安全可写动作时不生成副本 |
 | `.eprj3` 整目录副本写回（`40d162c`） | 部分验证 | [写回测试](tests/test_writer_eprj3.py)：`test_eprj3_writeback_copies_folder_and_changes_only_target_scalars`、`test_fix_cli_dispatches_folder_project_writeback`；原件和其他文件不变，历史测试覆盖线宽/过孔外径；现另有[丝印尺寸/坐标回归](tests/test_fix_silk.py)，重解析复检；官方格式校验为客户端存在时的条件分支，桌面重开未完成 |
 | 增量安全闸门与结束时全板审计 | 已验证 | [增量测试](tests/test_fix_incremental.py)；外部样例缺失时对应测试会跳过 |
 | 8 个公开开源工程端到端检查、写回副本与复检 | 离线已验证，桌面DRC待验证 | [逐工程报告](docs/field-fix.md)、[安全闸门](docs/fix.md)：1402→472，accept-moves 后 469，两种模式新增均为 0，原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；本轮两种模式全部生成副本并独立复检；默认 916 项真实写回 |

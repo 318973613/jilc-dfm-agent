@@ -65,7 +65,7 @@ dfm-agent-mcp --root /absolute/project-inputs --output-dir /absolute/dfm-results
 直接展示 Markdown。可用 `pcb` 只比较指定板。该工具仅读取两个输入，不写报告或改动工程。
 
 自动修复后仍有剩余违规时，调用 `dfm_manual_guide` 生成给用户的人工清单：
-已有修复副本时传其路径；仅 dry-run 时传源工程并说明清单基于内存试算。
+已有修复副本时可传其路径，但 MCP 仍会再次内存试算，必须说明清单基于试算；要列出真实落盘剩余项则改用 CLI `guide --as-is`。仅 dry-run 时传源工程并说明清单基于内存试算。
 工具复用 CLI `dfm-agent guide`，不写回任何文件、不创建输出目录，也不接受 `output`。
 `pcb` 为名称或从 1 开始的序号字符串，省略时逐板生成；采用 guide 的自动层数 profile
 和默认工艺，支持 edge=cnc/vcut，不接受 profile/process 覆盖。`format` 默认 `json`，返回 `source`、`pcbs`、`total`；
@@ -91,6 +91,20 @@ dfm-agent report /absolute/board.eprj2 --profile 2layer --edge cnc -o /absolute/
 CLI `fix` 支持 `--profile` / `--edge`；与 MCP 使用相同规则配置。
 CLI 写输出没有 MCP 的目录限制和拒绝覆盖保护；先检查目标不存在，始终避免工程目录。
 CLI HTML 报告可能读取本地 BOM/库存快照；这些样例快照不代表实时库存。
+
+
+### FPC 对照与落盘清单（仅 CLI）
+
+- CLI `check/report/guide` 在 auto + standard 且有迹象时附 `profile_hint`，不自动改工艺；显式 `--profile-compare fpc` 对同一输入实际只读检查 FPC 1oz/0.5oz，保留新增、消失、保留与分级变化明细。guide 对照输入几何，默认人工清单仍基于修复试算；不能混用这两个计数。25 工程默认结果保持一致，仅首轮 02、06 出提示；叠层材料/厚度尚未进入模型，须核对编辑器叠层和订单，不能按告警最少者选铜厚。
+- `guide --as-is` 直接检查当前输入，不做修复试算，不与 `--accept-moves` 同用；`--writer-audit fix.json` 必须配合 `--as-is`，核对副本路径与 PCB 序号，仅附写回拒绝归因，告警来自 fresh check。共享封装存在未计划实例的拒绝必须保留，planner 的 applied 不等于落盘。
+- JSON 的 `hole_cards` / `copper_cards` 组织完整原始告警，保留 items、总数和分级。孔卡实测 186 张覆盖 391 条，半孔 80 张覆盖 160 条；半孔先确认订单半孔工艺、CNC 与保留侧铜，不建议向内移孔。铜卡实测 746 条组织为 101 张；排除 FPC 与大小写候选后的分析口径为 468 条 / 73 张，产品仍保留全部候选。集合数不代表修复数，编辑后重新生成。
+- `--profile-compare`、`--as-is`、`--writer-audit` 当前**仅 CLI**；MCP 未暴露对应参数，`dfm_check` / `dfm_manual_guide` 未接入 CLI `profile_hint` 展示适配器；`dfm_report_html` 复用报告渲染器，显式 auto 且有保留迹象时可显示自动提示，仍无显式对照参数。MCP 可返回卡片，但默认仍是内存试算清单。
+
+```bash
+dfm-agent check /absolute/board.eprj2 --profile-compare fpc
+dfm-agent guide /absolute/board-fixed.eprj2 --as-is --writer-audit /absolute/dfm-results/fix.json -o /absolute/dfm-results/guide.html
+dfm-agent guide /absolute/board-fixed.eprj2 --as-is --profile-compare fpc -o /absolute/dfm-results/compare.html
+```
 
 ### 覆盖、网络身份、推荐来源与半孔选项
 

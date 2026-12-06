@@ -66,7 +66,7 @@ CLI `guide` 支持 `--process-option castellated`，与 `check/fix/diff/report/t
 
 ## 孔/焊环联合处置卡
 
-`min_pth_annular_ring`、`drill_to_board_edge`、`pth_hole_spacing` 按同一孔合并为联合处置卡；孔距涉及的两孔及其关联告警合并在同一卡中。JSON 的 `items`、`total`、类别和严重度统计仍逐条计数，`hole_cards` 提供卡片、`coverage_count` 和完整 `items`；`hole_card_count` 是卡数，`hole_coverage_count` 是覆盖的原始告警数，两者不可混用。MD/HTML 每张卡只显示一次，卡内保留全部原始规则、尺寸、阈值、来源、近似限制和写回拒绝原因。
+`min_pth_annular_ring`、`drill_to_board_edge`、`pth_hole_spacing` 按共享孔关联成联合处置卡；孔距涉及的两孔及其关联告警合并在同一卡中。JSON 的 `items`、`total`、类别和严重度统计仍逐条计数，`hole_cards` 提供卡片、`coverage_count` 和完整 `items`；`hole_card_count` 是卡数，`hole_coverage_count` 是覆盖的原始告警数，两者不可混用。MD/HTML 每张卡只显示一次，卡内保留全部原始规则、尺寸、阈值、来源、近似限制和写回拒绝原因。
 
 卡片复用半孔检查器的候选识别，先复核孔中心/槽中脊、金属化和板框。半孔候选先核对模块接口、下单选择半孔工艺，再执行 `check <工程> --process-option castellated --edge cnc`；未确认工艺前保持孔位。候选卡不提供向板内移动建议，也不把专用复核当作放行；默认 check 告警和阈值不变。
 
@@ -101,3 +101,17 @@ Python 接口对应 `build_guide(board, as_is=True, writer_audit=<该PCB的fix�
 不保证跨几何修改稳定；不同工程须连同输入路径识别，编辑后重新建卡。
 共享对象集合不保证空间独立，也不代表已完成修复。对真实落盘结果使用 `guide <副本> --as-is`，
 不要用再次修复试算替代落盘检查。
+
+## 实测口径与 FPC 对照
+
+codex268 对 12 个含目标规则的历史工程 / 15 PCB 验证 **186 张孔卡覆盖 391 条**（焊环 224、孔边 96、孔距 71）；f3-05 为 **80 张半孔卡覆盖 160 条**。输入直接 check、原始 items 与卡内明细逐条对应，合卡不减少原告警。
+
+codex270 对 25 工程 / 31 PCB 的实际落盘副本使用 `as_is=True`，三类铜告警 **746 条组织为 101 张卡**。单独排除 FPC 与 54 条大小写候选后，重新关联为 **468 条 / 73 张卡**（极限级 273、推荐级 195）；这是分析口径，产品不会删除 FPC 或大小写候选。默认检查仍为首轮 472、第二轮 319、第三轮 620，共 1411 条。
+
+CLI `guide` 支持 `profile_hint` 和 `--profile-compare fpc`，对照同一输入 PCB 的 FPC 1oz/0.5oz 真实只读 check，完整列出新增、消失、保留与分级变化；默认清单仍按原工艺生成。对照输入几何与默认 guide 的修复试算几何须分别理解，不把对照减数视为已落盘修复。25 工程默认结果不变，仅首轮 02、06 出现提示。叠层、铜厚和订单须人工确认，详见[规则与证据](rules.md#fpc-工艺只读对照codex267)。
+
+```bash
+dfm-agent guide fixed.epro2 --as-is --profile-compare fpc -o input-compare.html
+```
+
+`--as-is`、`--writer-audit`、`--profile-compare` 当前**仅 CLI**；MCP `dfm_manual_guide` 未暴露这三个参数，仍生成内存试算后的清单。MCP 可返回联合卡数据，但不能据此称已支持落盘清单模式。
