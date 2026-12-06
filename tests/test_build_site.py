@@ -10,6 +10,21 @@ from scripts import build_site as builder
 from scripts.build_site import build_site
 
 
+def test_field_fix_card_accepts_measured_actions_resolving_multiple_findings(tmp_path):
+    report = tmp_path / "field-fix.md"
+    report.write_text(
+        "本次 1 个工程违规总数：修前 406 → 修后 48。\n"
+        "成功写回并经副本复检确认消除目标违规的动作共 357 项。\n"
+        "原文件 SHA-256 不变：1/1，原文件全部不变。\n"
+        "主要剩余人工类别：`min_clearance`。\n",
+        encoding="utf-8",
+    )
+    card = builder._field_fix_card(report)
+    assert 'id="field-fix"' in card
+    assert "406 → 48" in card
+    assert "<strong>357</strong> 项自动修复" in card
+
+
 def test_build_site_contains_expected_artifacts(tmp_path):
     site = build_site(tmp_path / "site")
     expected = {

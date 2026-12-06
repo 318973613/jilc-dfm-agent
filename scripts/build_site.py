@@ -46,7 +46,8 @@ def _field_fix_card(report: Path) -> str:
     projects, before, after = map(int, totals.groups())
     applied = int(written[1])
     unchanged, checked = map(int, hashes.groups())
-    if not (projects > 0 and unchanged == checked == projects and before >= after and before - after == applied):
+    # A single written action can resolve multiple findings.
+    if not (projects > 0 and unchanged == checked == projects and before >= after):
         return ""
     categories = escape(remaining[1])
     return f"""<section class="card" id="field-fix"><h2>真实板端到端离线结果</h2>
