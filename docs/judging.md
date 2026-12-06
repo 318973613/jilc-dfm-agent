@@ -133,11 +133,13 @@ MCP `dfm_fix_plan` 始终只做内存试算；写回副本可走 `dfm_fix_apply_
 
 ## 模型复现与证据边界
 
+[版本对比与人工清单真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol_diff_guide.md)：2026-12-06，Codex CLI 0.174.0 + gpt-6.1-sol 真实调用 `dfm_check` → `dfm_fix_apply_copy` → `dfm_diff` → `dfm_manual_guide`，初检 4 项、副本 4→2、已解决 2 / 新增 0 / 仍存在 2，桌面 DRC 未执行。
+
 按 [MCP 接入](mcp.md)配置宿主后，使用有对应权限的模型，仅调用 `dfm_check` 与 `dfm_fix_plan` 读取仓库 bad_board 夹具，参数固定为 `profile=2layer, edge=cnc`，核对 [真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol.md)中的 6→5 结果。存档时间 2026-12-05 02:08 CST 即 2026-12-04 18:08 UTC，本次未重跑模型。
 
 四家国产厂商后续应固定同一提交、同一夹具，按 [Agent 说明](agent.md)带 key 运行，保存厂商、模型 ID/版本、真实工具回执与离线规则比对；mock、配置预设和离线模板不计真实厂商实测。
 
-新增[真实副本写回存档](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)：Codex + gpt-6.1-sol 经 MCP `dfm_check` → `dfm_fix_apply_copy` → `dfm_check`，合成 EPRJ3 违规 4→2，线宽与过孔外径两项修改及离线复检一致；路径错误及重试已保留。两份存档属同一模型厂商，不能计为多厂商兼容；`desktop_verified=false`，桌面原生 DRC 仍待桌面验证，本次文档核对未重跑模型。
+新增[真实副本写回存档](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)：Codex + gpt-6.1-sol 经 MCP `dfm_check` → `dfm_fix_apply_copy` → `dfm_check`，合成 EPRJ3 违规 4→2，线宽与过孔外径两项修改及离线复检一致；路径错误及重试已保留。这些存档属同一模型厂商，不能计为多厂商兼容；`desktop_verified=false`，桌面原生 DRC 仍待桌面验证，本次文档核对未重跑模型。
 
 ## 3 分钟体验路径
 
@@ -209,7 +211,7 @@ python -m dfm_agent try --format eprj3 -o /tmp/x
 | EPRJ3 一键体验（`28ebd84`） | 已验证 | [体验测试](../tests/test_quickstart_eprj3.py)；本机运行 `try --format eprj3` 为 4→2，限原创合成工程，非真实工程全面兼容 |
 | 中文解说稿与本地配音混音（`2c7bf36`） | 部分验证 | [解说稿](../demo/narration.json)、[生成器](../scripts/demo/make_demo.py)支持 `--voiceover-dir`；本次未生成配音成片，桌面实录与发布仍待完成 |
 | 十类变异基准与静态检查（`c315d12`、`b291406`） | 已验证 | [基准结果](../benchmarks/results.json)、[基准测试](../tests/test_benchmark.py)、[ruff 配置](../pyproject.toml)；标注范围内指标不代表真实全板准确率 |
-| MCP 六工具与官方格式 skill 联用说明（`21d6cdd`、`5dde051`） | 部分验证 | [MCP 测试](../tests/test_mcp_server.py)、[真实 Codex + gpt-6.1-sol 写副本](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[联用说明](../docs/mcp.md)；`dfm_fix_apply_copy` 4→2 与离线一致，完整桌面链路未验证 |
+| MCP 8 个工具与官方格式 skill 联用说明（`21d6cdd`、`5dde051`） | 部分验证 | [MCP 测试](../tests/test_mcp_server.py)、[真实 Codex + gpt-6.1-sol 写副本](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[联用说明](../docs/mcp.md)；`dfm_fix_apply_copy` 4→2 与离线一致，完整桌面链路未验证 |
 | `dfm-agent rules` 规则目录与中文帮助（`d1ce84b`） | 已验证 | [规则 CLI 测试](../tests/test_cli_rules.py)、[命令实现](../dfm_agent/cli.py)、[规则说明](../docs/rules.md)；列出阈值、来源、核实状态及修复能力 |
 | `check --format sarif` 输出（`1d38711`） | 已验证 | [SARIF 测试](../tests/test_sarif.py)、[序列化实现](../dfm_agent/sarif.py)、[CI 接入说明](../docs/ci-integration.md)；输出 SARIF 2.1.0 |
 | 本仓库 DFM SARIF 上传 Code Scanning（`46137b7`） | 已验证 | [工作流](../.github/workflows/dfm-sarif.yml)、[提交 46137b7 的成功运行](https://github.com/318973613/jilc-dfm-agent/actions/runs/47474097829)；运行名 `DFM SARIF demo`，结论 success |
@@ -424,7 +426,7 @@ dfm-agent agent tests/fixtures/bad_board.json '检查工程并报告人工处理
 
 ## MCP 服务器与 skill/
 
-安装后可用 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动标准库 stdio 服务器，无需桌面客户端或模型密钥。历史配置提供五个工具（当前另有 `dfm_fix_apply_copy`，共六个）：`dfm_stats`、`dfm_check`、`dfm_fix_plan`、`dfm_render_svg`、`dfm_report_html`；`dfm_fix_plan` 仅在内存中试算，报告只新增文件，拒绝覆盖工程或已有输出。协议固定兼容 MCP `2025-11-25`，客户端须支持该版本。
+安装后可用 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动标准库 stdio 服务器，无需桌面客户端或模型密钥。当前共 8 个工具：`dfm_stats`、`dfm_check`、`dfm_fix_plan`、`dfm_fix_apply_copy`、`dfm_manual_guide`、`dfm_render_svg`、`dfm_report_html` 及新增的只读 `dfm_diff`；`dfm_fix_plan` 仅在内存中试算，报告只新增文件，拒绝覆盖工程或已有输出。协议固定兼容 MCP `2025-11-25`，客户端须支持该版本。
 
 以下每个客户端各一行配置；将 `/absolute/...` 换成实际绝对路径，脚本须已安装在指定虚拟环境中：
 

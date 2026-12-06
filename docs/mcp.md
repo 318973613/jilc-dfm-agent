@@ -42,11 +42,11 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 
 ## 工具与参数
 
-所有工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
+共 8 个工具，新增 `dfm_diff` 为只读版本对比。除 `dfm_diff` 使用 `old_project`、`new_project` 外，其余工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
 `dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能说成违规必改。
 `profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
-除 `dfm_stats`、`dfm_manual_guide` 外，其他工具均接受这两个参数。
+除 `dfm_stats`、`dfm_manual_guide`、`dfm_diff` 外，其他工具均接受这两个参数。
 
 | 工具 | 额外参数 | 返回 |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ claude mcp list
 }
 ```
 
-保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看八个工具。
+保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看 8 个工具。
 Windows JSON 可用 `C:/...` 路径；若用反斜杠须写成 `C:\\...`。
 
 ## 调用示例与技能安装
@@ -300,6 +300,8 @@ python -m pytest -q
 Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，实际接入仍需本机连通验证。
 
 ## 真实端到端记录：Codex 使用 MCP 修复 EPRJ3 副本
+
+[版本对比与人工清单真实记录](../samples/mcp_e2e/codex_gpt-6.1-sol_diff_guide.md)：2026-12-06，Codex CLI 0.174.0 + gpt-6.1-sol 真实调用 `dfm_check` → `dfm_fix_apply_copy` → `dfm_diff` → `dfm_manual_guide`，初检 4 项、副本 4→2、已解决 2 / 新增 0 / 仍存在 2，桌面 DRC 未执行。
 
 2026-12-05 使用 Codex CLI 0.174.0、gpt-6.1-sol 实际运行嵌套 codex exec；复用 Codex 正常配置，仅通过 -c 覆盖 mcp_servers.dfm.command=python 与 mcp_servers.dfm.args，启动 python -m dfm_agent.mcp_server --root /tmp --output-dir /tmp/mcpdemo-mcp-results。运行未读取、记录或输出密钥。完整模型回复与调用摘要见样例 [codex_gpt-6.1-sol_fix_copy.md](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)。
 

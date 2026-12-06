@@ -156,7 +156,7 @@ Windows 可用 `.venv\Scripts\Activate.ps1` 激活环境。安装后 `dfm-agent`
 
 ## MCP 服务器与 skill/
 
-安装后以 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动 stdio 服务器。六工具包括检查、规划、渲染、报告及 `dfm_fix_apply_copy`；默认试算，写回须显式调用副本工具。
+安装后以 `dfm-agent-mcp` 或 `python -m dfm_agent.mcp_server` 启动 stdio 服务器。共 8 个工具，包括检查、规划、渲染、报告、`dfm_fix_apply_copy`、`dfm_manual_guide` 及新增的只读 `dfm_diff`；默认试算，写回须显式调用副本工具。
 
 [接入文档](docs/mcp.md)提供 Codex / Claude Code / Cursor 配置、路径权限和排错；[独立技能](skill/SKILL.md)提供交互流程。历史配置与验证边界保存在[评审存档](docs/judging.md#mcp-服务器与-skill)。
 
@@ -275,6 +275,8 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 
 已存档 Codex CLI + gpt-6.1-sol 的 MCP 试算与合成 EPRJ3 副本写回结果，见[模型证据](docs/judging.md#模型复现与证据边界)。同一模型厂商不计多厂商兼容；四家官方端点预设与 mock 不计带密钥实测。
 
+[版本对比与人工清单真实记录](samples/mcp_e2e/codex_gpt-6.1-sol_diff_guide.md)：2026-12-06，Codex CLI 0.174.0 + gpt-6.1-sol 真实调用 `dfm_check` → `dfm_fix_apply_copy` → `dfm_diff` → `dfm_manual_guide`，初检 4 项、副本 4→2、已解决 2 / 新增 0 / 仍存在 2，桌面 DRC 未执行。
+
 `agent --backend codex-cli`、vendor 配置、离线降级与历史链路限制见[Agent 文档](docs/agent.md)及[历史说明](docs/judging.md#模型兼容)。至少两家模型实测仍待外部 key，桌面原生 DRC 仍待验证。
 
 ## 目标验收表
@@ -317,7 +319,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | BOM 提取与本地快照检查 | 已验证 | [BOM 测试](tests/test_bom.py)、[演示快照](data/jlc_parts_snapshot.csv)；非实时库存或报价 |
 | 中文 Agent、离线模板和模型工具循环 | 已验证 | [Agent 测试](tests/test_agent.py)；本地 HTTP mock / Fake，不代表真实厂商兼容 |
 | SVG、HTML 与修复前后对比（`ef4eca7`） | 已验证 | [预览测试](tests/test_render.py)、[test_report_fixed_compares_persisted_values_and_rechecks](tests/test_report_html.py)；独立复检、前后值、并排板图，非手机实机验证 |
-| MCP stdio 六工具与路径约束 | 已验证 | [MCP 子进程测试](tests/test_mcp_server.py)；含 `dfm_fix_apply_copy`，握手、调用、拒绝覆盖 |
+| MCP stdio 8 个工具与路径约束 | 已验证 | [MCP 子进程测试](tests/test_mcp_server.py)；含 `dfm_fix_apply_copy` 与只读 `dfm_diff`，握手、调用、拒绝覆盖 |
 | Codex CLI + gpt-6.1-sol 经 MCP 真实调用 | 已验证 | [历史试算 6→5](samples/mcp_e2e/codex_gpt-6.1-sol.md)、[真实写副本 4→2](samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)、[`agent --backend codex-cli` 实跑 4→2](samples/agent_codex_cli/codex_gpt-6.1-sol.md)；`dfm_fix_apply_copy` 实际修改线宽/过孔外径，MCP 复检与离线 CLI 一致；限合成 EPRJ3，同一模型厂商，未固定后端快照，本次未重跑模型，桌面原生 DRC 待桌面验证 |
 | skill 官方格式对齐与两个官方技能联用（`21d6cdd`） | 部分验证 | [skill/SKILL.md](skill/SKILL.md)、[MCP 文档](docs/mcp.md)；文档已列联用流程，未证明完整桌面执行成功 |
 | Claude Code / Cursor 接入与 skill 桌面联动 | 待桌面验证 | [接入配置](docs/mcp.md)、[技能文件](skill/SKILL.md)；真实宿主未验证 |
