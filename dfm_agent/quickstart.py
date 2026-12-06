@@ -294,6 +294,8 @@ def run_quickstart(output="out", project_format="eprj2"):
         "check_after.json",
         "demo_fixed.svg",
         "report.html",
+        "diff.json",
+        "diff.md",
         "summary.json",
     )
     # Never overwrite projects or results from a previous run accidentally.
@@ -333,6 +335,7 @@ def run_quickstart(output="out", project_format="eprj2"):
         ["render", fixed, "--check", directory / "check_after.json", "-o", directory / "demo_fixed.svg"],
     )
     command("[7/7] report：生成中文 HTML 报告", ["report", source, "--fixed", fixed, "-o", directory / "report.html"])
+    diff_counts = json.loads((directory / "diff.json").read_text(encoding="utf-8"))["counts"]
     unchanged = _project_hash(source) == original_hash
     if not unchanged:
         raise RuntimeError("原始演示工程发生变化")
@@ -343,6 +346,9 @@ def run_quickstart(output="out", project_format="eprj2"):
         "format": project_format,
         "original_unchanged": unchanged,
         "original_sha256": original_hash,
+        "diff_resolved": diff_counts["resolved"],
+        "diff_added": diff_counts["added"],
+        "diff_persisting": diff_counts["persisting"],
     }
     if summary["violations_after"] >= summary["violations_before"]:
         raise RuntimeError("演示修复未减少违规，请检查规则配置")

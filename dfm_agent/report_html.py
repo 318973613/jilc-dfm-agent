@@ -685,6 +685,44 @@ def _comparison_html(board, fixed, report, profile, edge, process):
     )
 
 
+def _try_version_diff(source, fixed):
+    """Return the two demo revisions for a try report, if this is one."""
+    source_path = Path(source)
+    if fixed is not None and not isinstance(fixed, Board):
+        fixed_path = Path(fixed)
+        if (source_path.stem, fixed_path.stem) == ("demo", "demo_fixed"):
+            return source_path, fixed_path
+    if fixed is None and source_path.stem == "demo_fixed":
+        original = source_path.with_name(f"demo{source_path.suffix}")
+        if original.exists():
+            return original, source_path
+    return None
+
+
+def _version_diff_html(diff_report):
+    counts = diff_report["counts"]
+    rows = []
+    for rule, summary in diff_report["by_rule"].items():
+        rows.append(
+            f'<tr data-rule="{_e(rule)}"><td>{_e(RULE_NAMES.get(rule, rule))}'
+            f'<br><small>{_e(rule)}</small></td><td>{summary["resolved"]}</td>'
+            f'<td>{summary["added"]}</td><td>{summary["persisting"]}</td></tr>'
+        )
+    if not rows:
+        rows.append('<tr><td>无</td><td>0</td><td>0</td><td>0</td></tr>')
+    return (
+        '<section id="version-diff"><h2>版本对比</h2>'
+        '<div class="hero-metrics version-diff-metrics">'
+        f'<div class="metric"><span>已解决</span><strong>{counts["resolved"]}</strong></div>'
+        f'<div class="metric"><span>新增</span><strong>{counts["added"]}</strong></div>'
+        f'<div class="metric"><span>仍存在</span><strong>{counts["persisting"]}</strong></div></div>'
+        '<div class="table-wrap"><table><thead><tr><th>规则</th><th>已解决</th>'
+        '<th>新增</th><th>仍存在</th></tr></thead><tbody>'
+        + "".join(rows)
+        + '</tbody></table></div></section>'
+    )
+
+
 def create_report(
     board: Board,
     source,
@@ -706,6 +744,17 @@ def create_report(
     report = check(board, profile=profile, edge=edge, process=process, heuristics=True)
     fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
     comparison = _comparison_html(board, fixed_board, report, profile, edge, process) if fixed_board is not None else ""
+    version_paths = _try_version_diff(source, fixed)
+    version_diff_html = ""
+    if version_paths is not None:
+        from dfm_agent.diff import compare as compare_versions
+        from dfm_agent.diff import render as render_diff
+
+        diff_report = compare_versions(*version_paths)
+        version_diff_html = _version_diff_html(diff_report)
+        output_path = Path(output)
+        (output_path.parent / "diff.json").write_text(render_diff(diff_report, "json"), encoding="utf-8")
+        (output_path.parent / "diff.md").write_text(render_diff(diff_report, "md"), encoding="utf-8")
     result_summary, results_html = "", ""
     if fix_result is None:
         fix_plan = plan(board, profile=profile, edge=edge, process=process, max_auto_actions=max_auto_fix, _report=report)
@@ -812,6 +861,7 @@ def create_report(
 {heuristics_html}
 {plan_html}
 {comparison}
+{version_diff_html}
 {guide_html}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}{_sources_html(report)}
 <footer>由 dfm-agent 本地生成。检查结论受输入几何与规则覆盖范围限制，不等同于原生 DRC 或制造验收。</footer></main><script type="text/javascript">
