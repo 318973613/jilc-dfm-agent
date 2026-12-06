@@ -247,8 +247,9 @@ def _text_summary(command, result):
             f"低于极限 {sum(v.get('tier') == 'below_limit' for v in findings)} 条 / "
             f"低于推荐 {sum(v.get('tier') == 'below_recommended' for v in findings)} 条",
         ]
-        if not result["coverage"]["complete"]:
-            lines.append(f"覆盖不完整：{result['coverage']['unsupported']}；请用编辑器 DRC 复核")
+        coverage = result.get("coverage") or {}
+        if coverage and not coverage.get("complete", True):
+            lines.append(f"覆盖不完整：{coverage.get('unsupported')}；请用编辑器 DRC 复核")
         if result.get("layer_notice"):
             lines.append(result["layer_notice"])
         for item in findings[:limit]:
