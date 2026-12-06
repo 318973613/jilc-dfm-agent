@@ -16,11 +16,24 @@ from tempfile import TemporaryDirectory
 from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
 from dfm_agent.render import RULE_NAMES, render_svg
-from dfm_agent.rules.engine import check
+from dfm_agent.report_coverage import aggregate_coverage, coverage_status
+from dfm_agent.report_coverage import check_with_coverage as check
 
 
 def _e(value):
     return escape(str(value), quote=True)
+
+
+def _coverage_html(coverage):
+    if coverage["complete"]:
+        return ""
+    return (
+        '<aside role="alert" style="border:3px solid #a12222;padding:18px;background:#fff3d6;color:#711">'
+        '<strong>覆盖不完整</strong>：存在未纳入几何检查的图元；零违规不代表完整通过。'
+        f'<p>未覆盖类型及数量：{_e(json.dumps(coverage["unsupported"], ensure_ascii=False))}</p>'
+        f'<p>可能受影响规则：{_e(", ".join(coverage["affected_rules"]))}</p>'
+        '<p>请使用编辑器 DRC 复核。</p></aside>'
+    )
 
 
 def _mm(value):
@@ -742,6 +755,8 @@ def create_report(
         fix_result = _read_fix_result(fix_result)
         profile = profile or fix_result.get("profile")
     report = check(board, profile=profile, edge=edge, process=process, heuristics=True)
+    if "coverage" not in report:
+        report["coverage"] = coverage_status(board, report, heuristics=True)
     fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
     comparison = _comparison_html(board, fixed_board, report, profile, edge, process) if fixed_board is not None else ""
     version_paths = _try_version_diff(source, fixed)
@@ -854,7 +869,7 @@ def create_report(
 .fix-summary{{overflow-wrap:anywhere}}.badge.written{{color:var(--accent)}}.badge.rolled_back{{color:var(--bad)}}.badge.manual_review{{color:var(--warn)}}.fix-results td:last-child{{overflow-wrap:anywhere;min-width:250px}}
 @media print{{.fix-results tr[hidden]{{display:table-row!important}}}}
 .manual-guide .guide-content{{padding:16px;overflow-wrap:anywhere}}.manual-guide li{{padding:5px 0}}
-</style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{result_summary}{hero}{overview}</header>
+</style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{_coverage_html(report["coverage"])}{result_summary}{hero}{overview}</header>
 {results_html}
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section class="findings"><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
@@ -936,6 +951,9 @@ def create_multi_report(
         return create_report(
             boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed, fix_result, source_sha256
         )
+    coverage = aggregate_coverage(
+        check(b, profile=profile, edge=edge, process=process, heuristics=True)["coverage"] for b in boards
+    )
     results = [None] * len(boards)
     if fix_result is not None:
         if isinstance(fix_result, (str, Path)):
@@ -996,7 +1014,7 @@ def create_multi_report(
         r"<main>.*?</main>",
         lambda _: (
             f"<main><header><h1>DFM 检查报告 · {_e(source_name)}</h1>"
-            f'<p class="muted">来源：{_e(source_name)} · 共 {len(boards)} 块 PCB；以下按板分节显示。</p></header>'
+            f'<p class="muted">来源：{_e(source_name)} · 共 {len(boards)} 块 PCB；以下按板分节显示。</p>{_coverage_html(coverage)}</header>'
             + "".join(body)
             + "</main>"
         ),

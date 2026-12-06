@@ -202,6 +202,8 @@ python -m pytest -q -rs
 
 需要可分享的单文件中文报告时运行 `dfm-agent report tests/fixtures/bad_board.json --profile 2layer --edge cnc -o report.html`；报告内嵌响应式样式和 SVG 板图，并列出检查结果与修复闸门。追加 `--agent` 可加入中文解读，无密钥时使用明确标记的离线模板。详见 [HTML 报告说明](docs/report.md)。
 
+`check` JSON 新增 `coverage: {complete, unsupported, affected_rules}`；多 PCB 的每个 `pcbs[].check` 与顶层汇总均提供该字段。`unsupported` 按类型计数；未知几何保守标记本次启用的规则可能受影响（不受 `--tier` 筛选影响）。`complete=true` 仅表示未记录遗漏图元，不保证几何精度或可生产；零违规也须结合覆盖状态判断。`check --strict-coverage` 在覆盖不完整时返回 **1**，默认退出码保持兼容。SARIF 的 properties 与 warning notification、HTML 的“覆盖不完整”提示、MCP `dfm_check` 均携带相应信息。详见[报告说明](docs/report.md)。
+
 `check`、`fix`、`agent`、`report` 支持 `--profile auto|2layer|4layer|6layer`（默认 `auto`）和 `--edge cnc|vcut`（默认 cnc）。自动模式合并工程层设置与实际铜对象使用的铜层，逐板选档：≤2 层用 `2layer`，3–4 层用 `4layer`，≥5 层用 `6layer`；超过 6 层需按实际叠层复核，无法识别层数时使用双层档。显式指定档位优先于自动检测；旧 `--layers` 默认值不会强制自动模式使用双层档。检查与 CLI 修复试算共用所选阈值，JSON 记录 `profile`、`profile_source` 和 `detected_copper_layer_count`。详见[规则说明](docs/rules.md)。
 
 默认规则文件 [jlc_default.json](dfm_agent/rules/jlc_default.json) 共 20 条配置：19 条参与默认检查，另 1 条 `acute_trace_angle` 默认关闭，通过 `dfm-agent check <工程路径> --heuristics` 启用。运行时板框几何错误 `outside_board` 不在这 20 条配置中。旧引擎把 45° 折线误报为锐角的判定已移除；可选锐角筛查结果单列在 `heuristics`，不计入 `violations` 或违规总数。8 个工程、10 块 PCB 实测命中 **211→7→5**；[逐条复核](docs/field-test.md#改进后锐角结果8-个原始工程包重跑)保留中间 7 条记录，后续默认 0.01° 容差与重叠铜带过滤排除其中 2 条误报，本机只读重跑合计 5 条。HTML 报告单列“启发式提示（非制造违规）”及角度/筛查阈值，SVG 标顶点；几何命中须人工复核，不能视为已确认的制造缺陷。

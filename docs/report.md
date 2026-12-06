@@ -131,3 +131,13 @@ create_report(parse(source), source, "fix_result.html",
 `tests/test_report_html_fix.py` 夹具调用仓库 `quickstart.generate_demo` 合成原创 EPRJ2，
 实际执行 `python -m dfm_agent fix --apply` 并将 stdout 保存为 JSON 后传入报告。
 额外基于该结果模拟回滚、写回转人工和证据缺失，确保不会误报成功。
+
+## 检查覆盖完整性
+
+`check` JSON 的 `coverage` 包含 `complete`（布尔值）、`unsupported`（未覆盖图元类型到数量的映射）与 `affected_rules`（可能受影响的规则 ID）。多 PCB 在 `pcbs[].check.coverage` 逐板返回，顶层 `coverage` 汇总计数、规则并集及完整性（所有板完整才为 true）；`--pcb` 仅统计选中的板。
+
+来源是解析器的 `unknown_primitives`，以及仅计数、未建模的传统丝印 `IMAGE`；已忽略的元数据不计入。未知图元缺少可靠的层与几何用途信息，因此保守列出所选工艺档位与规则文件中的启用规则（板边规则启用时包括运行时 `outside_board`；锐角仅在启用 heuristics 时列出），并不表示这些规则已发现违规。`--tier limit` 不改变覆盖状态。`complete=true` 仅表示没有记录到这些遗漏，不代表字形、槽孔等近似模型具有完整精度，也不是制造通过结论。
+
+HTML 在报告顶部以醒目“覆盖不完整”提示展示计数与规则；多板同时显示总提示与对应板提示。SARIF 在顶层 `properties.coverage` 保留汇总，每个 run 的 `properties.coverage` 保留逐板状态；不完整的 run 在 `invocations[].toolExecutionNotifications` 输出 warning（descriptor ID `incomplete-coverage`），并在 notification properties 中带同一 coverage；未覆盖不伪造制造违规，results 可仍为空。
+
+默认 `check` 成功完成时仍返回 0。CI 可执行 `dfm-agent check <工程> --strict-coverage --format json`：任意选中 PCB 覆盖不完整时返回 1，且仍完整输出所选格式的结果；完整覆盖时退出行为不变。

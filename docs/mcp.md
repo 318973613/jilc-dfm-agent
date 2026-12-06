@@ -370,3 +370,7 @@ Agent 工作流：**先展示建议 → 等待用户明确确认 → 再调用�
 
 两份副本均再经 MCP `dfm_check` 核对；原工程 SHA-256 始终不变。
 `tests/test_mcp_accept_moves.py` 另覆盖 EPRJ2/EPRJ3、false、空列表、按 ID 接受和非法参数。
+
+### dfm_check 覆盖状态
+
+`dfm_check` 在结构化结果及文本 JSON 中透传 `coverage: {complete, unsupported, affected_rules}`。多 PCB 返回 `pcbs[].check.coverage` 及顶层汇总，不对不同板的合并几何运行检查；原有单板结构保持不变。`tier=limit` 仅筛选违规，不筛选覆盖状态。覆盖不完整属于检查结果，工具调用仍成功；消费方应主动检查 `coverage.complete`，不能将 `violations: []` 解释为完整通过。字段语义及 SARIF/HTML 表示见[报告说明](report.md#检查覆盖完整性)。

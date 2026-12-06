@@ -45,7 +45,7 @@ def output(*args):
 def test_multi_pcb_groups_independent_results(project, command):
     original = project.read_bytes()
     grouped = json.loads(output(command, project))
-    assert set(grouped) == {"pcbs"}
+    assert set(grouped) == ({"pcbs", "coverage"} if command == "check" else {"pcbs"})
     assert [p["name"] for p in grouped["pcbs"]] == ["电源", "控制"]
     a, b = [p["check"] for p in grouped["pcbs"]]
     if command == "stats":

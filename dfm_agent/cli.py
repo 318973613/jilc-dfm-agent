@@ -6,7 +6,9 @@ from dfm_agent.fix import apply_plan, plan
 from dfm_agent.models import Board
 from dfm_agent.parser import parse as _parse_project
 from dfm_agent.parser import parse_all as _parse_project_all
-from dfm_agent.rules.engine import check, load_rules, resolve_profile
+from dfm_agent.report_coverage import aggregate_coverage
+from dfm_agent.report_coverage import check_with_coverage as check
+from dfm_agent.rules.engine import load_rules, resolve_profile
 from dfm_agent.rules.profile_hint import fpc_hint
 
 _RULE_NAMES = {
@@ -190,6 +192,8 @@ def _grouped_results(boards, values):
     if len(boards) == 1:
         return values[0]
     return {
+        **({"coverage": aggregate_coverage(v["coverage"] for v in values)}
+           if all("coverage" in v for v in values) else {}),
         "pcbs": [
             {"name": _pcb_label(board, boards), "check": value} for board, value in zip(boards, values, strict=False)
         ]
@@ -243,6 +247,8 @@ def _text_summary(command, result):
             f"低于极限 {sum(v.get('tier') == 'below_limit' for v in findings)} 条 / "
             f"低于推荐 {sum(v.get('tier') == 'below_recommended' for v in findings)} 条",
         ]
+        if not result["coverage"]["complete"]:
+            lines.append(f"覆盖不完整：{result['coverage']['unsupported']}；请用编辑器 DRC 复核")
         if result.get("layer_notice"):
             lines.append(result["layer_notice"])
         for item in findings[:limit]:
@@ -374,6 +380,7 @@ def _main():
     p_check = sub.add_parser("check", help="按工艺规则离线检查工程并输出违规")
     p_check.add_argument("project")
     p_check.add_argument("--pcb", help="按板名或从 1 开始的序号选择 PCB")
+    p_check.add_argument("--strict-coverage", action="store_true", help="覆盖不完整时返回退出码 1")
     p_check.add_argument("--rules")
     p_check.add_argument("--tier", choices=["all", "limit"], default="all", help="筛选档位；limit 仅显示低于加工极限项")
     p_check.add_argument("--layers", type=int, default=2)
@@ -630,6 +637,7 @@ def _main():
                 force=args.force,
             )
         result = _grouped_results(boards, values)
+    incomplete = args.command == "check" and not result.get("coverage", {}).get("complete", True)
     result = _display_values(result)
     if args.command == "check" and args.format == "sarif":
         from dfm_agent.sarif import to_sarif
@@ -646,6 +654,9 @@ def _main():
             print(_text_summary(args.command, result))
     else:
         print(json.dumps(result, ensure_ascii=False, indent=2))
+
+    if incomplete and args.strict_coverage:
+        raise SystemExit(1)
 
 
 def main():

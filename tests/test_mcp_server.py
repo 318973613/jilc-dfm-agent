@@ -178,6 +178,7 @@ def test_initialize_list_check_bad_board(session):
         tier: sum(v["tier"] == tier for v in expected["violations"])
         for tier in ("below_limit", "below_recommended")
     }
+    expected["coverage"] = {"complete": True, "unsupported": {}, "affected_rules": []}
     assert result == expected
     assert result["units"] == "mm"
     findings = {v["rule_id"]: v for v in result["violations"]}

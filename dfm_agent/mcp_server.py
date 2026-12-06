@@ -19,7 +19,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from dfm_agent.cli import stats
+from dfm_agent.cli import _grouped_results, stats
 from dfm_agent.diff import compare as compare_projects
 from dfm_agent.diff import render as render_diff
 from dfm_agent.fix import apply_plan, plan
@@ -29,8 +29,8 @@ from dfm_agent.models import Board
 from dfm_agent.parser import parse, parse_all
 from dfm_agent.parser.common import select_boards
 from dfm_agent.render import render_svg
+from dfm_agent.report_coverage import check_with_coverage as check
 from dfm_agent.report_html import create_report
-from dfm_agent.rules.engine import check
 from dfm_agent.writer import write_applied_actions
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -117,7 +117,8 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
 
 TOOLS = [
     _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
-    _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
+    _tool("dfm_check", "Offline deterministic DFM check with coverage status; findings and incomplete coverage "
+          "are check results, not tool errors. Multi-PCB results include per-board and aggregate coverage."),
     _tool(
         "dfm_diff",
         "Read-only comparison of two project revisions. Use after a board change to see what improved "
@@ -379,21 +380,25 @@ class Server:
                 data = self.fix_apply_copy(
                     project, args["output"], options, accept_moves=args.get("accept_moves", False)
                 )
-            else:
+            elif name != "dfm_check":
                 board = Board.from_json(project) if project.suffix.lower() == ".json" else parse(project)
             if name in ("dfm_fix_apply_copy", "dfm_manual_guide"):
                 pass
             elif name == "dfm_stats":
                 data = stats(board)
             elif name == "dfm_check":
-                data = check(board, **options)
-                counts = {
-                    tier: sum(v.get("tier") == tier for v in data["violations"])
-                    for tier in ("below_limit", "below_recommended")
-                }
-                data["tier_counts"] = counts
-                if args.get("tier", "all") == "limit":
-                    data["violations"] = [v for v in data["violations"] if v.get("tier") == "below_limit"]
+                boards = [Board.from_json(project)] if project.suffix.lower() == ".json" else parse_all(project)
+                checks = []
+                for board in boards:
+                    checked = check(board, **options)
+                    checked["tier_counts"] = {
+                        tier: sum(v.get("tier") == tier for v in checked["violations"])
+                        for tier in ("below_limit", "below_recommended")
+                    }
+                    if args.get("tier", "all") == "limit":
+                        checked["violations"] = [v for v in checked["violations"] if v.get("tier") == "below_limit"]
+                    checks.append(checked)
+                data = _grouped_results(boards, checks)
             elif name == "dfm_fix_plan":
                 fix_plan = plan(board, **options)
                 _, verification = apply_plan(board, fix_plan, **options)

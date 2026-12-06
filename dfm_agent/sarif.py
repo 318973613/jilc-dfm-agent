@@ -78,15 +78,33 @@ def to_sarif(report, project, rules_path=None):
                     "properties": dict(finding),
                 }
             )
+        coverage = checked.get("coverage")
+        invocations = []
+        if coverage is not None:
+            invocations.append({
+                "executionSuccessful": True,
+                "toolExecutionNotifications": [] if coverage["complete"] else [{
+                    "descriptor": {"id": "incomplete-coverage"},
+                    "level": "warning",
+                    "message": {"text": (
+                        "覆盖不完整：存在未纳入几何检查的图元；"
+                        "零违规不代表完整通过，请用编辑器 DRC 复核。"
+                    )},
+                    "properties": {"coverage": coverage},
+                }],
+            })
         runs.append(
             {
                 "tool": {"driver": {"name": "dfm-agent", "rules": list(descriptors.values())}},
                 "results": results,
-                "properties": {"pcb": entry["name"], "profile": checked["profile"], "process": checked["process"]},
+                **({"invocations": invocations} if invocations else {}),
+                "properties": {"pcb": entry["name"], "profile": checked["profile"], "process": checked["process"],
+                               **({"coverage": coverage} if coverage is not None else {})},
             }
         )
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
         "runs": runs,
+        **({"properties": {"coverage": report["coverage"]}} if "coverage" in report else {}),
     }
