@@ -4,7 +4,13 @@ import math
 from functools import wraps
 
 from dfm_agent.fix.planner import gate_reason, new_violations
-from dfm_agent.fix.silk_move import MOVE_ACTION, evaluate_text_move, text_move_reason
+from dfm_agent.fix.silk_move import (
+    HEIGHT_MOVE_ACTION,
+    MOVE_ACTION,
+    evaluate_height_move,
+    evaluate_text_move,
+    text_move_reason,
+)
 from dfm_agent.fix.track_neck import ACTION as NECK_ACTION
 from dfm_agent.fix.track_neck import RULES as NECK_RULES
 from dfm_agent.fix.track_neck import neck_reason
@@ -117,6 +123,44 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
         for action in involved:
             reject(action, gate_reason([finding]))
     for action in actions:
+        if action["action"] == HEIGHT_MOVE_ACTION:
+            resolved = resolve_profile(after, profile, layers)[0]
+            _, selected = load_rules(rules, layers, copper, resolved, edge, process)
+            reason = None
+            thresholds = {r["id"]: r["threshold_mm"] for r in selected}
+            reason = reason or text_move_reason(after, action["target"],
+                                               thresholds.get("silk_on_board_edge", .1),
+                                               thresholds.get("silk_pad_overlap", .15))
+            index = int(action["target"].split(":")[1])
+            # Replay preceding text size/move actions too: the native bbox must
+            # agree with the same complete in-memory text transaction history.
+            from copy import deepcopy
+
+            from dfm_agent.fix.incremental import resized
+            from dfm_agent.fix.silk_move import apply_translation
+
+            model = deepcopy(before)
+            for item in actions:
+                if not item["target"].startswith("text:"):
+                    continue
+                if item["action"] == HEIGHT_MOVE_ACTION:
+                    model, _, why = evaluate_height_move(model, item, selected,
+                                                        (rules, layers, copper, resolved, edge, process),
+                                                        baseline["violations"])
+                    reason = reason or why
+                elif item["action"] == MOVE_ACTION:
+                    apply_translation(model, item["target"], item["after"])
+                elif item["action"] in ("increase_silk_width", "increase_silk_height", "translate_silk"):
+                    model = resized(model, item)
+            actual, wanted = after.texts[index], model.texts[index]
+            def values(t):
+                return [*t.xy, t.height, t.width, *(t.bbox_mm or [])]
+            a, b = values(actual), values(wanted)
+            if len(a) != len(b) or any(x is None or y is None or abs(x-y) > 1e-9
+                                       for x, y in zip(a, b, strict=True)):
+                reason = "写回复检文字高度/坐标/bbox 与内存模型不符"
+            if reason:
+                reject(action, "写回复检：" + reason)
         if action["action"] == MOVE_ACTION:
             resolved = resolve_profile(after, profile, layers)[0]
             _, selected = load_rules(rules, layers, copper, resolved, edge, process)
@@ -127,7 +171,13 @@ def validate_written(key, before, after, actions, check, rule_for_action, option
                                                thresholds.get("silk_on_board_edge", .1),
                                                thresholds.get("silk_pad_overlap", .15))
             index = int(action["target"].split(":")[1])
-            expected_xy = tuple(a + b for a, b in zip(before.texts[index].xy, action["after"], strict=True))
+            expected_xy = before.texts[index].xy
+            for item in actions:
+                if item["target"] != action["target"]:
+                    continue
+                if item["action"] in (MOVE_ACTION, "translate_silk", HEIGHT_MOVE_ACTION):
+                    delta = item["after"]["delta"] if item["action"] == HEIGHT_MOVE_ACTION else item["after"]
+                    expected_xy = tuple(a+b for a, b in zip(expected_xy, delta, strict=True))
             if any(abs(a - b) > 1e-9 for a, b in zip(after.texts[index].xy, expected_xy, strict=True)):
                 reason = "写回复检文字坐标与计划不符"
             if reason:

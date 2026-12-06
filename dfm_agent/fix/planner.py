@@ -7,7 +7,7 @@ from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .pad_clearance import pad_resize_has_clearance as _pad_resize_has_clearance
 from .quantization import planned_mm
-from .silk_move import needs_silk_move, propose_text_move, silk_move_is_valid, silk_translation
+from .silk_move import needs_silk_move, propose_height_move, propose_text_move, silk_move_is_valid, silk_translation
 from .suggestions import manual_suggestions
 from .track_neck import RULES as NECK_RULES
 from .track_neck import propose_neck
@@ -263,6 +263,12 @@ def _plan(
                 item.update(
                     action="manual_review", reason=gate_reason(added) if added else "目标违规未消除，需人工复核"
                 )
+                if kind == "increase_silk_height" and board.texts[int(v["object"].split(":")[1])].bbox_mm:
+                    try:
+                        item.update(propose_height_move(board, v, selected,
+                                    (rules_path, layers, copper, profile, edge, process), report["violations"]))
+                    except (IndexError, ValueError, TypeError) as exc:
+                        item.update(action="manual_review", reason=f"无法安全联合增高：{exc}")
             else:
                 item.update(action=kind, after=v["threshold_mm"], reason="放大至规则阈值，整板复检未新增违规")
         elif v["rule_id"] == "min_track_width":

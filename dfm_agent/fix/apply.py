@@ -15,7 +15,16 @@ from dfm_agent.rules.engine import check, load_rules, resolve_profile
 from .cli_options import resolve_tier
 from .incremental import IncrementalCheck, connectivity, resized
 from .quantization import planned_mm
-from .silk_move import MOVE_ACTION, evaluate_text_move, silk_move_is_valid, text_move_reason
+from .silk_move import (
+    HEIGHT_MOVE_ACTION,
+    MOVE_ACTION,
+    evaluate_height_move,
+    evaluate_text_move,
+    propose_height_move,
+    propose_text_move,
+    silk_move_is_valid,
+    text_move_reason,
+)
 from .track_neck import ACTION as NECK_ACTION
 from .track_neck import RISK, evaluate_neck, neck_reason
 from .via_clearance import clearance_transaction, via_resize_reason
@@ -82,6 +91,7 @@ def apply_plan(
     working = _copy_board(board)
     if _report is None and isinstance(fix_plan, _CheckedPlan):
         _report = fix_plan.initial_report(board, (rules_path, layers, copper, profile, edge, process))
+    refresh_text_moves = isinstance(fix_plan, _CheckedPlan) and _report is not None
     initial = (_report if _report is not None else check(board, rules_path, layers, copper, profile, edge, process))[
         "violations"
     ]
@@ -91,9 +101,17 @@ def apply_plan(
     current = initial
     results = []
     attempted = 0
-    for action in fix_plan["actions"]:
+    # Resolve dimensions first. Every text move then sees refreshed obstacles;
+    # combined repairs go last and never inherit a separate move of that mark.
+    combined_targets = {a["target"] for a in fix_plan["actions"] if a["action"] == HEIGHT_MOVE_ACTION}
+    ordered = sorted(fix_plan["actions"], key=lambda a: {MOVE_ACTION: 1, HEIGHT_MOVE_ACTION: 2}.get(a["action"], 0))
+    for action in ordered:
         result = dict(action)
         kind = action["action"]
+        if kind == MOVE_ACTION and action["target"] in combined_targets:
+            result.update(status="manual_review", reason="同一文字由增高和平移联合事务统一处理")
+            results.append(result)
+            continue
         if kind == "manual_review":
             result["status"] = "manual_review"
             results.append(result)
@@ -104,6 +122,7 @@ def apply_plan(
             and v["rule_id"]
             == {
                 MOVE_ACTION: "silk_pad_overlap",
+                HEIGHT_MOVE_ACTION: "min_silk_height",
                 NECK_ACTION: action.get("rule_id"),
                 ACTION: "min_via_hole",
                 "widen_track": "min_track_width",
@@ -125,10 +144,25 @@ def apply_plan(
         attempted += 1
         target = action["target"]
         try:
-            if kind == MOVE_ACTION:
-                candidate, after, reason = evaluate_text_move(
+            if kind in (MOVE_ACTION, HEIGHT_MOVE_ACTION):
+                evaluator = evaluate_height_move if kind == HEIGHT_MOVE_ACTION else evaluate_text_move
+                candidate, after, reason = evaluator(
                     working, action, selected, (rules_path, layers, copper, profile, edge, process), current
                 )
+                if reason and refresh_text_moves:
+                    finding = ({"object": target, "threshold_mm": action["after"]["height"]}
+                               if kind == HEIGHT_MOVE_ACTION else {"object": action.get("source_object", target)})
+                    proposer = propose_height_move if kind == HEIGHT_MOVE_ACTION else propose_text_move
+                    renewed = proposer(working, finding, selected,
+                                       (rules_path, layers, copper, profile, edge, process), current)
+                    if renewed["action"] != "manual_review":
+                        action = dict(action, **renewed)
+                        result.update(renewed)
+                        candidate, after, reason = evaluator(
+                            working, action, selected, (rules_path, layers, copper, profile, edge, process), current
+                        )
+                    else:
+                        reason = renewed["reason"]
                 if reason:
                     result.update(status="manual_review", reason=reason)
                 else:
@@ -231,8 +265,9 @@ def apply_plan(
                 if kind in SILK_ACTIONS.values() or kind in ("translate_silk", "increase_via_diameter"):
                     result["status"] = "manual_review"
         except (IndexError, ValueError, KeyError, TypeError) as exc:
-            result["status"] = "manual_review" if kind in (NECK_ACTION, MOVE_ACTION) else "rolled_back"
-            result["reason"] = (f"丝印文字平移动作无效：{exc}" if kind == MOVE_ACTION else
+            result["status"] = ("manual_review" if kind in (NECK_ACTION, MOVE_ACTION, HEIGHT_MOVE_ACTION)
+                                else "rolled_back")
+            result["reason"] = (f"丝印文字平移动作无效：{exc}" if kind in (MOVE_ACTION, HEIGHT_MOVE_ACTION) else
                                 f"收窄动作无效：{exc}" if kind == NECK_ACTION else "动作目标无效")
         results.append(result)
     if accepted is None or accepted:
@@ -301,7 +336,7 @@ def apply_plan(
                                   board, working, int(result["target"].split(":")[1]), selected))),
                              None)
     final_silk_reason = next((reason for result in results
-                              if result["status"] == "applied" and result["action"] == MOVE_ACTION
+                              if result["status"] == "applied" and result["action"] in (MOVE_ACTION, HEIGHT_MOVE_ACTION)
                               if (reason := text_move_reason(
                                   working, result["target"], silk_margin,
                                   next((r["threshold_mm"] for r in selected if r["id"] == "silk_pad_overlap"), .15)))),
@@ -325,6 +360,7 @@ def apply_plan(
                             or final_via_reason or gate_reason(added))
                 )
     action_rules = {
+        HEIGHT_MOVE_ACTION: "min_silk_height",
         MOVE_ACTION: "silk_pad_overlap",
         ACTION: "min_via_hole",
         "widen_track": "min_track_width",

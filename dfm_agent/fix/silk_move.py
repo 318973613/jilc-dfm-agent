@@ -246,7 +246,7 @@ def text_move_reason(board, target, margin, pad_margin):
     return None
 
 
-def evaluate_text_move(board, action, selected, options, baseline):
+def evaluate_text_move(board, action, selected, options, baseline, *, _quantize=False):
     """Validate external/stale plans too, before changing any working geometry."""
     from copy import copy, deepcopy
 
@@ -271,6 +271,12 @@ def evaluate_text_move(board, action, selected, options, baseline):
     candidate.texts = list(board.texts)
     candidate.texts[int(target.split(":")[1])] = deepcopy(obj)
     apply_translation(candidate, target, (dx, dy))
+    if _quantize and getattr(board, "pcb_index", None) is not None:
+        from .quantization import coordinate_mm
+
+        moved = candidate.texts[int(target.split(":")[1])]
+        xy = tuple(coordinate_mm(v) for v in moved.xy)
+        apply_translation(candidate, target, tuple(a-b for a, b in zip(xy, moved.xy, strict=True)))
     thresholds = {r["id"]: r["threshold_mm"] for r in selected}
     reason = text_move_reason(candidate, target, thresholds.get("silk_on_board_edge", .1),
                               thresholds.get("silk_pad_overlap", .15))
@@ -303,3 +309,78 @@ def propose_text_move(board, finding, selected, options, baseline):
         reasons.add(reason)
     return dict(action="manual_review", reason="2 mm 内无安全候选：" + "；".join(sorted(reasons))
                 + note)
+
+
+HEIGHT_MOVE_ACTION = "increase_silk_height_move"
+
+
+def resize_text(text, *, height=None, width=None):
+    """Refresh a parsed transformed bbox without discarding its anchor/rotation.
+
+    The parser's nominal glyph rectangle scales with height. Its symmetric
+    stroke padding projects by |cos|+|sin| onto either board axis; recover that
+    factor from the sum of both bbox spans. This also preserves mirror/origin.
+    """
+    old_height, old_width = text.height, text.width or 0
+    new_height = text.height if height is None else height
+    new_width = old_width if width is None else width
+    if text.bbox_mm is not None:
+        if not _valid_box(text.bbox_mm) or not old_height or old_height <= 0:
+            raise ValueError("文字包围盒或原高度无效")
+        lines = text.text.splitlines() or [""]
+        nominal = old_height * (max(map(len, lines)) * .7 + len(lines)) + 2 * old_width
+        x0, y0, x1, y1 = text.bbox_mm
+        projection = (x1 - x0 + y1 - y0) / nominal
+        ratio = new_height / old_height
+        padding = (new_width - old_width * ratio) * projection / 2
+        text.bbox_mm = [text.xy[i % 2] + (v - text.xy[i % 2]) * ratio
+                        + (-padding if i < 2 else padding)
+                        for i, v in enumerate(text.bbox_mm)]
+    text.height, text.width = new_height, new_width
+
+
+def evaluate_height_move(board, action, selected, options, baseline):
+    """One quantized height/anchor transaction, gated before full-board check."""
+    from copy import copy
+
+    from .quantization import planned_mm
+
+    target = text_target(action["target"])
+    index = int(target.split(":")[1])
+    obj = board.texts[index]
+    height = action["after"]["height"]
+    minimum = next((r["threshold_mm"] for r in selected if r["id"] == "min_silk_height"), 1.)
+    if (isinstance(height, bool) or not isinstance(height, (int, float))
+            or not math.isfinite(height) or not obj.height or not obj.height < height
+            or height < minimum):
+        return board, baseline, "增高尺寸无效或未达到规则阈值"
+    if not _valid_box(obj.bbox_mm):
+        return board, baseline, "联合增高需要有效的解析文字 bbox_mm"
+    if "origin" in action and tuple(action["origin"]) != tuple(obj.xy):
+        return board, baseline, "原位置已变化，联合计划失效，需重新规划"
+    candidate = copy(board)
+    candidate.texts = list(board.texts)
+    candidate.texts[index] = copy(obj)
+    resize_text(candidate.texts[index], height=planned_mm(board, height))
+    move = dict(action, action=MOVE_ACTION, after=action["after"]["delta"])
+    # Reuse all gates and check only after absolute writer quantization.
+    return evaluate_text_move(candidate, move, selected, options, baseline, _quantize=True)
+
+
+def propose_height_move(board, finding, selected, options, baseline):
+    target = text_target(finding["object"])
+    obj = board.texts[int(target.split(":")[1])]
+    if not _valid_box(obj.bbox_mm):
+        return dict(action="manual_review", reason="联合增高需要有效的解析文字 bbox_mm")
+    reasons = set()
+    for delta in move_candidates():
+        action = dict(action=HEIGHT_MOVE_ACTION, target=target, origin=list(obj.xy),
+                      after=dict(height=finding["threshold_mm"], delta=list(delta)))
+        _, _, reason = evaluate_height_move(board, action, selected, options, baseline)
+        if not reason:
+            return dict(action, reason="增高与 8 方向 1 mil 短距平移同一事务；全部文字安全闸门及整板复检通过"
+                        "（文字 bbox 为近似值）" + _mask_note(board, obj.layer))
+        reasons.add(reason)
+        if any(s in reason for s in ("缺失", "未知", "无效")):
+            break
+    return dict(action="manual_review", reason="2 mm 内无安全联合候选：" + "；".join(sorted(reasons)))

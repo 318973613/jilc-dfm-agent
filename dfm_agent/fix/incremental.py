@@ -19,7 +19,7 @@ from dfm_agent.rules.engine import (
     requires_full_check,
 )
 
-from .silk_move import apply_translation
+from .silk_move import apply_translation, resize_text
 
 
 def connectivity(board):
@@ -66,7 +66,7 @@ def resized(board, action):
     elif typ == "via":
         obj.diameter = value
     elif typ == "text":
-        setattr(obj, "width" if action["action"] == "increase_silk_width" else "height", value)
+        resize_text(obj, **{"width" if action["action"] == "increase_silk_width" else "height": value})
     else:
         obj.width, obj.height = value
     dimensions = value if isinstance(value, (tuple, list)) else [value]

@@ -28,6 +28,7 @@ _RULE_FOR_ACTION = {
     "increase_silk_height": "min_silk_height",
     "translate_silk": "silk_outside_board",
     "move_silk_text": "silk_pad_overlap",
+    "increase_silk_height_move": "min_silk_height",
 }
 _PACKAGE_PAD_REASON = "需人工（封装内焊盘，需在封装编辑器修改）"
 
@@ -158,6 +159,15 @@ def _target_updates(data: str, actions: list[dict]) -> tuple[str, set[int]]:
         elif kind == "increase_via_diameter" and category == "via" and 0 <= index < len(vias):
             line_index, _ = vias[index]
             pending.setdefault(line_index, []).append(((8,), float(action["after"]) / _SCALE_MM))
+        elif kind == "increase_silk_height_move" and category == "text" and 0 <= index < len(texts):
+            line_index, primitive = texts[index]
+            fields = (4, 5) if primitive == "STRING" else (5, 6)
+            origin = action["origin"]
+            updates = [((f,), (a + d) / _SCALE_MM)
+                       for f, a, d in zip(fields, origin, action["after"]["delta"], strict=True)]
+            updates.append(((8 if primitive == "STRING" else 12,), action["after"]["height"] / _SCALE_MM))
+            # Stage all fields locally; a rejected item cannot leave half a move.
+            lines[line_index] = _patch_line(lines[line_index], updates, signed=True)
         elif kind in ("increase_silk_width", "increase_silk_height") and category == "text" and 0 <= index < len(texts):
             line_index, primitive = texts[index]
             field = (9 if primitive == "STRING" else 13) if kind == "increase_silk_width" else (

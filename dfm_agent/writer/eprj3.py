@@ -168,6 +168,16 @@ def write_applied_actions(
                     patch_properties(lines, entry["targets"], action, _patch_property)
                     mapped[key].append(action)
                     continue
+                if action["action"] == "increase_silk_height_move":
+                    if category != "text" or index < 0:
+                        raise ValueError("联合增高目标无效")
+                    line_index = entry["targets"][category][index]
+                    patched = _patch_property(lines[line_index], "fontSize", action["after"]["height"] / _SCALE_MM)
+                    for field_name, a, d in zip(("x", "y"), action["origin"], action["after"]["delta"], strict=True):
+                        patched = _patch_property(patched, field_name, (a + d) / _SCALE_MM)
+                    lines[line_index] = patched
+                    mapped[key].append(action)
+                    continue
                 if action["action"] == "increase_via_hole":
                     if category != "via" or int(index) < 0:
                         raise ValueError("增孔目标类别或序号不匹配")

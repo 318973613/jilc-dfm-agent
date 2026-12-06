@@ -69,6 +69,18 @@ def _patch_action(lines, targets, action):
             staged[line] = _patch_line(staged[line], [((f,), v) for f, v in zip(fields, values, strict=True)])
         lines[:] = staged
         return
+    if kind == "increase_silk_height_move":
+        category, raw_index = action["target"].split(":")
+        if category != "text" or int(raw_index) < 0:
+            raise ValueError("联合增高目标无效")
+        line, _, height = targets[category][int(raw_index)]
+        row = json.loads(lines[line].lstrip("\ufeff"))
+        fields = (4, 5) if row[0] == "STRING" else (5, 6)
+        updates = [((height,), action["after"]["height"] / SCALE_MM)]
+        updates.extend(((f,), (a + d) / SCALE_MM)
+                       for f, a, d in zip(fields, action["origin"], action["after"]["delta"], strict=True))
+        lines[line] = _patch_line(lines[line], updates, signed=True)
+        return
     if kind not in ("neck_track", "increase_via_hole", "increase_via_diameter",
                     "increase_silk_width", "increase_silk_height", "move_silk_text"):
         raise ValueError(f"旧版 EPRO 仅支持 VIA 外径及 STRING/可见 ATTR 丝印尺寸；{kind} 需在编辑器人工修改")
