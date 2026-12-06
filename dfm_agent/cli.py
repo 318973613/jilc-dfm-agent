@@ -447,7 +447,13 @@ def _main():
             help="工艺档位；默认 auto 按检测到的铜层数选择，显式档位优先",
         )
         p.add_argument("--edge", choices=["cnc", "vcut"], default="cnc")
+    from dfm_agent.manual_guide import register_command
+
+    register_command(sub)
     args = parser.parse_args()
+    if args.command == "guide":
+        args.guide_handler(args)
+        return
     if args.command == "doctor":
         from dfm_agent.doctor import diagnose, format_table
 
