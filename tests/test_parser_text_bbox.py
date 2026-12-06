@@ -16,11 +16,11 @@ def _v3(kind, ident, value):
 
 
 def test_legacy_text_bbox_uses_origin_rotation_mirror_and_stroke():
-    row = ["STRING", "s", 0, 3, 100, -50, "AB", "default", 40, 4, 0, 0, 3, 90, True]
+    row = ["STRING", "s", 0, 3, 100, -50, "AB", "default", 40, 4, 0, 0, 3, 90, 0, 0, True]
     board, = decode_documents([("pcb", "pcb", "", json.dumps(row))], {}, {}, [])
 
     text, = board.texts
-    assert text.bbox_mm == pytest.approx([1.4732, -2.7432, 2.5908, -1.2192])
+    assert text.bbox_mm == pytest.approx([2.4892, -1.3208, 3.6068, 0.2032])
     assert text.width == pytest.approx(4 * 0.0254)
     assert text.height == pytest.approx(40 * 0.0254)
 
@@ -61,7 +61,7 @@ def test_v3_text_bbox_uses_named_center_alignment_and_visible_attr():
     assert [text.text for text in board.texts] == ["AB", "R1"]
     assert board.texts[0].bbox_mm == pytest.approx([-0.5842, -0.7874, 0.5842, 0.7874])
     assert board.texts[1].bbox_mm is not None
-    assert board.texts[1].bbox_mm[0] < board.texts[1].xy[0]
+    assert board.texts[1].bbox_mm == pytest.approx([2.4638, 3.9878, 4.0386, 5.1562])
     restored = Board.from_json(board.to_json())
     assert restored.texts[0].bbox_mm == pytest.approx(board.texts[0].bbox_mm)
 

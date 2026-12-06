@@ -301,9 +301,13 @@ def _text_origin(value):
     if value is None:
         return "LEFT_BOTTOM"
     if type(value) in (int, float):
-        # The legacy array value 3 corresponds to the named V3 LEFT_BOTTOM
-        # origin in the observed exports. Other enum values remain unknown.
-        return "LEFT_BOTTOM" if value == 3 else None
+        # Legacy origins enumerate top/middle/bottom within each column.
+        origins = (
+            "LEFT_TOP", "LEFT_MIDDLE", "LEFT_BOTTOM",
+            "CENTER_TOP", "CENTER_MIDDLE", "CENTER_BOTTOM",
+            "RIGHT_TOP", "RIGHT_MIDDLE", "RIGHT_BOTTOM",
+        )
+        return origins[int(value) - 1] if value in range(1, 10) else None
     if isinstance(value, str):
         value = value.upper().replace("-", "_")
         if value in {
@@ -315,7 +319,7 @@ def _text_origin(value):
     return None
 
 
-def _text_bbox_mm(x, y, text, height, stroke, origin="LEFT_BOTTOM", angle=0, mirror=False):
+def _text_bbox_mm(x, y, text, height, stroke, origin="LEFT_BOTTOM", angle=0, mirror=False, layer=3):
     """Estimate text bounds using 0.7×height per character, then transform."""
     origin = _text_origin(origin)
     if origin is None or height <= 0:
@@ -337,9 +341,12 @@ def _text_bbox_mm(x, y, text, height, stroke, origin="LEFT_BOTTOM", angle=0, mir
     cosine, sine = math.cos(radians), math.sin(radians)
     points = []
     for px, py in corners:
-        if mirror:
-            px = -px
-        points.append((x + px * cosine - py * sine, y + px * sine + py * cosine))
+        # Alignment is local; side/explicit reflection acts on board X after
+        # rotation. Reflecting local X first gives the wrong side at 90 degrees.
+        rx, ry = px * cosine - py * sine, px * sine + py * cosine
+        if (layer == 4) != mirror:
+            rx = -rx
+        points.append((x + rx, y + ry))
     return [
         min(point[0] for point in points),
         min(point[1] for point in points),
@@ -357,7 +364,8 @@ def _text_transform(r, kind):
         mirror = metadata.get("mirror", False)
         mirrored = mirror is True or type(mirror) is int and mirror == 1
         return metadata.get("origin"), 0 if angle is None else angle, mirrored
-    origin_index, angle_index, mirror_index = (12, 13, 14) if kind == "STRING" else (16, 17, 18)
+    # Reverse (STRING[14]/ATTR[18]) is a glyph option, not mirroring.
+    origin_index, angle_index, mirror_index = (12, 13, 16) if kind == "STRING" else (16, 17, 20)
     origin = r[origin_index] if len(r) > origin_index else None
     angle = r[angle_index] if len(r) > angle_index else 0
     mirror = r[mirror_index] if len(r) > mirror_index else False
@@ -594,7 +602,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                             value,
                             stroke,
                             height,
-                            _text_bbox_mm(x, y, value, height, stroke, origin, angle, mirror),
+                            _text_bbox_mm(x, y, value, height, stroke, origin, angle, mirror, int(r[3])),
                         )
                     )
                 elif k == "ATTR" and int(r[4]) in (3, 4) and (r[9] or r[10]):
@@ -609,7 +617,7 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                             text,
                             stroke,
                             height,
-                            _text_bbox_mm(x, y, text, height, stroke, origin, angle, mirror),
+                            _text_bbox_mm(x, y, text, height, stroke, origin, angle, mirror, int(r[4])),
                         )
                     )
                 elif k == "POUR":
