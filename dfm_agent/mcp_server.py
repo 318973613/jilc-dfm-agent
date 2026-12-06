@@ -20,6 +20,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from dfm_agent.cli import stats
+from dfm_agent.diff import compare as compare_projects
+from dfm_agent.diff import render as render_diff
 from dfm_agent.fix import apply_plan, plan
 from dfm_agent.fix.accept_moves import selection
 from dfm_agent.manual_guide import build_guide, render_markdown
@@ -36,16 +38,25 @@ MAX_MESSAGE_BYTES = 1024 * 1024
 
 
 def _tool(name, description, *, output=False, rules=True, copy=False):
-    properties = {
-        "project": {
-            "type": "string",
-            "minLength": 1,
-            "description": (
-                "Input .json Board, .eprj2/.epro2 file or .eprj3 directory under --root or --output-dir; "
-                "relative paths try --root first, then --output-dir if missing"
-            ),
-        }
+    project_property = {
+        "type": "string",
+        "minLength": 1,
+        "description": (
+            "Input .json Board, .eprj2/.epro2 file or .eprj3 directory under --root or --output-dir; "
+            "relative paths try --root first, then --output-dir if missing"
+        ),
     }
+    if name == "dfm_diff":
+        properties = {
+            "old_project": {**project_property, "description": "旧版本工程路径；仅读取，不写文件"},
+            "new_project": {**project_property, "description": "新版本工程路径；仅读取，不写文件"},
+            "pcb": {"type": "string", "description": "PCB 名称或从 1 开始的序号；省略时比较全部 PCB"},
+            "format": {"type": "string", "enum": ["json", "md"], "default": "json"},
+        }
+        required = ["old_project", "new_project"]
+    else:
+        properties = {"project": project_property}
+        required = ["project"]
     if rules:
         properties.update(
             profile={"type": "string", "enum": ["2layer", "4layer", "6layer"], "default": "2layer"},
@@ -75,7 +86,6 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
                 "ID 按每个 PCB 分别匹配；仍须通过 CLI --accept-moves 的验证与写回闸门。"
             ),
         }
-    required = ["project"]
     if output:
         properties["output"] = {
             "type": "string",
@@ -108,6 +118,12 @@ def _tool(name, description, *, output=False, rules=True, copy=False):
 TOOLS = [
     _tool("dfm_stats", "Read-only board counts and minimum dimensions, in mm.", rules=False),
     _tool("dfm_check", "Offline deterministic DFM check; violations are findings, not tool errors."),
+    _tool(
+        "dfm_diff",
+        "Read-only comparison of two project revisions. Use after a board change to see what improved "
+        "and whether new DFM errors were introduced; never writes files.",
+        rules=False,
+    ),
     _tool(
         "dfm_fix_plan",
         "Dry-run repair plan and in-memory verification; never saves the modified board. "
@@ -341,6 +357,17 @@ class Server:
     def call(self, name, args):
         self._arguments(name, args)
         try:
+            if name == "dfm_diff":
+                old_project = self.input_path(args["old_project"])
+                new_project = self.input_path(args["new_project"])
+                data = compare_projects(old_project, new_project, args.get("pcb"))
+                text = render_diff(data, args.get("format", "json"))
+                structured = json.dumps(data, ensure_ascii=False, allow_nan=False)
+                return {
+                    "content": [{"type": "text", "text": text}],
+                    "structuredContent": json.loads(structured),
+                    "isError": False,
+                }
             project = self.input_path(args["project"])
             output = None
             if name in ("dfm_render_svg", "dfm_report_html"):

@@ -1,0 +1,82 @@
+name: DFM diff example
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to compare
+        required: true
+        type: number
+      project_path:
+        description: Repository path to the project file or .eprj3 directory
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  compare-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out dfm-agent
+        uses: actions/checkout@v4
+        with:
+          path: tool
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Resolve pull request revisions
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          python - "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+
+          pr = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(f"base_repository={pr['base']['repo']['full_name']}")
+          print(f"base_sha={pr['base']['sha']}")
+          print(f"head_repository={pr['head']['repo']['full_name']}")
+          print(f"head_sha={pr['head']['sha']}")
+          PY
+
+      - name: Check out PR base
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pr.outputs.base_repository }}
+          ref: ${{ steps.pr.outputs.base_sha }}
+          path: base
+          fetch-depth: 1
+
+      - name: Check out PR head
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pr.outputs.head_repository }}
+          ref: ${{ steps.pr.outputs.head_sha }}
+          path: head
+          fetch-depth: 1
+
+      - name: Install dfm-agent
+        run: python -m pip install -e ./tool
+
+      - name: Compare DFM findings
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        run: |
+          case "$PROJECT_PATH" in
+            ""|/*|..|../*|*/../*|*/..)
+              echo "project_path must stay inside the PR repositories" >&2
+              exit 2
+              ;;
+          esac
+          test -e "base/$PROJECT_PATH"
+          test -e "head/$PROJECT_PATH"
+          python -m dfm_agent diff "base/$PROJECT_PATH" "head/$PROJECT_PATH" --format md

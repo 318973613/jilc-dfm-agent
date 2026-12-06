@@ -52,6 +52,7 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 | --- | --- | --- |
 | `dfm_stats` | 无 | 对象数、最小尺寸、铜层、mm 单位 |
 | `dfm_check` | `profile`、`edge`、`tier` | 分档计数、筛选后的检查项、测量值、阈值、来源、严重度 |
+| `dfm_diff` | 必填 `old_project`、`new_project`；可选 `pcb`、`format`（json/md，默认 json） | 两个版本间新增、已解决和仍存在的违规；只读，不写文件 |
 | `dfm_fix_plan` | `profile`、`edge` | `dry_run: true`、plan、内存 verification、`manual_suggestions` |
 | `dfm_fix_apply_copy` | 必填 `output`；profile/edge；可选 `accept_moves`（布尔或对象 ID 列表） | 新工程副本路径、已应用/人工动作、磁盘复检前后违规数 |
 | `dfm_manual_guide` | 可选 `pcb`；`accept_moves` 布尔，默认 false；`format` 为 md/json，默认 json | 自动修复试算后剩余违规的分类汇总与人工操作清单；只读 |
@@ -60,6 +61,9 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 
 成功结果同时提供 JSON `structuredContent` 与序列化该对象的 `content[0].text`；
 `dfm_manual_guide` 的 `format=md` 将文本改为 Markdown，仍保留 JSON `structuredContent`。
+`dfm_diff` 也保留 JSON `structuredContent`；`format=md` 时只将正文改为 Markdown。用户改板后
+想知道哪些问题已解决、是否引入新问题时，用它比较修改前后的工程；两个输入都只读，且不创建报告文件。
+例如：`{"old_project":"before.eprj2","new_project":"after.eprj2","format":"json"}`。
 `dfm_fix_plan` 不写回、不导出修改后的工程；`applied` 仅代表内存试算通过。
 `dfm_fix_apply_copy` 仅支持 `.eprj2` / `.epro2` 文件与 `.eprj3` 工程目录，输出须与输入
 同后缀。它调用现有 writer，将安全动作写入全新副本并重新解析、离线复检所有 PCB。
@@ -166,7 +170,7 @@ claude mcp list
 }
 ```
 
-保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看七个工具。
+保存后在客户端 MCP 设置中确认已启用，重新加载连接并查看八个工具。
 Windows JSON 可用 `C:/...` 路径；若用反斜杠须写成 `C:\\...`。
 
 ## 调用示例与技能安装

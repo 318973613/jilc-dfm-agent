@@ -37,7 +37,7 @@ def test_stdio_suggestions_confirmed_all_selected_and_default(demo_session):
     client, source = demo_session
     original = digest(source)
     tools = {t['name']: t for t in client.request('tools/list')['result']['tools']}
-    assert len(tools) == 7
+    assert len(tools) == 8
     tool = tools['dfm_fix_apply_copy']
     assert '需用户明确确认后才可传入 accept_moves' in tool['description']
     spec = tool['inputSchema']['properties']['accept_moves']

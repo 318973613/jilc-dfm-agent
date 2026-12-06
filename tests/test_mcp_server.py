@@ -137,10 +137,11 @@ def test_initialize_list_check_bad_board(session):
     assert init["capabilities"] == {"tools": {"listChanged": False}}
     assert init["serverInfo"]["name"] == "dfm-agent"
     tools = client.request("tools/list")["result"]["tools"]
-    assert len(tools) == 7
+    assert len(tools) == 8
     assert {t["name"] for t in tools} == {
         "dfm_stats",
         "dfm_check",
+        "dfm_diff",
         "dfm_fix_plan",
         "dfm_fix_apply_copy",
         "dfm_manual_guide",
@@ -163,6 +164,14 @@ def test_initialize_list_check_bad_board(session):
             assert schema["properties"]["format"]["default"] == "json"
             assert tool["annotations"]["readOnlyHint"] is True
             assert tool["annotations"]["idempotentHint"] is True
+        if tool["name"] == "dfm_diff":
+            schema = tool["inputSchema"]
+            assert schema["required"] == ["old_project", "new_project"]
+            assert set(schema["properties"]) == {"old_project", "new_project", "pcb", "format"}
+            assert schema["properties"]["format"]["enum"] == ["json", "md"]
+            assert schema["properties"]["format"]["default"] == "json"
+            assert tool["annotations"]["readOnlyHint"] is True
+            assert tool["annotations"]["idempotentHint"] is True
     result = value(client.call("dfm_check", project=board.name, profile="2layer", edge="cnc"))
     expected = json.loads(json.dumps(check(Board.from_json(board), profile="2layer", edge="cnc")))
     expected["tier_counts"] = {
@@ -181,6 +190,33 @@ def test_initialize_list_check_bad_board(session):
 def project_sha(path):
     files = sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]
     return {str(p.relative_to(path.parent)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+def test_diff_demo_repair_summary_and_read_only(session):
+    client, root, output, _ = session
+    source = generate_demo(root / "demo.eprj2")
+    source_before = project_sha(source)
+    client.initialize()
+    repaired = value(client.call("dfm_fix_apply_copy", project=source.name, output="fixed.eprj2"))
+    fixed_project = Path(repaired["output"])
+    fixed_before = project_sha(fixed_project)
+    root_entries = sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+    output_entries = sorted(str(p.relative_to(output)) for p in output.rglob("*"))
+
+    report = value(client.call("dfm_diff", old_project=source.name, new_project=fixed_project.name))
+    assert report["counts"] == {"added": 0, "resolved": 2, "persisting": 2}
+    assert project_sha(source) == source_before
+    assert project_sha(fixed_project) == fixed_before
+    assert sorted(str(p.relative_to(root)) for p in root.rglob("*")) == root_entries
+    assert sorted(str(p.relative_to(output)) for p in output.rglob("*")) == output_entries
+
+    markdown = client.call("dfm_diff", old_project=source.name,
+                           new_project=fixed_project.name, format="md")["result"]
+    assert markdown["isError"] is False
+    assert markdown["structuredContent"] == report
+    assert "新增 0，已解决 2，仍存在 2" in markdown["content"][0]["text"]
+    assert project_sha(source) == source_before
+    assert project_sha(fixed_project) == fixed_before
 
 
 @pytest.mark.parametrize("generator,suffix", [(generate_demo, ".eprj2"), (generate_demo_eprj3, ".eprj3")])
