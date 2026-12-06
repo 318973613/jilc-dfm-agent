@@ -93,3 +93,15 @@
 ```bash
 python scripts/field_fix_report.py /workspace/work/fieldtest --jobs 4 --output docs/field-fix.md
 ```
+
+## 人工确认位移（非默认）
+
+`--accept-moves` 为非默认选项，需人工确认后使用。8 个公开工程全量统计（commit `273174e`）：默认修复后 481，确认位移后 478，被闸门拒绝 0。
+
+剩余不可计算主因：固定端点本身间距不足（04 号工程 32 条中 21+11 条），保持端点的 jog 无法解决，需人工调整封装/布线。
+
+复现命令（需外部工程）：
+
+```bash
+python scripts/field_fix_report.py <工程目录> --jobs 3 --accept-moves -o <输出>.md
+```
