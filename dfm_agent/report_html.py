@@ -287,6 +287,86 @@ def _fix_html(fix_plan, verification):
     )
 
 
+def _manual_guide_html(board, remaining, actions, report):
+    """Describe the authoritative remaining findings without running another fix trial."""
+    from dfm_agent import manual_guide as guide
+
+    if remaining is None:
+        return ""
+    heading = '<section class="manual-guide"><h2>人工修复清单</h2>'
+    if not remaining:
+        return heading + '<p class="ok">无需人工修复</p></section>'
+
+    def position(point):
+        return " / ".join(
+            f"({', '.join(guide._number(x) for x in point[unit])}) {unit}" for unit in ("mm", "mil")
+        )
+
+    reasons = {
+        (a.get("rule_id"), a.get("source_object", a.get("target"))): a.get("reason")
+        for a in actions if a.get("status") != "applied"
+    }
+    aligned = [dict(action="manual_review", reason=reasons.get((v["rule_id"], v["object"]))
+                    or guide.manual_reason(v["rule_id"])) for v in remaining]
+    # Recorded results may lack final geometry. Keep their evidence, but do not
+    # resolve object coordinates or compute moves against the original board.
+    suggestions = [{} for _ in remaining]
+    if board is not None:
+        _, selected = guide.load_rules(profile=report["profile"], edge=report["edge"], process=report["process"],
+                                      copper=report["copper"])
+        suggestions = guide.manual_suggestions(board, remaining, aligned, selected)
+    categories = Counter(v["rule_id"] for v in remaining)
+    rows = []
+    for rule, count in sorted(categories.items()):
+        example = next(v for v in remaining if v["rule_id"] == rule)
+        rows.append(
+            f'<tr><td>{_e(RULE_NAMES.get(rule, rule))}</td><td>{count}</td>'
+            f'<td>{_e(guide._steps(example, [], {})[1])}</td></tr>'
+        )
+    cards = []
+    for number, (item, action, suggestion) in enumerate(zip(remaining, aligned, suggestions, strict=True), 1):
+        objects = guide._objects(board, item) if board is not None else []
+        locations = []
+        for obj in objects:
+            locations.append(
+                '<li>' + _e(f'{obj["type"]}；ID/索引 {obj["reference"]}；'
+                           f'原生 ID {obj["source_id"] or "未提供"}；网络 {obj["net"] or "未提供"}；'
+                           f'层 {obj["layer"] if obj["layer"] is not None else "未提供"}；'
+                           f'元件 {obj["component"] or "未提供"}')
+            )
+            points = obj["positions"]
+            if points:
+                shown = points[:3] if len(points) > 6 else points
+                suffix = f'；共 {len(points)} 个折点（仅列前 3 个）' if len(points) > 6 else ""
+                locations.append('<small>对象坐标/折点：' + _e(" → ".join(position(p) for p in shown) + suffix)
+                                 + '</small>')
+            locations.append('</li>')
+        location = (position(guide._points([item["location"]])[0]) if item.get("location") is not None
+                    else "未提供（请按对象定位）")
+        steps = guide._steps(item, objects, suggestion)
+        reason = "；".join(guide._reasons(action["reason"], suggestion.get("reason", "")))
+        cards.append(
+            f'<details class="rule-card" data-guide-item="{number}"><summary class="rule-heading">'
+            f'{number}. {_e(RULE_NAMES.get(item["rule_id"], item["rule_id"]))} — {_e(item["object"])}'
+            '<span class="muted">点击展开</span></summary><div class="guide-content">'
+            '<h3>定位</h3><ul>' + "".join(locations) + '</ul>'
+            f'<p>违规定位：{_e(location)}</p><h3>不能自动修复的原因</h3><p>{_e(reason)}</p>'
+            '<h3>嘉立创EDA操作步骤</h3><ol>' + "".join(f'<li>{_e(step)}</li>' for step in steps) + '</ol>'
+            '<h3>加工后果</h3><p>' + _e(item.get("consequence") or "未提供；请核对规则来源") + '</p>'
+            + (f'<p class="note">近似/证据限制：{_e(item["approximation"])}</p>'
+               if item.get("approximation") else "")
+            + '</div></details>'
+        )
+    return (
+        heading + f'<p>修后剩余 {len(remaining)} 条，逐项展开查看人工修复方法。</p>'
+        '<p class="note">先在工程副本中落实已通过的自动修复，再执行此清单。坐标沿用解析器原始轴向；'
+        '对象索引从 0 开始，不等于编辑器原生 ID。定位点不保证是最小间距点；修改后须重新检查。</p>'
+        '<h3>按类别汇总</h3><div class="table-wrap"><table><thead><tr><th>类别</th><th>条数</th>'
+        '<th>人工操作要点</th></tr></thead><tbody>' + "".join(rows) + '</tbody></table></div>'
+        + "".join(cards) + '</section>'
+    )
+
+
 def _load_fixed(boards, fixed):
     """Match persisted PCBs by stable identity, never by an ambiguous name."""
     from dfm_agent.parser import parse_all
@@ -668,9 +748,17 @@ def create_report(
     heuristics_html = _heuristics_html(report)
     project = getattr(board, "pcb_name", None) or source_path.stem or "PCB"
     title = f"DFM 检查报告 · {project}"
+    guide_board = fixed_board if fixed_board is not None else trial_board if fix_result is None else None
+    remaining = (
+        check(guide_board, profile=profile, edge=edge, process=process)["violations"] if guide_board is not None
+        else fix_result["verification"].get("remaining_violations")
+    )
+    guide_html = _manual_guide_html(
+        guide_board, remaining, (fix_result["verification"] if fix_result is not None else verification)["actions"], report
+    )
     after_count = (
         fix_result["verification"]["violations_after"] if fix_result is not None else
-        len(check(fixed_board or trial_board, profile=profile, edge=edge, process=process)["violations"])
+        len(remaining)
     )
     before_count = fix_result["verification"]["violations_before"] if fix_result is not None else count
     # This is a remediation metric, not an invented manufacturing yield.
@@ -716,6 +804,7 @@ def create_report(
 @media print{{:root{{color-scheme:light;--ink:#000;--muted:#444;--line:#ccc;--accent:#176b57;--soft:#f6f8fa;--surface:#fff;--canvas:#fff;--blue:#234f9e;--warn:#805000;--bad:#a12222}}body{{background:#fff;font-size:10pt}}main{{max-width:none;padding:0}}header,section{{box-shadow:none;padding:16px;border-radius:0}}.filter-bar,noscript{{display:none}}.rule-card,figure,tr{{break-inside:avoid}}.rule-card[hidden]{{display:block!important}}.findings tr[hidden]{{display:table-row!important}}.table-wrap,.drawing{{overflow:visible}}table{{min-width:0}}th,td{{padding:6px;overflow-wrap:anywhere}}.drawing svg{{min-width:0;max-height:300px}}details:not([open])>*:not(summary){{display:block}}a{{color:inherit}}.ring{{print-color-adjust:exact}}.comparison-drawings{{grid-template-columns:1fr 1fr}}}}
 .fix-summary{{overflow-wrap:anywhere}}.badge.written{{color:var(--accent)}}.badge.rolled_back{{color:var(--bad)}}.badge.manual_review{{color:var(--warn)}}.fix-results td:last-child{{overflow-wrap:anywhere;min-width:250px}}
 @media print{{.fix-results tr[hidden]{{display:table-row!important}}}}
+.manual-guide .guide-content{{padding:16px;overflow-wrap:anywhere}}.manual-guide li{{padding:5px 0}}
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{result_summary}{hero}{overview}</header>
 {results_html}
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
@@ -723,6 +812,7 @@ def create_report(
 {heuristics_html}
 {plan_html}
 {comparison}
+{guide_html}
 <section><h2>BOM 检查摘要</h2>{bom_html}</section>{agent_html}{_sources_html(report)}
 <footer>由 dfm-agent 本地生成。检查结论受输入几何与规则覆盖范围限制，不等同于原生 DRC 或制造验收。</footer></main><script type="text/javascript">
 document.querySelectorAll('.findings').forEach(function(section) {{
