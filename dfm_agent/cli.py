@@ -150,6 +150,11 @@ def _check_board(board, args):
         heuristics=args.heuristics,
         post_processors=processors,
     )
+    from dfm_agent.profile_hint import attach
+
+    attach(board, result, project=args.project, profile=args.profile,
+           compare=getattr(args, "profile_compare", None), rules_path=args.rules, layers=args.layers,
+           edge=args.edge, heuristics=args.heuristics, post_processors=processors)
     if args.tier == "limit":
         result["violations"] = [v for v in result["violations"] if v.get("tier") == "below_limit"]
     if args.tier == "limit" and "violations" in result:
@@ -357,6 +362,10 @@ def _text_summary(command, result):
             f"  依据：{item['source']}={item['value']}（关键字 {item['keyword']}）"
             for item in result["process_evidence"]
         ]
+    if result.get("profile_hint"):
+        from dfm_agent.profile_hint import text
+
+        lines[1:1] = [text(result["profile_hint"])]
     return "\n".join(lines)
 
 
@@ -492,6 +501,10 @@ def _main():
     from dfm_agent.manual_guide import register_command
 
     register_command(sub)
+    for command in ("check", "report", "guide"):
+        sub.choices[command].add_argument(
+            "--profile-compare", choices=["fpc"], help="只读复检 FPC 1oz/0.5oz，输出完整逐项对照"
+        )
     for command in ("check", "fix", "guide", "diff", "report"):
         sub.choices[command].add_argument(
             "--net-canonicalize", action="store_true",
@@ -524,7 +537,9 @@ def _dispatch(args, parser):
 
         raise SystemExit(run_diff(args.old_project, args.new_project, args.pcb, args.format, args.output))
     if args.command == "guide":
-        args.guide_handler(args)
+        from dfm_agent.profile_hint import run_guide
+
+        run_guide(args)
         return
     if args.command == "doctor":
         from dfm_agent.doctor import diagnose, format_table
@@ -609,6 +624,7 @@ def _dispatch(args, parser):
                     edge=args.edge,
                     agent=args.agent,
                     process=args.process,
+                    profile_compare=getattr(args, "profile_compare", None),
                     max_auto_fix=args.max_auto_fix,
                     fixed=args.fixed,
                 )
@@ -621,6 +637,7 @@ def _dispatch(args, parser):
                     edge=args.edge,
                     agent=args.agent,
                     process=args.process,
+                    profile_compare=getattr(args, "profile_compare", None),
                     max_auto_fix=args.max_auto_fix,
                     fixed=args.fixed,
                 )

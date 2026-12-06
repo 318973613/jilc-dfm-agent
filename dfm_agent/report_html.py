@@ -767,6 +767,7 @@ def create_report(
     fixed=None,
     fix_result=None,
     source_sha256=None,
+    profile_compare=None,
 ):
     """Write one responsive Chinese HTML file with embedded CSS and SVG."""
     fixed, fix_result = _fix_result_input(fixed, fix_result)
@@ -774,6 +775,11 @@ def create_report(
         fix_result = _read_fix_result(fix_result)
         profile = profile or fix_result.get("profile")
     report = check(board, profile=profile, edge=edge, process=process, heuristics=True)
+    from dfm_agent.profile_hint import attach
+    from dfm_agent.profile_hint import html as profile_hint_html
+
+    attach(board, report, project=source, profile=profile, compare=profile_compare, edge=edge, heuristics=True)
+    hint_html = profile_hint_html(report["profile_hint"]) if "profile_hint" in report else ""
     if "coverage" not in report:
         report["coverage"] = coverage_status(board, report, heuristics=True)
     fixed_board = (fixed if isinstance(fixed, Board) else _load_fixed([board], fixed)[0]) if fixed is not None else None
@@ -890,6 +896,7 @@ def create_report(
 .manual-guide .guide-content{{padding:16px;overflow-wrap:anywhere}}.manual-guide li{{padding:5px 0}}
 </style></head><body><main><header><h1>{_e(title)}</h1><p class="muted">来源：{_e(source_label)} · 单位：mm · 规则检查为确定性结果</p>{_coverage_html(report["coverage"])}{result_summary}{hero}{overview}</header>
 {results_html}
+{hint_html}
 <section><h2>板图与违规编号</h2><p class="muted">板图中的编号可跳转到下方同号违规记录；板图来自现有解析模型。孔间距连线连接两孔中心，标注值为孔壁间距；孔到板边连线连接孔中心与最近板边点。</p><div class="drawing">{svg}</div></section>
 <section class="findings"><h2>违规清单（{count}）</h2>{_violations_html(report)}</section>
 {heuristics_html}
@@ -960,7 +967,7 @@ document.querySelectorAll('.fix-results').forEach(function(section) {{
 
 def create_multi_report(
     boards, source, output, profile=None, edge="cnc", agent=False, process="standard", max_auto_fix=None, fixed=None,
-    fix_result=None, source_sha256=None,
+    fix_result=None, source_sha256=None, profile_compare=None,
 ):
     """Write one HTML report with a distinct, complete section for every PCB."""
     if not boards:
@@ -968,7 +975,7 @@ def create_multi_report(
     fixed, fix_result = _fix_result_input(fixed, fix_result)
     if len(boards) == 1:
         return create_report(
-            boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed, fix_result, source_sha256
+            boards[0], source, output, profile, edge, agent, process, max_auto_fix, fixed, fix_result, source_sha256, profile_compare
         )
     coverage = aggregate_coverage(
         check(b, profile=profile, edge=edge, process=process, heuristics=True)["coverage"] for b in boards
@@ -1002,6 +1009,7 @@ def create_multi_report(
                     fixed_boards[index],
                     results[index],
                     source_sha256,
+                    profile_compare,
                 )
             )
         documents = [path.read_text(encoding="utf-8") for path in paths]
