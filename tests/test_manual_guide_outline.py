@@ -62,12 +62,35 @@ def test_no_unclosed_warning_for_missing_or_closed_outline(outline):
 
 
 def test_silk_edge_steps_identify_layer_actual_boundary_and_recheck():
-    board = Board(board_outline=[[(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)]],
+    # The 1.2 mm text envelope cannot fit a 1.3 mm board with 0.2 mm margins.
+    board = Board(board_outline=[[(0, 0), (20, 0), (20, 1.3), (0, 1.3), (0, 0)]],
                   texts=[Text(3, (5, .1), "R", .2, 1)])
+    original = deepcopy(board)
+    evidence, = check(board)["violations"]
+    assert evidence["rule_id"] == "silk_on_board_edge"
     guide = build_guide(board)
-    item = next(i for i in guide["items"] if i["rule_id"] == "silk_on_board_edge")
+    item, = guide["items"]
+    assert board == original
+    assert guide["violations_before"] == guide["total"] == 1
+    assert guide["summary"]["categories"] == {"silk_on_board_edge": 1}
+    assert all(item[key] == value for key, value in evidence.items())
+    assert "2 mm 内无安全候选" in "；".join(item["cannot_auto_fix"])
     steps = "\n".join(item["manual_steps"])
     assert "丝印层选中该文字/线条→向板内移动或缩短线条" in steps
     assert "实际字形/线条边界到板框层（Board Outline）的间距≥0.2 mm" in steps
     assert "重新运行 DFM 检查" in steps
     assert "包围盒近似" in steps
+
+
+def test_silk_edge_safe_translation_leaves_no_manual_item():
+    board = Board(board_outline=[[(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)]],
+                  texts=[Text(3, (5, .1), "R", .2, 1)])
+    original = deepcopy(board)
+    evidence, = check(board)["violations"]
+    assert evidence["rule_id"] == "silk_on_board_edge"
+    guide = build_guide(board)
+    assert board == original
+    assert guide["violations_before"] == 1
+    assert guide["total"] == 0
+    assert guide["items"] == []
+    assert "silk_on_board_edge" not in guide["summary"]["categories"]
