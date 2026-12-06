@@ -35,7 +35,7 @@ HTML 单页沿用报告的配色与卡片样式，内嵌 CSS / JavaScript，无�
 
 ## 在编辑器中执行
 
-先在工程副本上落实 `fix` 已通过的动作，再按清单处理剩余问题。若只希望从已经写回的工程生成清单，可将修复副本作为输入。若人工更改了布局，应重新生成清单，不要继续使用旧坐标。
+先在工程副本上落实 `fix` 已通过的动作，再按清单处理剩余问题。若希望检查已经写回的工程，使用 `--as-is` 直接检查副本；默认模式仍会再做内存修复试算，不能代替真实落盘结果。若人工更改了布局，应重新生成清单，不要继续使用旧坐标。
 
 Markdown 正文优先列出 `below_limit`，随后是其余严重度，再按规则类别分组；HTML 按汇总表的类别顺序分组，类别内优先列出低于加工极限的条目。每条包含：
 
@@ -63,3 +63,23 @@ Python 接口：`build_guide(board)` 返回单板字典，`render_markdown(guide
 CLI `guide` 支持 `--process-option castellated`，与 `check/fix/diff/report/try` 一致继承半孔策略，候选修复采用整板复检。CNC 的专用项 `castellated_hole_review` 为人工复核 warning，清单给出嘉立创EDA焊盘属性、孔形/孔径/镀铜、板框定位、保留侧铜测量、CNC 拼板与下单选择半孔工艺的步骤。V割候选报告 error 级 `castellated_requires_cnc`，保留普通检查，并展示官方依据及操作步骤；全板 edge 无法表达逐边加工。参见[规则与边界](rules.md#金属化半孔--邮票孔边缘焊盘)。
 
 默认文字修复试算包含增高＋短距平移原子事务，不需要 `--accept-moves`；该选项仍用于铜图元建议位移。量化后高度和位置必须通过全部几何闸门、整板新增违规检查与写回重解析核对。codex248 的 fieldtest3 06 真实副本为 **202→62**、新增 **0**，相对旧修后 **63→62**；未达到 61 的保守拒绝原因见[06 实测](field-test-3.md#06-文字增高平移事务codex248)。清单仍可能保留无法在 2 mm 内安全移动的文字，不将近似 bbox 当精确字体或原生 DRC 证明。
+
+## 孔/焊环联合处置卡
+
+`min_pth_annular_ring`、`drill_to_board_edge`、`pth_hole_spacing` 按同一孔合并为联合处置卡；孔距涉及的两孔及其关联告警合并在同一卡中。JSON 的 `items`、`total`、类别和严重度统计仍逐条计数，`hole_cards` 提供卡片、`coverage_count` 和完整 `items`；`hole_card_count` 是卡数，`hole_coverage_count` 是覆盖的原始告警数，两者不可混用。MD/HTML 每张卡只显示一次，卡内保留全部原始规则、尺寸、阈值、来源、近似限制和写回拒绝原因。
+
+卡片复用半孔检查器的候选识别，先复核孔中心/槽中脊、金属化和板框。半孔候选先核对模块接口、下单选择半孔工艺，再执行 `check <工程> --process-option castellated --edge cnc`；未确认工艺前保持孔位。候选卡不提供向板内移动建议，也不把专用复核当作放行；默认 check 告警和阈值不变。
+
+普通孔按证据给出嘉立创EDA焊盘属性中的外径、孔径操作。同心圆孔列出 `D≥d+2r` 推荐尺寸；槽孔、偏孔、非圆盘或形状未知时要求测量各侧焊环。孔距列实际孔中心和圆孔中心距目标，先核对器件安装图；整组件平移不能解决同组件内部孔距。孔边先确认外伸接口、安装孔和机壳约束，确认可移动后才修改安装孔位置。所有修改须在副本中重新铺铜、DRC、DFM 及机械复核。
+
+落盘结果与 writer 审计可通过以下方式关联（全部只读）：
+
+```bash
+dfm-agent guide fixed.epro2 --as-is --writer-audit fix.json -o holes.json
+dfm-agent guide fixed.epro2 --as-is --writer-audit fix.json -o holes.md
+dfm-agent guide fixed.epro2 --as-is --writer-audit fix.json -o holes.html
+```
+
+`fix.json` 是生成该副本的 fix JSON 输出，CLI 核对其 `writeback.output` 与输入工程路径，并按原 PCB 序号匹配多板结果；不匹配时报错。审计文件仅提供归因，告警始终来自对当前输入的直接 check，不沿用旧 verification 的计数。`--as-is` 不能与 `--accept-moves` 同用，`--writer-audit` 必须配合 `--as-is`。共享封装多实例写回被拒的项目仍标为“落盘仍未修”，保留 writer 原因，不能因 planner 标记 applied 就消失。审计路径相同不证明内容未变，工程改动后应重新生成审计和清单。
+
+Python 接口对应 `build_guide(board, as_is=True, writer_audit=<该PCB的fix结果字典>)`；调用者负责提供匹配的 PCB 审计。每条 `original_violation` 保留原始告警；`state` 区分 `input_check` 与默认 `fix_simulation`。联合卡只是组织人工处置，不是自动修复或制造误报豁免。

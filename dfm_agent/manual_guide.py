@@ -12,7 +12,8 @@ from dfm_agent.fix import apply_plan, plan
 from dfm_agent.fix.planner import manual_reason, plan_actions
 from dfm_agent.fix.suggestions import MIL_MM, manual_suggestions, suggestion_text
 from dfm_agent.models import Board
-from dfm_agent.rules.engine import load_rules, resolve_profile
+from dfm_agent.rules.castellated import candidates
+from dfm_agent.rules.engine import check, load_rules, resolve_profile
 
 # Relative effort is an editorial ordering, never a time or manufacturing estimate.
 _EFFORT = {
@@ -25,6 +26,7 @@ _EFFORT = {
     "silk_on_board_edge": (2, "标识移动并复核"),
     "silk_outside_board": (2, "标识移动并复核"),
     "min_pth_annular_ring": (4, "封装或布局调整"),
+    "drill_to_board_edge": (4, "孔位与机械约束复核"),
     "pth_hole_spacing": (4, "封装或布局调整"),
     "solder_mask_bridge": (4, "封装或开窗调整"),
     "keepout_violation": (4, "布局及用途复核"),
@@ -195,12 +197,154 @@ def _coverage_notes(diagnostics):
     return "；".join(notes) + "。"
 
 
+_HOLE_RULES = {"min_pth_annular_ring", "drill_to_board_edge", "pth_hole_spacing"}
+
+
+def _hole_evidence(board, ref, found):
+    kind, ident = ref.split(":")
+    pad = (board.pads if kind == "pad" else board.vias)[int(ident)]
+    via = kind == "via"
+    row = {"reference": ref, "component": getattr(pad, "component", None), "source_id": getattr(pad, "source_id", None),
+           "pad_xy_mm": pad.xy, "hole_xy_mm": getattr(pad, "hole_xy", pad.xy),
+           "hole_shape": getattr(pad, "hole_shape", "ROUND" if via else None), "hole_mm": pad.hole,
+           "hole_width_mm": getattr(pad, "hole_width_mm", pad.hole),
+           "hole_height_mm": getattr(pad, "hole_height_mm", pad.hole),
+           "hole_rotation_degrees": getattr(pad, "hole_rotation_degrees", None),
+           "plated": getattr(pad, "plated", True if via else None),
+           "copper_shape": getattr(pad, "shape", "ROUND" if via else None),
+           "copper_width_mm": getattr(pad, "width", getattr(pad, "diameter", None)),
+           "copper_height_mm": getattr(pad, "height", getattr(pad, "diameter", None))}
+    if ref in found:
+        row.update(hole_spine_mm=found[ref]["spine"], edge_segment_mm=found[ref]["edge"])
+    return row
+
+
+def _round_hole(row):
+    return (row["hole_shape"] in {"ROUND", "CIRCLE", "ELLIPSE"}
+            and row["hole_mm"] is not None and row["hole_mm"] > 0
+            and row["hole_width_mm"] == row["hole_height_mm"])
+
+
+def _hole_steps(rows, findings, half):
+    steps = ["在嘉立创EDA按元件、引脚/原生 ID、网络和坐标选中卡内有孔焊盘；打开属性面板，"
+             "核对金属化、孔形、孔径/槽长短轴、角度、孔中心偏移与铜盘外径。"]
+    for row in rows:
+        steps.append(f"{row['reference']}：孔中心 {row['hole_xy_mm']} mm；孔形 {row['hole_shape'] or '未提供'}；"
+                     f"孔长短轴 {_distance(row['hole_width_mm'])} × {_distance(row['hole_height_mm'])}；"
+                     f"铜盘 {_distance(row['copper_width_mm'])} × {_distance(row['copper_height_mm'])}；"
+                     f"金属化 {row['plated']}（None 表示未知）。")
+    if half:
+        steps += ["半孔候选：先显示板框层（Board Outline），测量孔中心/槽中脊与切边位置，核对模块接口和机械图。"
+                  "候选识别不等于已确认半孔意图或制造通过。",
+                  "嘉立创下单选择半孔工艺，确认 CNC 成形、板厚、槽形可加工性和拼板；"
+                  "对同一工程执行 check <工程> --process-option castellated --edge cnc 复核专用检查。",
+                  "槽孔、偏孔及方盘在EDA测量保留侧铜与孔壁间距；工艺未确认前保持孔位，先完成半孔用途复核。"]
+    else:
+        by_ref = {r["reference"]: r for r in rows}
+        for item in findings:
+            rule, target = item["rule_id"], item.get("threshold_mm")
+            if rule == "min_pth_annular_ring":
+                row = by_ref[item["object"]]
+                if (_round_hole(row) and row["copper_shape"] in {"ROUND", "CIRCLE", "ELLIPSE"}
+                        and row["copper_width_mm"] == row["copper_height_mm"]
+                        and row["pad_xy_mm"] == row["hole_xy_mm"] and target is not None):
+                    steps.append(f"{item['object']} 同心圆孔：焊盘属性修改外径 D≥d+2r="
+                                 f"{_distance(row['hole_mm'] + 2 * target)}（推荐焊环 r={_distance(target)}）；"
+                                 f"独立极限焊环 {_distance(item.get('limit_mm'))}，不得当作推荐目标。"
+                                 "若考虑修改孔径，先按器件引脚公差核对装配余量，不能为消警随意缩孔。")
+                else:
+                    steps.append("槽孔/偏孔/非圆盘或形状证据不足：在焊盘属性分别核对铜盘外形、孔长短轴及偏移；"
+                                 "测量各侧最小焊环，再调整外径/孔径，不能套同心圆孔公式保证完整焊环。")
+            elif rule == "drill_to_board_edge":
+                steps.append(f"孔壁到板边实测 {_distance(item.get('measured_mm'))}，筛查阈值 {_distance(target)}；"
+                             "该孔边阈值是经验筛查，不能称为厂家钻孔极限。先核对外伸连接器、安装孔与机壳尺寸；"
+                             "确认安装孔可移动后，在EDA选中安装孔修改位置/坐标，向板内移动并复核孔壁到板框距离。"
+                             "受固定接口约束时先复核机械方案，不直接移动孔或改板框。")
+            elif rule == "pth_hole_spacing":
+                a, b = [by_ref[ref] for ref in item["object"].split("/")]
+                if _round_hole(a) and _round_hole(b) and target is not None:
+                    goal = (a["hole_mm"] + b["hole_mm"]) / 2 + target
+                    actual = math.dist(a["hole_xy_mm"], b["hole_xy_mm"])
+                    steps.append(f"两圆孔中心距现为 {_distance(actual)}，目标≥{_distance(goal)}；"
+                                 f"几何缺口 {_distance(max(0, goal - actual))}，不是已验证的可执行位移。")
+                steps.append(f"孔壁间距实测 {_distance(item.get('measured_mm'))}，目标≥{_distance(target)}。"
+                             "在EDA同时选中两孔，核对器件安装图及封装孔阵列；同组件内部孔距不能靠整组件平移修复。"
+                             "确认机械约束后调整孔阵列或换器件，跨组件时才考虑调整组件/安装孔位置并重布连接。")
+        steps.append("焊盘受封装约束时先核对封装定义及全部受影响实例；共享封装多实例不支持单实例改库捷径。"
+                     "增大铜盘后同步测量邻铜、孔壁间距及板边，机械/装配约束确认后才更新到PCB。")
+    return [*steps, "在工程副本落实后重新铺铜，运行嘉立创EDA DRC、DFM 与机械约束复核，确认网络连接且未新增违规。"]
+
+
+def _hole_cards(board, items):
+    found = candidates(board)  # The checker owns recognition; never infer intent from names/hints.
+    groups = []
+    for item in items:
+        if item["rule_id"] not in _HOLE_RULES:
+            continue
+        refs = set(item["object"].split("/"))
+        hits = [g for g in groups if g[0] & refs]
+        merged = (set(refs), [item])
+        for group in hits:
+            merged[0].update(group[0])
+            merged[1].extend(group[1])
+            groups.remove(group)
+        groups.append(merged)
+    cards = []
+    for refs, findings in groups:
+        ident = "hole-card-" + str(len(cards) + 1)
+        rows = [_hole_evidence(board, ref, found) for ref in sorted(refs)]
+        half = any(ref in found for ref in refs)
+        steps = _hole_steps(rows, findings, half)
+        for item in findings:
+            item.update(hole_card_id=ident, manual_steps=steps)
+            if half:
+                item["cannot_auto_fix"] = ["半孔候选：先确认下单半孔工艺、CNC 成形及保留侧铜"]
+            # A generic computed suggestion must not reintroduce a move for a half-hole.
+            if half:
+                item["suggestion"] = {"status": "manual_review", "reason": "先确认半孔工艺与保留侧铜"}
+        cards.append({"id": ident, "object": "/".join(sorted(refs)), "castellated_candidate": half,
+                      "holes": rows, "coverage_count": len(findings), "items": findings, "manual_steps": steps})
+    return cards
+
+
+def _display_items(guide):
+    """Render each connected hole task once; JSON items retain every finding."""
+    cards = {c["id"]: c for c in guide.get("hole_cards", [])}
+    shown = set()
+    for item in guide["items"]:
+        ident = item.get("hole_card_id")
+        if not ident:
+            yield item
+        elif ident not in shown:
+            shown.add(ident)
+            card = cards[ident]
+            objects = {o["reference"]: o for i in card["items"] for o in i["objects"]}
+            yield {**item, "rule_name": "孔/焊环联合处置卡", "object": card["object"],
+                   "objects": list(objects.values()), "hole_card": card,
+                   "cannot_auto_fix": _reasons(*(r for i in card["items"] for r in i["cannot_auto_fix"]))}
+
+
+def _card_detail(item):
+    card = item.get("hole_card")
+    if not card:
+        return ""
+    # Full original rule dictionaries preserve source, tier, approximation and unknown fields.
+    return json.dumps({"coverage_count": card["coverage_count"],
+                       "castellated_candidate": card["castellated_candidate"],
+                       "findings": [{"violation": i["original_violation"],
+                                     "cannot_auto_fix": i["cannot_auto_fix"],
+                                     "repair_status": i.get("repair_status", "待人工复核"),
+                                     "writeback_rejections": i.get("writeback_rejections", [])}
+                                    for i in card["items"]]}, ensure_ascii=False, indent=2)
+
+
 def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="standard", copper="1oz",
-                accept_moves=None):
-    """Simulate ordinary fix, then describe only authoritative remaining findings.
+                accept_moves=None, as_is=False, writer_audit=None):
+    """Describe fix-simulation findings, or directly check the input with as_is.
 
     No input board, project, tracking setting, or fix policy is changed. Advice is
     recomputed on the final geometry, avoiding stale pre-fix moves or zip order.
+    writer_audit supplies refusal reasons only; as_is always checks current geometry.
     """
     from dfm_agent.cli import _RULE_NAMES
 
@@ -208,9 +352,19 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
     options = dict(profile=profile, edge=edge, process=process)
     # Pre-fix suggestions are consumed only by explicitly accepted moves.
     # Always compute the displayed advice below on the authoritative final board.
-    make_plan = plan_actions if accept_moves is None or accept_moves is False else plan
-    fix_plan = make_plan(board, rules_path, 2, copper, **options)
-    fixed, verification = apply_plan(board, fix_plan, rules_path, 2, copper, accept_moves=accept_moves, **options)
+    if writer_audit is not None and not as_is:
+        raise ValueError("writer_audit 必须配合 as_is=True，避免用内存试算覆盖真实落盘状态")
+    if as_is:
+        if accept_moves is not None:
+            raise ValueError("落盘检查不能同时试算 accept_moves")
+        fixed = board
+        report = check(board, rules_path, 2, copper, **options)
+        verification = {"remaining_violations": report["violations"],
+                        "violations_before": len(report["violations"]), "actions": []}
+    else:
+        make_plan = plan_actions if accept_moves is None or accept_moves is False else plan
+        fix_plan = make_plan(board, rules_path, 2, copper, **options)
+        fixed, verification = apply_plan(board, fix_plan, rules_path, 2, copper, accept_moves=accept_moves, **options)
     _, selected = load_rules(rules_path, 2, copper, **options)
     definitions = {r["id"]: r for r in selected}
     remaining = verification["remaining_violations"]
@@ -219,6 +373,11 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
         key = (action.get("rule_id"), action.get("source_object", action["target"]))
         if action["status"] != "applied":
             actions[key] = action
+    rejected = (writer_audit or {}).get("writeback", {}).get("manual_actions", [])
+    for action in rejected:
+        rule = action.get("rule_id") or {"increase_pad_size": "min_pth_annular_ring"}.get(action.get("action"))
+        if rule:
+            actions[(rule, action["target"])] = action
     aligned = [dict(action="manual_review", reason=actions.get((v["rule_id"], v["object"]), {}).get(
         "reason") or manual_reason(v["rule_id"])) for v in remaining]
     suggestions = manual_suggestions(fixed, remaining, aligned, selected)
@@ -233,7 +392,7 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
                 for pair in violation.get("open_chain_endpoints_mm", [])]}
         definition = definitions.get(rule, {})
         objects = _objects(fixed, violation)
-        items.append({**violation, "rule_name": _RULE_NAMES.get(rule, {
+        items.append({**violation, "original_violation": dict(violation), "rule_name": _RULE_NAMES.get(rule, {
             "outside_board": "铜图元超出板框", "via_track_clearance": "过孔到走线间距",
             "unclosed_board_outline": "板框未闭合", "castellated_hole_review": "半孔专用工艺复核",
             "castellated_requires_cnc": "半孔边需CNC成形"}.get(rule, rule)),
@@ -243,12 +402,25 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
             "rule_note": definition.get("note", ""), "effort": _EFFORT.get(rule, (3, "局部重布线并复核"))[1]})
     items.sort(key=lambda x: (0 if x.get("tier") == "below_limit" else 1,
                               0 if x.get("severity") == "error" else 1, x["rule_id"], x["object"]))
+    hole_cards = _hole_cards(fixed, items)
+    for item in items:
+        failures = [a for a in rejected if a.get("target") in item["object"].split("/")
+                    and (a.get("rule_id") == item["rule_id"] or
+                         (a.get("action") == "increase_pad_size" and
+                          item["rule_id"] == "min_pth_annular_ring"))]
+        if failures:
+            item["writeback_rejections"] = failures
+            item["cannot_auto_fix"] = _reasons(*(a["reason"] for a in failures))
+            item["repair_status"] = "落盘仍未修：写回被拒"
     categories = Counter(i["rule_id"] for i in items)
     names = {i["rule_id"]: i["rule_name"] for i in items}
     workload = sorted(categories, key=lambda r: (-_EFFORT.get(r, (3, ""))[0], -categories[r], r))
     info = getattr(board, "parser_info", {}) or {}
     diagnostics = {k: info[k] for k in ("unknown_primitives", "missing_footprints", "silkscreen_images") if info.get(k)}
-    return {"diagnostics": diagnostics, "pcb": getattr(board, "pcb_name", "PCB"),
+    return {"diagnostics": diagnostics, "state": "input_check" if as_is else "fix_simulation",
+            "hole_cards": hole_cards, "hole_card_count": len(hole_cards),
+            "hole_coverage_count": sum(c["coverage_count"] for c in hole_cards),
+            "pcb": getattr(board, "pcb_name", "PCB"),
             "pcb_index": getattr(board, "pcb_index", 1),
             "profile": profile, "profile_source": profile_source, "copper_layer_count": count,
             "accept_moves": accept_moves,
@@ -260,7 +432,9 @@ def build_guide(board, *, rules_path=None, profile="auto", edge="cnc", process="
                                             "effort": _EFFORT.get(r, (3, "局部重布线并复核"))[1],
                                             "severity": list(dict.fromkeys(i.get("severity", "未提供")
                                                                           for i in items if i["rule_id"] == r)),
-                                            "operation": next(_steps(i, [], {})[1].split("。")[0] + "。"
+                                            "operation": next(("先确认半孔意图与机械约束，再按联合处置卡复核。"
+                                                               if r in _HOLE_RULES
+                                                               else _steps(i, [], {})[1].split("。")[0] + "。")
                                                               for i in items if i["rule_id"] == r)} for r in workload]}}
 
 
@@ -275,13 +449,18 @@ def render_markdown(guide):
         return f"({', '.join(_number(x) for x in value['mm'])}) mm / " + (
             f"({', '.join(_number(x) for x in value['mil'])}) mil")
 
+    as_is = guide.get("state") == "input_check"
+    state_text = (f"输入落盘直接检查 {guide['total']} 条；未做修复试算。" if as_is else
+                  f"修复试算前 {guide['violations_before']} 条，试算后剩余 {guide['total']} 条。")
     lines = [f"# 人工修复清单：{safe(guide['pcb'])}", "",
-             f"修复试算前 {guide['violations_before']} 条，试算后剩余 {guide['total']} 条。",
+             state_text,
              f"配置：{guide['profile']} / {guide['copper']} / {guide['edge']} / {guide['process']}。",
-             "仅试算，不写回工程。坐标沿用解析器原始轴向；对象索引从 0 开始，不等于编辑器原生 ID。",
+             ("只读检查，不写回工程。" if as_is else "仅试算，不写回工程。") +
+             "坐标沿用解析器原始轴向；对象索引从 0 开始，不等于编辑器原生 ID。",
              "请打开与输入一致的 PCB；坐标指违规定位点，对象另列坐标/折点"
              "（超过 6 个时仅列前 3 个及总数），不声称是最小间距点。",
-             "先在工程副本中落实已通过的自动修复，再执行此清单；修改后重新检查。",
+             ("在输入工程副本中执行清单；修改后重新检查。" if as_is else
+              "先在工程副本中落实已通过的自动修复，再执行此清单；修改后重新检查。"),
              "以下后果原样引用剩余违规的 consequence 字段；缺失值不推断。", ""]
     for warning in reversed(guide["summary"].get("warnings", [])):
         lines[2:2] = [f"> **⚠ {safe(warning)}**", ""]
@@ -297,8 +476,13 @@ def render_markdown(guide):
         lines.append(f"| {safe(row['rule_name'])} | {row['count']} | "
                      f"{safe('、'.join(row['severity']))} | {safe(row['operation'])} |")
     lines.append("")
+    if guide.get("state") == "input_check":
+        lines.extend(["状态：输入落盘直接检查；未做修复试算，全部原始告警保留。", ""])
+    if guide.get("hole_cards"):
+        lines.extend([f"孔/焊环联合处置卡：{guide['hole_card_count']} 张，"
+                      f"覆盖 {guide['hole_coverage_count']} 条原始告警；以下卡内保留原始明细。", ""])
     group = None
-    for number, item in enumerate(guide["items"], 1):
+    for number, item in enumerate(_display_items(guide), 1):
         tier = "低于加工极限（优先）" if item.get("tier") == "below_limit" else "推荐值/人工复核"
         severity = item.get("severity", "未提供")
         key = (tier, severity, item["rule_id"])
@@ -306,6 +490,8 @@ def render_markdown(guide):
             lines.extend([f"## {tier} / {severity} / {safe(item['rule_name'])}", ""])
             group = key
         lines.extend([f"### {number}. {safe(item['rule_name'])} — {safe(item['object'])}", ""])
+        if item.get("hole_card"):
+            lines.extend(["原始明细（完整保留逐条规则证据）：", "", "```json", _card_detail(item), "```", ""])
         for obj in item["objects"]:
             lines.append(f"- 对象：{safe(obj['type'])}；ID/索引 {safe(obj['reference'])}；"
                          f"原生 ID {safe(obj['source_id'] or '未提供')}；网络 {safe(obj['net'] or '未提供')}；"
@@ -375,6 +561,7 @@ font-size:12px;border-radius:5px;padding:2px 8px;margin:4px;background:var(--sur
 .badge.below-limit{color:var(--bad)}.finding-body{padding:4px 20px 20px}
 .location{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:16px 0}
 code{font:13px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
 button{font:inherit;color:var(--accent);border:1px solid var(--line);background:var(--surface);
 border-radius:6px;min-height:44px;padding:8px 12px;cursor:pointer}button:disabled{color:var(--muted);cursor:default}
 .copy-status{color:var(--muted);font-size:12px}.manual-copy{width:100%;font:inherit;color:var(--ink);
@@ -445,14 +632,19 @@ def render_html(guides):
               '<meta name="viewport" content="width=device-width, initial-scale=1">',
               '<title>人工修复清单 · dfm-agent</title><style>', _GUIDE_CSS, '</style></head><body><main>']
     for pcb_index, guide in enumerate(guides, 1):
+        as_is = guide.get("state") == "input_check"
+        state_text = (f"输入落盘直接检查 {guide['total']} 条；未做修复试算。" if as_is else
+                      f"修复试算前 {guide['violations_before']} 条；以下为最终复检的剩余违规。")
         rows = guide["summary"]["workload_order"]
+        if guide.get("state") == "input_check":
+            blocks.append('<p class="notice">状态：输入落盘直接检查；未做修复试算，全部原始告警保留。</p>')
         prefix = f"pcb-{pcb_index}"
         blocks.extend([
             f'<article aria-labelledby="{prefix}"><header><p class="eyebrow">DFM AGENT / 人工修复清单</p>',
             f'<h1 id="{prefix}">{e(guide["pcb"])}</h1>',
             *[f'<p class="notice" role="alert"><strong>⚠ {e(warning)}</strong></p>'
               for warning in guide["summary"].get("warnings", [])],
-            f'<p class="muted">修复试算前 {e(guide["violations_before"])} 条；以下为最终复检的剩余违规。</p>',
+            f'<p class="muted">{e(state_text)}</p>',
             '<div class="metrics">',
         ])
         for label, value in [("剩余条数", guide["total"]), ("类别数", len(rows)),
@@ -461,14 +653,20 @@ def render_html(guides):
         blocks.append('</div><div class="config">' + ''.join(
             f'<span>{label}：{e(guide[key])}</span>' for label, key in
             [("规则配置", "profile"), ("铜厚", "copper"), ("板边", "edge"), ("工艺", "process")]) + '</div>')
-        blocks.append('<div class="notice">仅试算，不写回工程。请打开与输入一致的 PCB；'
-                      '先在工程副本中落实已通过的自动修复，'
-                      '再执行此清单；修改后重新检查。坐标沿用解析器原始轴向；对象索引从 0 开始，不等于编辑器原生 ID。'
+        blocks.append('<div class="notice">' +
+                      ('只读检查，不写回工程。请在输入工程副本中执行清单；' if as_is else
+                       '仅试算，不写回工程。请打开与输入一致的 PCB；'
+                       '先在工程副本中落实已通过的自动修复，再执行此清单；') +
+                      '修改后重新检查。坐标沿用解析器原始轴向；对象索引从 0 开始，不等于编辑器原生 ID。'
                       '违规定位点不声称是最小间距点；对象另列坐标/折点（超过 6 个时仅列前 3 个及总数）。'
                       '加工后果原样引用剩余违规的 consequence 字段，缺失值不推断。</div>')
         if guide.get("diagnostics"):
             blocks.append('<p class="notice">覆盖范围提示（请在编辑器 DRC 中复核）：' +
                           e(_coverage_notes(guide["diagnostics"])) + '</p>')
+        if guide.get("hole_cards"):
+            blocks.append('<p class="notice">孔/焊环联合处置卡：' +
+                          e(guide['hole_card_count']) + ' 张，覆盖 ' +
+                          e(guide['hole_coverage_count']) + ' 条原始告警；卡内保留原始明细。</p>')
         if guide.get("accept_moves") is not None:
             blocks.append('<p class="notice">位移试算：已人工确认 ' +
                           e(guide["accept_moves"] or "全部可接受建议") + '，下列仅列确认位移后的剩余违规。</p>')
@@ -485,7 +683,7 @@ def render_html(guides):
             blocks.append(f'<section class="category" id="{prefix}-category-{index}">'
                           '<div class="category-heading"><h3>' + e(row["rule_name"]) +
                           f'</h3><span class="muted">{e(row["count"])} 条 · {e(row["effort"])}</span></div>')
-            for number, item in enumerate(guide["items"], 1):
+            for number, item in enumerate(_display_items(guide), 1):
                 if item["rule_id"] != row["rule_id"]:
                     continue
                 below = item.get("tier") == "below_limit"
@@ -497,6 +695,9 @@ def render_html(guides):
                               f'<span class="badge">{e(item.get("severity", "未提供"))}</span></summary>'
                               '<div class="finding-body"><div class="location"><div><b>违规定位</b><br><code>' +
                               e(pos(item["position"])) + '</code></div>')
+                if item.get("hole_card"):
+                    blocks.append('<h4>原始明细（完整保留逐条规则证据）</h4><pre>' +
+                                  e(_card_detail(item)) + '</pre>')
                 coordinate = pos(item["position"])
                 copy_attr = f'data-copy="{e(coordinate)}"' if item["position"] else 'disabled'
                 blocks.append(f'<button type="button" {copy_attr}>复制定位坐标</button>'
@@ -559,6 +760,8 @@ def register_command(subparsers):
     parser.add_argument("--format", choices=["md", "json", "html"], default=None)
     parser.add_argument("--accept-moves", nargs="?", const="", default=None, metavar="TARGETS",
                         help="人工确认建议位移；无值接受全部，或指定 track:1,via:1（从 0 开始）")
+    parser.add_argument("--as-is", action="store_true", help="直接检查输入落盘状态，不做修复试算")
+    parser.add_argument("--writer-audit", help="对应输入副本的 fix JSON 审计（须配合 --as-is）")
     parser.set_defaults(guide_handler=run_cli)
 
 
@@ -577,7 +780,23 @@ def run_cli(args):
         boards = select_boards([board], args.pcb)
     else:
         boards = parse_all(source, args.pcb)
-    guides = [build_guide(b, accept_moves=args.accept_moves) for b in boards]
+    audit = json.loads(Path(args.writer_audit).read_text(encoding="utf-8")) if args.writer_audit else None
+    audits = []
+    for board in boards:
+        entry = audit
+        if audit and "pcbs" in audit:
+            matches = [p["check"] for index, p in enumerate(audit["pcbs"], 1)
+                       if index == getattr(board, "pcb_index", 1)]
+            if len(matches) != 1:
+                raise ValueError("writer 审计缺少唯一对应 PCB")
+            entry = matches[0]
+        if entry:
+            written = entry.get("writeback", {}).get("output")
+            if not written or Path(written).resolve() != source.resolve():
+                raise ValueError("writer 审计的输出路径与输入工程不一致")
+        audits.append(entry)
+    guides = [build_guide(b, accept_moves=args.accept_moves, as_is=args.as_is, writer_audit=a)
+              for b, a in zip(boards, audits, strict=True)]
     fmt = args.format or ({".json": "json", ".html": "html", ".htm": "html"}.get(
         output.suffix.lower(), "md") if output else "md")
     if fmt == "json":
