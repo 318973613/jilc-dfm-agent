@@ -1,6 +1,7 @@
 """Read-only geometric advice. Coordinates use the parser's unmodified axes."""
 
 import math
+from copy import copy
 from itertools import product
 
 from dfm_agent.rules.engine import (
@@ -22,6 +23,18 @@ from .accept_moves import (
 from .quantization import CLEARANCE_MARGIN_MM, coordinate_mm
 
 MIL_MM = 0.0254
+
+
+def _moved_track_view(board, updates):
+    """Read-only trial context; copy only the tracks whose points change."""
+    candidate = copy(board)
+    candidate.tracks = list(board.tracks)
+    for target, points in updates.items():
+        index = int(target.split(":")[1])
+        track = copy(board.tracks[index])
+        track.points = [tuple(p) for p in points]
+        candidate.tracks[index] = track
+    return candidate
 
 
 def _object(board, target):
@@ -261,7 +274,7 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
     import json
     import tempfile
 
-    from .accept_moves import edge_reason, jog_copper_reason, jog_reason, moved_board
+    from .accept_moves import edge_reason, jog_copper_reason, jog_reason
     from .incremental import IncrementalCheck
     from .planner import new_violations
 
@@ -347,7 +360,7 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
                   point(right - inset*ramp, shift), point(finish), b]
         points = [tuple(coordinate_mm(v) for v in p) for p in points]
         points[0], points[-1] = a, b
-        candidate = moved_board(board, {f"track:{index}": points})
+        candidate = _moved_track_view(board, {f"track:{index}": points})
         failure = (jog_reason(board, candidate, index)
                    or edge_reason(candidate, {f"track:{index}": points}, selected)
                    or jog_copper_reason(candidate, index, selected))
@@ -501,7 +514,7 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
     import json
     import tempfile
 
-    from .accept_moves import edge_reason, jog_chain_reason, jog_copper_reason, moved_board
+    from .accept_moves import edge_reason, jog_chain_reason, jog_copper_reason
     from .incremental import IncrementalCheck
     from .planner import new_violations
 
@@ -610,7 +623,7 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
         if f"track:{index}" not in updates:
             failure = "目标冲突段在量化后未发生变化"
             continue
-        candidate = moved_board(board, updates)
+        candidate = _moved_track_view(board, updates)
         failure = (jog_chain_reason(board, candidate, chain["indices"])
                    or edge_reason(candidate, updates, selected)
                    or jog_copper_reason(candidate, index, selected, chain["indices"]))

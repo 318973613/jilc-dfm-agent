@@ -41,7 +41,12 @@ def resized(board, action):
         raise ValueError("invalid action target")
     candidate = copy(board)
     if action["action"] == "translate_silk":
-        candidate = deepcopy(board)
+        if target_type not in ("text", "track"):
+            raise ValueError("目标不是可平移的丝印对象")
+        collection = {"text": "texts", "track": "tracks"}[target_type]
+        objects = list(getattr(board, collection))
+        objects[index] = deepcopy(objects[index])
+        setattr(candidate, collection, objects)
         apply_translation(candidate, action["target"], action["after"])
         return candidate
     objects = list(getattr(board, collection))
@@ -199,6 +204,44 @@ class IncrementalCheck:
     def recheck_moves(self, candidate):
         """Coordinate changes invalidate every rule dependency; use full fallback."""
         return check(candidate, *self.args)["violations"]
+
+    def recheck_silk_move(self, candidate, current, target):
+        """Translate artwork without recomputing unchanged copper pairs.
+
+        Text has no electrical dependencies. A silk LINE can still participate
+        in the engine's clearance and isolated-track rules, so retain every
+        track on its layer (including the remote endpoint context), all pads,
+        vias and fills. Restore global IDs before merging with the baseline.
+        """
+        if not current:
+            return self.recheck_moves(candidate)
+        kind, number = target.split(":")
+        if kind == "text":
+            return self.recheck_text(candidate, current, target)
+        index = int(number)
+        layer = candidate.tracks[index].layer
+        if kind != "track" or layer not in (3, 4):
+            return self.recheck_moves(candidate)
+        local = copy(candidate)
+        indices = [i for i, track in enumerate(candidate.tracks) if track.layer == layer]
+        local.tracks = [candidate.tracks[i] for i in indices]
+        local.texts = []
+        mapping = {f"track:{li}": f"track:{gi}" for li, gi in enumerate(indices)}
+        layer_targets = set(mapping.values())
+
+        def affected(finding):
+            return target in finding["object"].split("/") or (
+                finding["rule_id"] in self.isolated_ids
+                and finding["object"] in layer_targets
+            )
+
+        findings = []
+        for finding in check(local, self.rule_paths["track"], *self.args[1:])["violations"]:
+            finding = dict(finding, object="/".join(
+                mapping.get(part, part) for part in finding["object"].split("/")))
+            if affected(finding):
+                findings.append(finding)
+        return [v for v in current if not affected(v)] + findings
 
     def nearby(self, box, margin):
         if box is None:

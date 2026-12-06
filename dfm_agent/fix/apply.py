@@ -174,7 +174,7 @@ def apply_plan(
             candidate = resized(working, action)
             before = current
             after = (
-                check(candidate, rules_path, layers, copper, profile=profile, edge=edge, process=process)["violations"]
+                verifier.recheck_silk_move(candidate, current, target)
                 if kind == "translate_silk"
                 else verifier.recheck(working, candidate, current, target)
             )

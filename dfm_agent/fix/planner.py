@@ -269,11 +269,9 @@ def _plan(
             try:
                 delta = silk_translation(board, v["object"], silk_margin)
                 candidate = resized(board, {"action": "translate_silk", "target": v["object"], "after": delta})
-                # This is an independent whole-board check: moving one mark can
-                # create a silk/pad overlap or another unrelated DFM finding.
-                after = check(candidate, rules_path, layers, copper, profile=profile, edge=edge, process=process)[
-                    "violations"
-                ]
+                # Recompute all rules affected by this mark, retaining the
+                # unchanged copper findings. Application keeps a full audit.
+                after = verifier.recheck_silk_move(candidate, report["violations"], v["object"])
                 added = new_violations(report["violations"], after)
                 remains = not silk_move_is_valid(candidate, v["object"], silk_margin)
                 if added or remains:
