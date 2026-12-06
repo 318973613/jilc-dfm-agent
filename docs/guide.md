@@ -2,15 +2,21 @@
 
 `guide` 对工程先运行与 `fix` 相同的离线修复试算，再以最终整板复检的剩余违规生成中文清单。工程不会被修改，默认不接受需要人工确认的位移；`--accept-moves` 可试算确认位移后的剩余违规。无需启动嘉立创EDA或联网。
 
+安装后在可写临时目录中执行；`guide-demo`、`guide-demo-v3` 须为全新目录：
+
 ```bash
-dfm-agent guide tests/fixtures/bad_board.json
-dfm-agent guide demo.eprj3 --pcb 1 -o guide.md
-dfm-agent guide demo.eprj2 --format html -o guide.html
-dfm-agent guide demo.eprj2 --format json -o guide.json
-python -m dfm_agent guide demo.eprj2 --pcb 1
-dfm-agent guide demo.eprj2 --accept-moves -o guide_moves.md
-dfm-agent guide demo.eprj2 --accept-moves track:1,via:1 -o guide_selected.md
+python -m dfm_agent try -o guide-demo
+python -m dfm_agent try --format eprj3 -o guide-demo-v3
+dfm-agent guide guide-demo/demo.eprj2
+dfm-agent guide guide-demo-v3/demo.eprj3 --pcb 1 -o guide.md
+dfm-agent guide guide-demo/demo.eprj2 --format html -o guide.html
+dfm-agent guide guide-demo/demo.eprj2 --format json -o guide.json
+python -m dfm_agent guide guide-demo/demo.eprj2 --pcb 1
+dfm-agent guide guide-demo/demo.eprj2 --accept-moves -o guide_moves.md
+dfm-agent guide guide-demo/demo.eprj2 --accept-moves track:1,via:1 -o guide_selected.md
 ```
+
+此演示默认清单剩余 **2** 条，确认全部或上述两个对象的位移后剩余 **0** 条。
 
 支持现有解析器可读取的工程以及 Board JSON。`--pcb` 使用从 1 开始的板序号或板名；不指定时各板独立试算，在同一文件中分别列出。默认输出 Markdown 到标准输出；`.html` 输出可直接浏览的独立 HTML；`--format json` 输出完整结构数据，`.json` 后缀也可自动选择 JSON。显式 `--format` 优先于文件后缀。
 

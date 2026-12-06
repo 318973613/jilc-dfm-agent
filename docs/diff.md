@@ -2,11 +2,17 @@
 
 `dfm-agent diff` 分别检查旧、新工程，并按违规对象归类，便于审查设计迭代，也可用于 CI 门禁。
 
+安装后在可写临时目录执行；`diff-demo` 须为全新目录。以下使用 `try` 生成的源工程与修复副本：
+
 ```bash
-dfm-agent diff old.epro2 new.epro2
-dfm-agent diff old.epro2 new.epro2 --pcb 1 --format json -o artifacts/dfm-diff.json
-dfm-agent diff old.epro2 new.epro2 --format html -o artifacts/dfm-diff.html
+python -m dfm_agent try -o diff-demo
+dfm-agent diff diff-demo/demo.eprj2 diff-demo/demo_fixed.eprj2
+dfm-agent diff diff-demo/demo.eprj2 diff-demo/demo_fixed.eprj2 --pcb 1 --format json -o artifacts/dfm-diff.json
+dfm-agent diff diff-demo/demo.eprj2 diff-demo/demo_fixed.eprj2 --format html -o artifacts/dfm-diff.html
 ```
+
+预期**已解决 2、新增 0、仍存在 2**，退出码为 **0**；输出目录会自动创建。
+也可将两个输入替换为自己的 `.epro2`、`.eprj2` 或 `.eprj3` 工程。
 
 参数说明：
 

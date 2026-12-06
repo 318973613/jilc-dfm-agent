@@ -19,6 +19,19 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 每条响应后 flush，诊断输出到 stderr；没有启动横幅。关闭 stdin 即退出。
 命令启动后等待 stdin 是正常现象，不是卡住。
 
+### 无客户端离线握手体验
+
+安装后在可写临时目录执行，`mcp-demo` 须为全新目录：
+
+```bash
+python -m dfm_agent try --format eprj3 -o mcp-demo
+python -m dfm_agent.mcp_server --root "$PWD/mcp-demo" --output-dir "$PWD/mcp-results"
+```
+
+将下文 JSONL 示例中的 `project` 改为 `demo.eprj3` 后逐行输入，即可完成握手、列出
+8 个工具并检查生成的工程，无需模型或桌面客户端。按 EOF 结束服务器；也可将 JSONL
+保存到文件后用 stdin 重定向输入。`dfm-agent-mcp` 可替代模块启动命令。
+
 ## 协议版本与边界
 
 本实现**固定兼容 MCP `2025-11-25`**，实现 `initialize`、
@@ -44,7 +57,7 @@ python -m dfm_agent.mcp_server --root /absolute/board-inputs --output-dir /absol
 
 共 8 个工具，新增 `dfm_diff` 为只读版本对比。除 `dfm_diff` 使用 `old_project`、`new_project` 外，其余工具要求 `project`：root 内 `.json` Board 文件、只读 `.eprj2` SQLite / `.epro2` 文件，
 或 `.eprj3` 目录。后者为 best-effort 解析，无法识别时返回错误。
-`dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示可生产但非常规/可能加费，应说明并评估，不能说成违规必改。
+`dfm_check` 另接受可选 `tier`：`all`（默认）返回全部检查项，`limit` 仅返回 `below_limit`；`tier_counts` 始终统计筛选前两档数量。智能体应先处理 `below_limit`；`below_recommended` 表示达到已知极限但低于推荐值，或无独立极限依据；需人工复核，不能据此承诺可生产或断言必须修改。
 `profile` 可选 `2layer`（默认）/`4layer`/`6layer`；`edge` 可选 `cnc`（默认）/`vcut`。
 除 `dfm_stats`、`dfm_manual_guide`、`dfm_diff` 外，其他工具均接受这两个参数。
 
@@ -305,9 +318,9 @@ Codex/Claude/Cursor 或桌面客户端；文档配置经过官方格式核查，
 
 2026-12-05 使用 Codex CLI 0.174.0、gpt-6.1-sol 实际运行嵌套 codex exec；复用 Codex 正常配置，仅通过 -c 覆盖 mcp_servers.dfm.command=python 与 mcp_servers.dfm.args，启动 python -m dfm_agent.mcp_server --root /tmp --output-dir /tmp/mcpdemo-mcp-results。运行未读取、记录或输出密钥。完整模型回复与调用摘要见样例 [codex_gpt-6.1-sol_fix_copy.md](../samples/mcp_e2e/codex_gpt-6.1-sol_fix_copy.md)。
 
-演示工程由 python -m dfm_agent try --format eprj3 -o /tmp/mcpdemo 生成。该命令的输出目录内，实际可读写的工程为 demo.eprj3；为满足 MCP 对输入目录 .eprj3 后缀的校验，将外层生成目录改名为 mcpdemo.eprj3，并将 mcpdemo.eprj3/demo.eprj3 作为输入。profile=2layer、edge=cnc 下，Codex 先调用 dfm_check 得到 4 项违规，再调用 dfm_fix_apply_copy 写出 /tmp/mcpdemo-mcp-results/mcpdemo-fixed.eprj3，工具报告 4→2；实际应用 track:0 线宽 0.0508→0.127 mm、via:0 外径 0.3302→0.5 mm 两项，另有 2 项需人工处理。随后 dfm_check 对输出副本复检为 2 项。
+演示工程由 python -m dfm_agent try --format eprj3 -o /tmp/mcpdemo 生成。该命令的输出目录内，实际可读写的工程为 demo.eprj3；MCP 应直接使用 /tmp/mcpdemo/demo.eprj3 作为输入；外层生成目录无需改名（历史运行曾改名为 mcpdemo.eprj3）。profile=2layer、edge=cnc 下，Codex 先调用 dfm_check 得到 4 项违规，再调用 dfm_fix_apply_copy 写出 /tmp/mcpdemo-mcp-results/mcpdemo-fixed.eprj3，工具报告 4→2；实际应用 track:0 线宽 0.0508→0.127 mm、via:0 外径 0.3302→0.5 mm 两项，另有 2 项需人工处理。随后 dfm_check 对输出副本复检为 2 项。
 
-离线 CLI 对照一致：源工程 check 为 4 项，fix --apply 报告 4→2 且应用相同两项动作；其副本 check 为 2 项，MCP 输出副本经 CLI check 也为 2 项。剩余为走线超板框错误与钻孔到板边警告；后者限值是近似值，不是已核实的官方钻孔限值。MCP 返回 desktop_verified=false；本次未执行桌面原生 DRC。
+离线 CLI 对照一致：源工程 check 为 4 项，fix --apply 报告 4→2 且应用相同两项动作；其副本 check 为 2 项，MCP 输出副本经 CLI check 也为 2 项。剩余为走线铜到板边间距不足与钻孔孔壁到板边警告；后者限值是近似值，不是已核实的官方钻孔限值。MCP 返回 desktop_verified=false；本次未执行桌面原生 DRC。
 
 排错也记录在样例中：直接将没有 .eprj3 后缀的外层目录交给 MCP 时，工具如实返回 input directory must be an .eprj3 project；首次复检用短文件名时，工具按 root=/tmp 查找并报 FileNotFoundError。改用实际 .eprj3 工程目录及工具返回的输出路径后，三个预期阶段均获得成功结果。副本输出路径需计入配置的 output-dir；相对路径按 root 解析。
 

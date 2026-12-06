@@ -83,6 +83,25 @@ bash scripts/judge_demo.sh
 
 位移须通过同网重合端点跟随、拓扑不变、板框与板边阈值、原生 mil 量化、整板及副本重解析复检等闸门；仅写修复副本，原文件 **SHA-256 不变**。详见[人工确认建议位移](docs/fix.md#人工确认建议位移---accept-moves)。
 
+### 评审体验：可复制的命令链
+
+安装后可在任意可写临时目录依次执行（目录名须尚未使用）：
+
+<!-- docs-commands:start -->
+```bash
+python -m dfm_agent try -o review-default
+python -m dfm_agent try --accept-moves -o review-moves
+python -m dfm_agent check review-default/demo.eprj2
+python -m dfm_agent guide review-default/demo.eprj2
+python -m dfm_agent diff review-default/demo.eprj2 review-default/demo_fixed.eprj2
+python -m dfm_agent rules
+```
+<!-- docs-commands:end -->
+
+预期：两次 `try` 分别为 **4→2**、**4→0**；源工程 `check` 有 **4** 条，
+`guide` 试算后剩余 **2** 条，`diff` 显示**已解决 2 / 新增 0 / 仍存在 2**；
+`rules` 展示规则目录。以上命令由 [文档命令回归](tests/test_docs_commands.py)直接读取并执行。
+
 ## 项目定位与边界
 
 面向嘉立创 EDA 专业版 PCB 工程的 Python 原型：读取 Board JSON、`.eprj2` SQLite、旧版 `.epro` ZIP、V3 `.epro2`/`.epru` 及现代 `.eprj3` 文件夹工程中已支持的 PCB 数据，执行确定性 DFM 检查、BOM 可采购性检查，规划局部修复，再由规则引擎验证。AI Agent 负责自然语言交互、工具调用和中文解释，规则引擎负责判定。
@@ -95,8 +114,8 @@ bash scripts/judge_demo.sh
 | --- | --- |
 | 多格式离线检查 | 支持已解析图元；[格式范围](docs/parser.md)、[两级阈值与近似](docs/rules.md#推荐值与加工极限分级2026-12-05) |
 | 安全修复副本 | 线宽、焊环、丝印候选经安全闸门与副本复检；[写回边界](docs/fix.md) |
-| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证；对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；[清单测试（22 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)，实板例子见[目标验收表](#目标验收表) |
-| 版本对比 `dfm-agent diff` | 离线已验证；比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次仅同步文档，未重跑 |
+| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证；对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；[清单测试（31 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)，实板例子见[目标验收表](#目标验收表) |
+| 版本对比 `dfm-agent diff` | 离线已验证；比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次已复跑合成 demo，实板数字引用历史记录 |
 | Agent / MCP / SARIF | 中文解释、工具调用与 CI 输出；[逐项证据](docs/judging.md#功能列表) |
 | 桌面保存、原生 DRC、Gerber | 待桌面验证；[当前记录](docs/desktop-verify.md) |
 
@@ -289,8 +308,8 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 在线体验页上线 | 已验证 | `curl -I https://318973613.github.io/jilc-dfm-agent/`；[页面](https://318973613.github.io/jilc-dfm-agent/)、[生成脚本](scripts/build_site.py)，已上线；本次未重跑远端探测 |
 | 受控几何准确度：900 个样本、0 误判 | 已验证 | `python scripts/accuracy_bench.py --seed 20261205 --n 25 --output /tmp/dfm-accuracy.md`；[存档](docs/accuracy.md) FP=0、FN=0，条件准确度，不代表生产板准确率或制造良率；本次未重跑 |
 | 丝印尺寸与出板修复、安全 gate 及副本写回 | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk.py`；[名单与机制](docs/fix.md)，`min_silk_width` / `min_silk_height` / `silk_outside_board`；拒绝新增违规、结束整板审计，三种格式重解析复检；本次未重跑此专项 |
-| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（22 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
-| 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次仅同步文档，未重跑 |
+| 人工修复清单 `dfm-agent guide` / MCP `dfm_manual_guide` | 离线已验证 | 对自动修不了的剩余违规生成按类别汇总及逐条定位、原因、嘉立创EDA操作步骤、加工后果的清单（md/html/json，支持 `--accept-moves`）；证据：[tests/test_manual_guide.py（31 项）](tests/test_manual_guide.py)、[MCP 测试](tests/test_mcp_server.py)；实板例子：公开工程 04 默认剩余 **61 条**（禁止区域侵入 9、焊盘到走线间距 46、过孔孔壁间距 5、最小过孔焊环 1），确认位移后 **58 条**（焊盘到走线间距 43）；本次仅同步文档，未重跑 |
+| 版本对比 `dfm-agent diff` | 离线已验证 | 比较两个工程版本，输出新增 / 已解决 / 仍存在三组违规及按规则汇总；有新增 `error` 级违规时退出码为 `1`，可用于 CI 门禁；实板例子：公开工程 04 原工程对比其自动修复写回副本，已解决 **279**、仍存在 **61**、新增 **0**；demo 工程修复前后：已解决 **2**、仍存在 **2**、新增 **0**；[版本对比测试](tests/test_diff.py)；本次已复跑合成 demo，实板数字引用历史记录 |
 | 人工确认位移 `--accept-moves` | 离线已验证，桌面DRC待验证 | `python -m dfm_agent try --accept-moves`：合成演示 **4→0**（默认 **4→2**）；`python -m pytest -q tests/test_fix_accept_moves.py tests/test_fix_clearance_moves.py`，见[确认位移测试](tests/test_fix_accept_moves.py)、[间距位移测试](tests/test_fix_clearance_moves.py)及[闸门说明](docs/fix.md#人工确认建议位移---accept-moves)；实板：8 个公开工程全量统计（commit `c234e51`）默认修复后 **487**，确认位移后 **484**，被闸门拒绝 **0**；剩余不可计算主因：固定端点本身间距不足（04 号工程 32 条中 21+11 条），保持端点的 jog 无法解决，需人工调整封装/布线；复现：`python scripts/field_fix_report.py <工程目录> --jobs 4 --accept-moves -o <输出>.md`（需外部工程） |
 | 解析器畸形输入健壮性 | 已验证 | `python -m pytest -q tests/test_parser_robustness.py`；[健壮性回归](tests/test_parser_robustness.py)：12 个崩溃场景、6 类异常转为中文 `ProjectError`，CLI 退出码 **2**；限所列畸形输入，不代表任意输入均兼容；本次未重跑 |
 | HTML 报告展示建议位移 | 已验证 | `python -m pytest -q tests/test_report_html_suggestions.py`；[报告回归](tests/test_report_html_suggestions.py)、[展示与状态说明](docs/report.md)：展示建议 Δx / Δy、不可计算原因及确认/拒绝状态，缺少写回与复检证据不标为已应用；本次未重跑 |

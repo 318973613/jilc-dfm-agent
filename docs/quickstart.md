@@ -14,7 +14,7 @@ bash scripts/judge_demo.sh
 
 ## 安装后逐步运行
 
-以下默认生成 EPRJ2；改用 `dfm-agent try --format eprj3 -o out/` 可生成 EPRJ3 文件夹工程。输出目录须为全新路径。
+以下默认生成 EPRJ2；改用 `dfm-agent try --format eprj3 -o out-eprj3/` 可生成 EPRJ3 文件夹工程。输出目录须为全新路径。
 
 ```sh
 python -m pip install .
@@ -27,7 +27,8 @@ python -m webbrowser "out/report.html"
 输出包含 `demo.eprj2`、`demo_fixed.eprj2`、`demo_fixed.svg`、`report.html`，
 以及各阶段 JSON 和记录前后违规数、原工程 SHA-256 的 `summary.json`。
 两种格式共用原创 80×60 mm、R3 圆角的 USB 控制板布局：LQFP-48 MCU、8 组 0603 阻容、
-USB 接口、调试接口、4 个 3.2 mm 安装孔、28 段铜走线（含顶底层和 45° 拐角）、8 个过孔及丝印框/文字。
+USB 接口、调试接口、4 个 3.2 mm 安装孔、40 段铜走线（含顶底层和 45° 拐角）、8 个过孔及丝印框/文字。
+确认演示中的两项位移后，可另用全新目录运行 `dfm-agent try --accept-moves -o out-moves/`，预期 **4→0**。
 默认检查恰好 **4→2**：细线和焊环自动修复，铜距板边与孔壁距板边留给人工。
 
 | 对象 | 原始几何（mm） | 修复 / 人工建议（mm） |

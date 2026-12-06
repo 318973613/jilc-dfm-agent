@@ -2,9 +2,14 @@
 
 import argparse
 import contextlib
+import hashlib
 import io
+import json
+import os
 import re
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -131,3 +136,52 @@ def test_documented_cli_commands_match_argparse(monkeypatch):
                 )
 
     assert not failures, "Invalid documented CLI command(s):\n" + "\n".join(failures)
+
+
+def test_readme_review_commands(tmp_path):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("<!-- docs-commands:start -->", 1)[1].split("<!-- docs-commands:end -->", 1)[0]
+    commands = section.split("```bash\n", 1)[1].split("```", 1)[0].strip().splitlines()
+    env = os.environ.copy()
+    for name in list(env):
+        if name.endswith("API_KEY"):
+            env.pop(name)
+    env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
+    outputs = {}
+    original_hash = None
+    for command in commands:
+        args = shlex.split(command)
+        assert args[:3] == ["python", "-m", "dfm_agent"]
+        result = subprocess.run(
+            [sys.executable, *args[1:]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=90,
+        )
+        assert result.returncode == 0, f"{command}\n{result.stdout}\n{result.stderr}"
+        outputs.setdefault(args[3], []).append(result.stdout)
+        if args[3] == "try" and "--accept-moves" not in args:
+            original_hash = hashlib.sha256((tmp_path / "review-default/demo.eprj2").read_bytes()).hexdigest()
+
+    assert {"try", "check", "guide", "diff", "rules"} <= outputs.keys()
+    assert "4 → 2" in outputs["try"][0]
+    assert "4 → 0" in outputs["try"][1]
+    for directory, expected in (("review-default", 2), ("review-moves", 0)):
+        output = tmp_path / directory
+        summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+        assert (summary["violations_before"], summary["violations_after"]) == (4, expected)
+        after = json.loads((output / "check_after.json").read_text(encoding="utf-8"))
+        assert len(after["violations"]) == expected
+        assert summary["original_unchanged"]
+        assert (output / "report.html").stat().st_size > 0
+    checked = json.loads(outputs["check"][0])
+    assert len(checked["violations"]) == 4
+    assert "试算后剩余 2 条" in outputs["guide"][0]
+    assert "新增 0，已解决 2，仍存在 2" in outputs["diff"][0]
+    assert "规则目录" in outputs["rules"][0]
+    assert "min_track_width" in outputs["rules"][0]
+    assert "drill_to_board_edge" in outputs["rules"][0]
+    assert hashlib.sha256((tmp_path / "review-default/demo.eprj2").read_bytes()).hexdigest() == original_hash
