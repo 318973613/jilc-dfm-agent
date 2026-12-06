@@ -34,12 +34,14 @@ def run(output, project_format, accept_moves):
     after = command(['check', fixed], 'check_after.json')
     command(['render', fixed, '--check', directory / 'check_after.json', '-o', directory / 'demo_fixed.svg'])
     command(['report', fixed, '-o', directory / 'report.html'])
+    diff_counts = json.loads((directory / 'diff.json').read_text(encoding='utf-8'))['counts']
     unchanged = digest == _project_hash(source)
     if not unchanged:
         raise RuntimeError('原文件 SHA-256 发生变化')
     summary = dict(violations_before=len(before['violations']), violations_after=len(after['violations']),
                    profile=before['profile'], format=project_format, original_unchanged=unchanged,
-                   original_sha256=digest)
+                   original_sha256=digest, diff_resolved=diff_counts['resolved'],
+                   diff_added=diff_counts['added'], diff_persisting=diff_counts['persisting'])
     (directory / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(f"完成：违规 {summary['violations_before']} → {summary['violations_after']} 条；原工程 SHA-256 不变。")
     for action in applied['verification']['actions']:

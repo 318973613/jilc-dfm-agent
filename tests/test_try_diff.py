@@ -19,15 +19,14 @@ def _try(output, *args):
     )
 
 
-def _check_diff(output, expected, check_summary=True):
+def _check_diff(output, expected):
     report = json.loads((output / "diff.json").read_text(encoding="utf-8"))
     assert report["counts"] == expected
     assert (output / "diff.md").is_file()
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
-    if check_summary:
-        assert summary["diff_resolved"] == expected["resolved"]
-        assert summary["diff_added"] == expected["added"]
-        assert summary["diff_persisting"] == expected["persisting"]
+    assert summary["diff_resolved"] == expected["resolved"]
+    assert summary["diff_added"] == expected["added"]
+    assert summary["diff_persisting"] == expected["persisting"]
     html = (output / "report.html").read_text(encoding="utf-8")
     assert "版本对比" in html
     assert "<th>规则</th><th>已解决</th><th>新增</th><th>仍存在</th>" in html
@@ -48,4 +47,4 @@ def test_try_writes_confirmed_move_version_diff(tmp_path):
     output = tmp_path / "out_moves"
     result = _try(output, "--accept-moves")
     assert result.returncode == 0, result.stderr
-    _check_diff(output, {"added": 0, "resolved": 4, "persisting": 0}, check_summary=False)
+    _check_diff(output, {"added": 0, "resolved": 4, "persisting": 0})
