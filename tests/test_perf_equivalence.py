@@ -329,3 +329,97 @@ def test_keepout_without_prohibitions_skips_geometry(regions, monkeypatch):
 
     monkeypatch.setattr(engine, '_prepared_copper', unexpected)
     assert keepout.violations(board, {}) == []
+
+
+# HEAD exhaustive oracle: retain its arithmetic and error messages independently
+# of the cached proof, so geometry/tolerance changes cannot validate themselves.
+def _legacy_outline_constraints(board, target, margin, envelope=None):
+    from dfm_agent.fix.silk_move import _geometry
+    from dfm_agent.rules.engine import _outline_rings
+
+    rings = _outline_rings(board.board_outline)
+    if len(rings) != 1:
+        raise ValueError("板框缺失或包含多轮廓/挖孔，无法证明安全平移")
+    ring = rings[0]
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:], strict=False))
+    if abs(area) < 1e-12:
+        raise ValueError("板框面积为零")
+    if envelope is None:
+        _objects, points, radius = _geometry(board, target)
+    else:
+        x0, y0, x1, y1 = envelope
+        points, radius = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0
+    required = margin + radius
+    result = []
+    sign = 1 if area > 0 else -1
+    for a, b in zip(ring, ring[1:], strict=False):
+        length = math.dist(a, b)
+        if length < 1e-12:
+            continue
+        nx, ny = sign * (a[1] - b[1]) / length, sign * (b[0] - a[0]) / length
+        if any(nx * (p[0] - a[0]) + ny * (p[1] - a[1]) < -1e-8 for p in ring):
+            raise ValueError("凹板框暂不支持可靠的最短平移")
+        bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
+        result.append((nx, ny, bound))
+    if len(result) < 3:
+        raise ValueError("板框几何不足，无法证明安全平移")
+    return result
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_cached_outline_constraints_match_exhaustive_and_observe_edits(reverse):
+    from dfm_agent.fix import silk_move
+    from dfm_agent.models import Text
+
+    ring = [(10 * math.cos(i * math.tau / 96), 10 * math.sin(i * math.tau / 96)) for i in range(96)]
+    ring += [ring[0], ring[0]]  # Closing and zero-length edges are retained.
+    if reverse:
+        ring.reverse()
+    board = Board(board_outline=[ring], texts=[Text(3, (1., 2.), 'ABC', .1, .5)],
+                  tracks=[Track(.1, 3, '', [(0., 0.), (1., 1.)])])
+    silk_move._convex_planes.cache_clear()
+    for target in ('text:0', 'track:0'):
+        for margin in (0., .1, .100000001):
+            for envelope in (None, (-1., -1., 1., 1.), (9.99999999, 0., 10., .1)):
+                assert silk_move._constraints(board, target, margin, envelope) == _legacy_outline_constraints(
+                    board, target, margin, envelope)
+    assert silk_move._convex_planes.cache_info().misses == 1
+    assert silk_move._convex_planes.cache_info().hits == 17
+    # In-place path/point edits must invalidate even with the same Board identity.
+    board.board_outline[0][:] = [[0., 0.], [10., 0.], [10., 10.], [0., 10.], [0., 0.]]
+    for corner in (10., 11.):
+        board.board_outline[0][1][0] = corner
+        assert silk_move._constraints(board, 'text:0', .1) == _legacy_outline_constraints(board, 'text:0', .1)
+    assert silk_move._convex_planes.cache_info().misses == 3
+    # Concave, degenerate, open and multi-ring rejection must match as well.
+    for outline in ([[[0., 0.], [2., 0.], [1., 1.], [2., 2.], [0., 2.], [0., 0.]]],
+                    [[(0., 0.), (1., 0.), (0., 0.)]], [[(0., 0.), (1., 0.)]],
+                    [ring, [(0., 0.), (1., 0.), (0., 1.), (0., 0.)]]):
+        board.board_outline = outline
+        with pytest.raises(ValueError) as old:
+            _legacy_outline_constraints(board, 'text:0', .1)
+        with pytest.raises(ValueError) as new:
+            silk_move._constraints(board, 'text:0', .1)
+        assert str(new.value) == str(old.value)
+        misses = silk_move._convex_planes.cache_info().misses
+        with pytest.raises(ValueError, match=str(old.value)):
+            silk_move._constraints(board, 'text:0', .1)
+        assert silk_move._convex_planes.cache_info().misses == misses
+
+
+def test_rounded_outline_plan_and_apply_match_exhaustive_constraints(monkeypatch):
+    from dfm_agent.fix import apply_plan, plan, silk_move
+    from dfm_agent.models import Text
+
+    ring = [(10 * math.cos(i * math.tau / 24), 10 * math.sin(i * math.tau / 24)) for i in range(24)]
+    ring.append(ring[0])
+    board = Board(board_outline=[ring], texts=[Text(3, (9., 0.), 'ABC', .05, .5),
+                                             Text(3, (0., 0.), 'R', .1, .5)])
+    proposed = plan(board)
+    fixed, result = apply_plan(board, proposed)
+    monkeypatch.setattr(silk_move, '_constraints', _legacy_outline_constraints)
+    expected = plan(board)
+    expected_board, expected_result = apply_plan(board, expected)
+    assert proposed == expected
+    assert result == expected_result
+    assert fixed.to_dict() == expected_board.to_dict()

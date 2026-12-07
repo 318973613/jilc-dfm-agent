@@ -2,7 +2,7 @@
 
 import math
 from contextvars import ContextVar
-from functools import wraps
+from functools import lru_cache, wraps
 
 from dfm_agent.rules.engine import _outline_rings
 from dfm_agent.rules.manufacturing import text_box
@@ -43,19 +43,36 @@ def _constraints(board, target, margin, envelope=None):
         points, radius = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0
     required = margin + radius
     result = []
-    sign = 1 if area > 0 else -1
+    # Key by coordinates, not object identity: candidate boards share outlines,
+    # but standalone callers may edit any path/point between invocations.
+    planes, error = _convex_planes(tuple(tuple(p) for p in ring), 1 if area > 0 else -1)
+    if error:
+        raise ValueError(error)
+    for a, nx, ny in planes:
+        bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
+        result.append((nx, ny, bound))
+    if len(result) < 3:
+        raise ValueError("板框几何不足，无法证明安全平移")
+    return result
+
+
+@lru_cache(maxsize=16)
+def _convex_planes(ring, sign):
+    """Reuse the full legacy convexity proof without changing edge precision.
+
+    Keep the original arithmetic, tolerance and order, including zero edges.
+    Bounded immutable keys observe edits and cannot retain mutable boards.
+    """
+    result = []
     for a, b in zip(ring, ring[1:], strict=False):
         length = math.dist(a, b)
         if length < 1e-12:
             continue
         nx, ny = sign * (a[1] - b[1]) / length, sign * (b[0] - a[0]) / length
         if any(nx * (p[0] - a[0]) + ny * (p[1] - a[1]) < -1e-8 for p in ring):
-            raise ValueError("凹板框暂不支持可靠的最短平移")
-        bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
-        result.append((nx, ny, bound))
-    if len(result) < 3:
-        raise ValueError("板框几何不足，无法证明安全平移")
-    return result
+            return (), "凹板框暂不支持可靠的最短平移"
+        result.append((a, nx, ny))
+    return tuple(result), None
 
 
 def needs_silk_move(board, target):
