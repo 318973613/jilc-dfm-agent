@@ -163,6 +163,42 @@ def _box_distance(a, b):
     return math.hypot(dx, dy)
 
 
+def _nearest_segment(a, b, edges, boxes):
+    """Exact first minimum, pruning only bounds safely beyond the current best.
+
+    The slack exceeds the segment intersection predicate's coordinate tolerance.
+    Nonfinite bounds deliberately take the original distance path.
+    """
+    box = _segment_box(a, b)
+    best_index, distance = None, float("inf")
+    for i, ((c, d), other_box) in enumerate(zip(edges, boxes, strict=True)):
+        bound = _box_distance(box, other_box)
+        if math.isfinite(bound) and bound > distance + 1e-8:
+            continue
+        value = _segment_distance(a, b, c, d)
+        if best_index is None or value < distance:
+            best_index, distance = i, value
+            if distance == 0:
+                break
+    return best_index, distance
+
+
+def _boundary_distance(segments, edges, boxes):
+    """Exact minimum between boundaries; zero is the global distance lower bound."""
+    segments = list(segments)
+    # Retain the flattened min's behavior for nonfinite/overflowing arithmetic.
+    if any(not math.isfinite(x) or abs(x) > 1e100
+           for pair in (segments, edges) for segment in pair for point in segment for x in point):
+        return min((_segment_distance(a, b, c, d) for a, b in segments for c, d in edges),
+                   default=float("inf"))
+    distance = float("inf")
+    for a, b in segments:
+        distance = min(distance, _nearest_segment(a, b, edges, boxes)[1])
+        if distance == 0:
+            break
+    return distance
+
+
 class _BoxIndex:
     """Conservative AABB grid; large envelopes use a bounded fallback list."""
 
@@ -629,7 +665,7 @@ def check(
             outside = outline_rings and any(not _inside(p, outline_rings) for p in t.points)
             if outside:
                 dist = (
-                    min((_segment_distance(a, b, p, q) for a, b in segs for p, q in edges), default=float("inf"))
+                    _boundary_distance(segs, edges, edge_boxes)
                     - t.width / 2
                 )
             else:
@@ -674,10 +710,7 @@ def check(
                 not _inside(point, outline_rings) for ring in poly_rings for point in ring
             )
             if outside:
-                dist = min(
-                    (_segment_distance(a, b, p, q) for a, b in _ring_segments(poly_rings) for p, q in edges),
-                    default=float("inf"),
-                )
+                dist = _boundary_distance(_ring_segments(poly_rings), edges, edge_boxes)
             else:
                 # Most fill boundary segments are far from the board edge. Their
                 # axis-aligned boxes prove they cannot violate the edge limit,

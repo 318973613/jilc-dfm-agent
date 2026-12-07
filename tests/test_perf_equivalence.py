@@ -33,3 +33,34 @@ def test_topology_retains_legacy_extreme_coordinate_behavior(x):
     board = Board(tracks=[Track(.2, 1, 'A', [(x, 0), (0, 0)]),
                           Track(.2, 1, 'A', [(x, 0), (1e-6, 0)])])
     assert topology(board) == brute_topology(board)
+
+
+@pytest.mark.parametrize('seed', range(10))
+def test_nearest_segment_matches_exhaustive_first_minimum(seed):
+    from dfm_agent.rules.engine import _nearest_segment, _segment_box, _segment_distance
+
+    rng = random.Random(seed)
+    edges = [(tuple(rng.uniform(-20, 20) for _ in range(2)),
+              tuple(rng.uniform(-20, 20) for _ in range(2))) for _ in range(60)]
+    # Degenerate segments, repeated ties and the intersection tolerance boundary.
+    edges += [((0., 0.), (0., 0.)), ((0., 0.), (1., 0.))] * 2
+    boxes = [_segment_box(*edge) for edge in edges]
+    for a, b in edges + [((0., 1e-13), (1., 1e-13)), ((100., 100.), (100., 100.))]:
+        distances = [_segment_distance(a, b, c, d) for c, d in edges]
+        expected = min(range(len(edges)), key=distances.__getitem__)
+        assert _nearest_segment(a, b, edges, boxes) == (expected, distances[expected])
+
+
+@pytest.mark.parametrize('seed', range(10))
+def test_boundary_distance_matches_complete_cartesian_minimum(seed):
+    from dfm_agent.rules.engine import _boundary_distance, _segment_box, _segment_distance
+
+    rng = random.Random(seed)
+    for count in (0, 1, 30):
+        segments = [(tuple(rng.uniform(-20, 20) for _ in range(2)),
+                     tuple(rng.uniform(-20, 20) for _ in range(2))) for _ in range(count)]
+        for edges in ([], segments, [((0., -50.), (0., 50.))],
+                      [((100., 100.), (100., 100.)), ((99., 99.), (99., 99.))]):
+            expected = min((_segment_distance(a, b, c, d) for a, b in segments for c, d in edges),
+                           default=math.inf)
+            assert _boundary_distance(segments, edges, [_segment_box(*e) for e in edges]) == expected

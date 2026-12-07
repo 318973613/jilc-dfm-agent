@@ -3,7 +3,7 @@
 import json
 import math
 
-from .engine import _has_pad_drill, _inside, _outline_rings, _segment_distance
+from .engine import _has_pad_drill, _inside, _nearest_segment, _outline_rings, _segment_box, _segment_distance
 
 
 def physical_holes(board, *, include_slots=False):
@@ -124,14 +124,15 @@ def violations(board, rules):
     edges = [(a, b) for path in board.board_outline for a, b in zip(path, path[1:], strict=False)]
     if not edges:
         return result
+    edge_boxes = [_segment_box(a, b) for a, b in edges]
     threshold = rules.get("edge_clearance", rule)["threshold_mm"]
     for _, radius, kind, index in holes:
         if radius <= 0:
             continue
         obj = _object(board, kind, index)
         start, end, radius = capsule(obj)
-        a, b = min(edges, key=lambda edge: _segment_distance(start, end, *edge))
-        spine_distance = _segment_distance(start, end, a, b)
+        nearest, spine_distance = _nearest_segment(start, end, edges, edge_boxes)
+        a, b = edges[nearest]
         # If a spine crosses a boundary the distance is zero, hence -radius.
         # Otherwise its side is constant, including cutouts and islands.
         distance = (spine_distance if not rings or _inside(start, rings) else -spine_distance) - radius
