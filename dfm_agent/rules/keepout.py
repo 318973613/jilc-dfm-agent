@@ -13,6 +13,9 @@ def violations(board, rule):
     )
 
     info = getattr(board, "parser_info", {})
+    regions = [r for r in info.get("regions", []) if r.get("region_type", "PROHIBIT") == "PROHIBIT"]
+    if not regions:
+        return []
     objects = list(info.get("keepout_objects", []))
     if not objects:
         for i, t in enumerate(board.tracks):
@@ -69,9 +72,7 @@ def violations(board, rule):
         )
     index = _BoxIndex(boxes)
     findings, seen = [], set()
-    for region in info.get("regions", []):
-        if region.get("region_type", "PROHIBIT") != "PROHIBIT":
-            continue
+    for region in regions:
         region_copper = _prepared_copper(region["rings"])
         rings = region_copper.rings
         box = _polygon_box(rings)

@@ -289,3 +289,43 @@ def test_silk_obstacle_cache_is_cleared_when_search_raises(monkeypatch):
     with pytest.raises(RuntimeError, match='interrupted proposal'):
         silk.propose_text_move(fixture_board(), {'object': 'text:0/pad:0'}, [], OPTIONS, [])
     assert silk._pad_obstacles.get() is None
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_manufacturing_index_matches_full_outline_predicates(seed, monkeypatch):
+    from dfm_agent.models import Text
+    from dfm_agent.rules import manufacturing
+    from dfm_agent.rules.engine import _segment_distance, load_rules
+
+    rng = random.Random(seed)
+    board = Board(
+        board_outline=[[(0., 0.), (10., 0.), (10., 10.), (6., 10.), (6., 3.),
+                        (4., 3.), (4., 10.), (0., 10.), (0., 0.)],
+                       [(1., 1.), (2., 1.), (2., 2.), (1., 2.), (1., 1.)]],
+        texts=[Text(3, (rng.uniform(-1, 11), rng.uniform(-1, 11)), 'AB', .1, .8)
+               for _ in range(30)] + [Text(3, (x, y), 'T', .0, .5)
+                                     for x, y in [(0., 0.), (4., 3.), (1., 1.), (1., 1. + 1e-9)]],
+    )
+    rules = {r['kind']: r for r in load_rules()[1]}
+    actual = manufacturing.violations(board, rules)
+    original = manufacturing._box_outside
+    monkeypatch.setattr(manufacturing, '_box_outside', lambda rect, rings, prepared: original(rect, rings))
+    monkeypatch.setattr(manufacturing, '_boundary_distance',
+                        lambda segments, edges, boxes: min(_segment_distance(a, b, c, d)
+                                                          for a, b in segments for c, d in edges))
+    assert actual == manufacturing.violations(board, rules)
+
+
+@pytest.mark.parametrize('regions', [[], [dict(region_type='OTHER')]])
+def test_keepout_without_prohibitions_skips_geometry(regions, monkeypatch):
+    from dfm_agent.models import CopperPolygon
+    from dfm_agent.rules import engine, keepout
+
+    board = Board(copper_polygons=[CopperPolygon('A', 1, [[(0., 0.), (1., 0.), (0., 1.)]])])
+    board.parser_info = {'regions': regions}
+
+    def unexpected(value):
+        pytest.fail('no prohibition requires polygon preparation')
+
+    monkeypatch.setattr(engine, '_prepared_copper', unexpected)
+    assert keepout.violations(board, {}) == []

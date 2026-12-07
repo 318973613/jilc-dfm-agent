@@ -3,13 +3,16 @@
 import math
 
 from .engine import (
+    _boundary_distance,
     _box_distance,
     _BoxIndex,
     _classify,
     _copper_rings,
     _inside,
     _outline_rings,
+    _PreparedCopper,
     _ring_segments,
+    _segment_box,
     _segment_distance,
 )
 
@@ -85,10 +88,11 @@ def _rectangle(box):
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
 
 
-def _box_outside(rect, rings):
+def _box_outside(rect, rings, prepared=None):
+    inside = prepared.inside if prepared is not None else lambda point: _inside(point, rings)
     # Split each rectangle edge at outline vertices/intersections and check
     # interval midpoints too: corners alone miss concavities and narrow slots.
-    if any(not _inside(p, rings) for p in rect[:-1]):
+    if any(not inside(p) for p in rect[:-1]):
         return True
     for a, b in zip(rect, rect[1:], strict=False):
         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -106,7 +110,7 @@ def _box_outside(rect, rings):
                 cuts.extend(max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2)) for p in (c, d))
         cuts.sort()
         if any(
-            not _inside((a[0] + (u + v) / 2 * dx, a[1] + (u + v) / 2 * dy), rings)
+            not inside((a[0] + (u + v) / 2 * dx, a[1] + (u + v) / 2 * dy))
             for u, v in zip(cuts, cuts[1:], strict=False)
         ):
             return True
@@ -187,6 +191,8 @@ def violations(board, rules):
     edges = [(a, b) for path in board.board_outline for a, b in zip(path, path[1:], strict=False)]
     if not edges:
         return result
+    edge_boxes = [_segment_box(a, b) for a, b in edges]
+    prepared = _PreparedCopper(rings)
     for i, text in enumerate(board.texts):
         if text.layer not in (3, 4):
             continue
@@ -194,12 +200,12 @@ def violations(board, rules):
         if box is None:
             continue
         rect = _rectangle(box)
-        outside = bool(rings) and _box_outside(rect, rings)
+        outside = bool(rings) and _box_outside(rect, rings, prepared)
         key = "silk_outside_board" if outside else "silk_on_board_edge"
         rule = rules.get(key)
         if not rule:
             continue
-        distance = min(_segment_distance(a, b, c, d) for a, b in zip(rect, rect[1:], strict=False) for c, d in edges)
+        distance = _boundary_distance(zip(rect, rect[1:], strict=False), edges, edge_boxes)
         if outside or distance < rule["threshold_mm"] - 1e-6:
             emit(
                 rule,
