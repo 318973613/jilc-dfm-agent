@@ -48,8 +48,17 @@ def _constraints(board, target, margin, envelope=None):
     planes, error = _convex_planes(tuple(tuple(p) for p in ring), 1 if area > 0 else -1)
     if error:
         raise ValueError(error)
+    finite_envelope = (envelope is not None and x0 <= x1 and y0 <= y1
+                       and all(math.isfinite(v) for v in envelope))
     for a, nx, ny in planes:
-        bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
+        if finite_envelope and math.isfinite(nx) and math.isfinite(ny):
+            # The same corner maximizes the original left-to-right arithmetic
+            # by monotonicity; keep its operations rather than reassociating.
+            x = x0 if nx >= 0 else x1
+            y = y0 if ny >= 0 else y1
+            bound = required + 1e-6 - nx * (x - a[0]) - ny * (y - a[1])
+        else:
+            bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
         result.append((nx, ny, bound))
     if len(result) < 3:
         raise ValueError("板框几何不足，无法证明安全平移")

@@ -601,3 +601,59 @@ def test_large_fill_distance_tree_retains_exceptional_query_arithmetic(value):
     expected = engine._segment_polygon_distance(point, (11., 1.), copper.rings)
     actual = copper.segment_distance(point, (11., 1.))
     assert actual == expected or math.isnan(actual) and math.isnan(expected)
+
+
+def test_geometry_copy_retains_mutable_isolation_and_cross_field_aliases():
+    from copy import deepcopy
+
+    from dfm_agent.fix.apply import _copy_board
+    from dfm_agent.fix.planner import _geometry_copy_memo
+    from dfm_agent.models import CopperPolygon
+
+    points = [(0., 0.), (2., 0.), (0., 2.), (0., 0.)]
+    mutable = [[0., 0.], [1., 1.]]
+    board = Board(board_outline=[points], tracks=[Track(.1, 1, 'A', points)],
+                  copper_polygons=[CopperPolygon('A', 1, [points, mutable])],
+                  pours=[dict(points=points, fill_points=[points, mutable])])
+    board.extra_alias = points
+    for cloned in (_copy_board(board), deepcopy(board, _geometry_copy_memo(board))):
+        assert vars(cloned) == vars(deepcopy(board))
+        copied = cloned.board_outline[0]
+        assert copied is cloned.tracks[0].points is cloned.extra_alias
+        assert copied is cloned.copper_polygons[0].rings[0] is cloned.pours[0]['fill_points'][0]
+        copied.append((3., 3.))
+        cloned.copper_polygons[0].rings[1][0][0] = 9.
+        assert len(points) == 4 and mutable[0][0] == 0.
+
+
+@pytest.mark.parametrize('seed', range(5))
+def test_point_boundary_index_matches_original_complete_minimum(seed):
+    from dfm_agent.rules.engine import _point_boundary_distance, _point_segment, _segment_box
+
+    rng = random.Random(seed)
+    edges = [(tuple(rng.uniform(-10, 10) for _ in range(2)),
+              tuple(rng.uniform(-10, 10) for _ in range(2))) for _ in range(96)]
+    edges += [((0., 0.), (0., 0.))] * 2
+    for selected in ([], edges[:4], edges):
+        boxes = [_segment_box(a, b) for a, b in selected]
+        for point in [(0., 0.), (1e-12, 0.), (100., 100.), (math.inf, 0.), (math.nan, 0.)]:
+            expected = min((_point_segment(point, a, b) for a, b in selected), default=math.inf)
+            actual = _point_boundary_distance(point, selected, boxes)
+            assert actual == expected or math.isnan(actual) and math.isnan(expected)
+
+
+@pytest.mark.parametrize('seed', range(5))
+def test_envelope_constraints_preserve_complete_corner_arithmetic(seed):
+    from dfm_agent.fix.silk_move import _constraints
+    from dfm_agent.models import Text
+
+    rng = random.Random(seed)
+    ring = [(10 * math.cos(i * math.tau / 64), 10 * math.sin(i * math.tau / 64)) for i in range(64)]
+    ring.append(ring[0])
+    board = Board(board_outline=[ring], texts=[Text(3, (0., 0.), 'R', .1, .5)])
+    for _ in range(50):
+        x, y = rng.uniform(-20, 20), rng.uniform(-20, 20)
+        envelope = (x, y, x + rng.random(), y + rng.random())
+        for margin in (0., .1, .100000001):
+            assert _constraints(board, 'text:0', margin, envelope) == _legacy_outline_constraints(
+                board, 'text:0', margin, envelope)

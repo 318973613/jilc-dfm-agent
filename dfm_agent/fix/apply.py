@@ -4,6 +4,7 @@ from dfm_agent.fix.planner import (
     LIMIT_REASON,
     SILK_ACTIONS,
     _CheckedPlan,
+    _geometry_copy_memo,
     _pad_resize_has_clearance,
     gate_reason,
     new_violations,
@@ -33,7 +34,7 @@ from .via_hole import ACTION, evaluate_hole, hole_reason
 
 def _copy_board(board):
     """Fast-copy plain track/via records; deepcopy everything else as before."""
-    memo = {}
+    memo = _geometry_copy_memo(board)
 
     def immutable(value):
         return type(value) in (str, int, float, bool, type(None)) or (

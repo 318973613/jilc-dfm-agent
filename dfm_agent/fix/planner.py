@@ -52,6 +52,35 @@ def manual_reason(rule_id):
     return rule_id + "：" + _MANUAL_REASONS.get(rule_id, "尚无可验证的自动修改策略，需人工检查该规则对应图元")
 
 
+def _geometry_copy_memo(board):
+    """Copy mutable coordinate lists once; numeric tuples are immutable.
+
+    Preseed only exact builtins, leaving subclasses and unusual caller data to
+    deepcopy. Sharing between geometry fields is retained by its common memo.
+    """
+    memo = {}
+
+    def seed(points):
+        if id(points) in memo:
+            return
+        if type(points) is list and all(
+            type(p) is tuple and all(type(v) in (int, float) for v in p) for p in points
+        ):
+            memo.setdefault(id(points), points.copy())
+
+    for points in board.board_outline:
+        seed(points)
+    for polygon in board.copper_polygons:
+        for points in polygon.rings:
+            seed(points)
+    for pour in board.pours:
+        for key in ("points", "path"):
+            seed(pour.get(key))
+        for points in pour.get("fill_points") or ():
+            seed(points)
+    return memo
+
+
 class _CheckedPlan(dict):
     """Carry the initial check to apply without changing the serialized plan.
 
@@ -61,7 +90,7 @@ class _CheckedPlan(dict):
 
     def __init__(self, result, board, report, args):
         super().__init__(result)
-        self._board = deepcopy(vars(board))
+        self._board = deepcopy(vars(board), _geometry_copy_memo(board))
         self._report = deepcopy(report)
         self._context = self._check_context(board, args)
         self._post_processors = get_post_processors()

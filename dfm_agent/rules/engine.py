@@ -258,6 +258,15 @@ def _nearest_segment(a, b, edges, boxes):
     return best_index, distance
 
 
+def _point_boundary_distance(point, edges, boxes, tree=None):
+    if len(edges) >= 32 and all(math.isfinite(x) and abs(x) < 1e100 for x in point):
+        if tree is None:
+            tree = _cached_segment_tree(tuple((a[0], a[1], b[0], b[1]) for a, b in edges))
+        if tree.finite:
+            return tree.nearest(point, point, point=True)[1]
+    return min((_point_segment(point, a, b) for a, b in edges), default=float("inf"))
+
+
 def _boundary_distance(segments, edges, boxes):
     """Exact minimum between boundaries; zero is the global distance lower bound."""
     segments = list(segments)
@@ -996,7 +1005,7 @@ def check(
                 max(p[0] for p in t.points) + t.width / 2 + grid_margin,
                 max(p[1] for p in t.points) + t.width / 2 + grid_margin,
             )
-            for _pi, poly, poly_rings, poly_box, name in polygons:
+            for _pi, poly, _poly_rings, poly_box, name in polygons:
                 if (
                     not _layers_overlap(t.layer, poly.layer)
                     or _same_net(t.net, poly.net)
@@ -1004,7 +1013,8 @@ def check(
                 ):
                     continue
                 d = (
-                    min((_segment_polygon_distance(a, b, poly_rings) for a, b in tracks[ti]), default=float("inf"))
+                    min((_prepared_copper(poly.rings).segment_distance(a, b) for a, b in tracks[ti]),
+                        default=float("inf"))
                     - t.width / 2
                 )
                 add(rules["clearance"], f"track:{ti}/{name}", d, t.points[0] if t.points else None)
@@ -1189,9 +1199,12 @@ def check(
                         x.xy,
                         "text anchor stroke only; glyph extent, alignment and rotation unavailable; incomplete screen",
                     )
+    via_edge_tree = None
+    if "via_edge" in rules and board.vias and len(edges) >= 32:
+        via_edge_tree = _cached_segment_tree(tuple((a[0], a[1], b[0], b[1]) for a, b in edges))
     for i, v in enumerate(board.vias):
         if "via_edge" in rules:
-            d = min((_point_segment(v.xy, a, b) for a, b in edges), default=float("inf")) - v.diameter / 2
+            d = _point_boundary_distance(v.xy, edges, edge_boxes, via_edge_tree) - v.diameter / 2
             add(rules["via_edge"], f"via:{i}", d, v.xy)
     if "isolated_track" in rules:
 
