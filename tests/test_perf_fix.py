@@ -83,7 +83,7 @@ def test_large_text_board_uses_target_checks_and_matches_full_oracle(monkeypatch
 
 
 def test_many_vias_and_fills_cache_geometry_and_skip_distant_segments(monkeypatch):
-    import dfm_agent.fix.via_clearance as clearance
+    import dfm_agent.rules.engine as engine
 
     board = Board(
         vias=[Via(.3, .5, 'A', (i * 2, 0)) for i in range(120)],
@@ -92,13 +92,14 @@ def test_many_vias_and_fills_cache_geometry_and_skip_distant_segments(monkeypatc
     )
     selected = load_rules()[1]
     calls = []
-    original = clearance._copper_rings
+    # Count cache misses that build geometry, not calls to the cached accessor.
+    original = engine._copper_rings
 
     def measured(value):
         calls.append(value)
         return original(value)
 
-    monkeypatch.setattr(clearance, '_copper_rings', measured)
+    monkeypatch.setattr(engine, '_copper_rings', measured)
 
     @clearance_transaction
     def run():
@@ -109,9 +110,12 @@ def test_many_vias_and_fills_cache_geometry_and_skip_distant_segments(monkeypatc
     run()
     assert perf_counter() - start < 5
     assert len(calls) == 1000
+    assert Counter(map(id, calls)) == Counter(id(poly.rings) for poly in board.copper_polygons)
     # A later caller edit must be observed by a fresh transaction.
-    board.copper_polygons[0].rings = [[(-1, -.1), (1, -.1), (1, .1), (-1, -.1)]]
+    board.copper_polygons[0].rings[:] = [[(-1, -.1), (1, -.1), (1, .1), (-1, -.1)]]
     assert clearance_transaction(lambda: via_resize_reason(board, 0, .6, selected))() is not None
+    assert len(calls) == 1001
+    assert calls[-1] is board.copper_polygons[0].rings
 
 
 def test_spatial_context_matches_scan_after_cumulative_growth(monkeypatch):
