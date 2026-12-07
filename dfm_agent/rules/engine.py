@@ -4,6 +4,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -163,12 +164,73 @@ def _box_distance(a, b):
     return math.hypot(dx, dy)
 
 
+class _SegmentTree:
+    """Immutable AABB hierarchy; leaves retain the original exact predicates."""
+
+    def __init__(self, edges, boxes):
+        self.edges = edges
+        self.boxes = boxes
+        self.finite = all(math.isfinite(x) and abs(x) < 1e100
+                          for edge in edges for point in edge for x in point)
+        self.root = self._build(list(range(len(edges)))) if edges and self.finite else None
+
+    def _build(self, indices):
+        boxes = self.boxes
+        bounds = (min(boxes[i][0] for i in indices), min(boxes[i][1] for i in indices),
+                  max(boxes[i][2] for i in indices), max(boxes[i][3] for i in indices))
+        if len(indices) <= 8:
+            return bounds, indices, None
+        axis = 0 if bounds[2] - bounds[0] >= bounds[3] - bounds[1] else 1
+        indices.sort(key=lambda i: boxes[i][axis] + boxes[i][axis + 2])
+        middle = len(indices) // 2
+        return bounds, self._build(indices[:middle]), self._build(indices[middle:])
+
+    def nearest(self, a, b, *, point=False):
+        box = _segment_box(a, b)
+        best_index, distance = None, float("inf")
+        pending = [(0., self.root)]
+        while pending:
+            bound, node = pending.pop()
+            if bound > distance + 1e-8:
+                continue
+            _, left, right = node
+            if right is None:
+                for i in left:
+                    if _box_distance(box, self.boxes[i]) > distance + 1e-8:
+                        continue
+                    c, d = self.edges[i]
+                    value = _point_segment(a, c, d) if point else _segment_distance(a, b, c, d)
+                    if best_index is None or value < distance or value == distance and i < best_index:
+                        best_index, distance = i, value
+            else:
+                lo, hi = _box_distance(box, left[0]), _box_distance(box, right[0])
+                # Visit the nearer child first to tighten the exact upper bound.
+                if lo <= hi:
+                    pending.append((hi, right))
+                    pending.append((lo, left))
+                else:
+                    pending.append((lo, left))
+                    pending.append((hi, right))
+        return best_index, distance
+
+
+@lru_cache(maxsize=16)
+def _cached_segment_tree(coordinates):
+    # Coordinate keys observe in-place edits, and retain no mutable board data.
+    edges = [((x, y), (u, v)) for x, y, u, v in coordinates]
+    return _SegmentTree(edges, [_segment_box(a, b) for a, b in edges])
+
+
 def _nearest_segment(a, b, edges, boxes):
     """Exact first minimum, pruning only bounds safely beyond the current best.
 
     The slack exceeds the segment intersection predicate's coordinate tolerance.
     Nonfinite bounds deliberately take the original distance path.
     """
+    if len(edges) >= 32:
+        tree = _cached_segment_tree(tuple((c[0], c[1], d[0], d[1]) for c, d in edges))
+        if tree.finite and all(math.isfinite(x) and abs(x) < 1e100 for p in (a, b) for x in p):
+            return tree.nearest(a, b)
     box = _segment_box(a, b)
     best_index, distance = None, float("inf")
     bounds = None
@@ -345,6 +407,7 @@ class _PreparedCopper:
         self.long = []
         self.index = None
         self.vertex_index = None
+        self.distance_index = None
         self.finite = all(math.isfinite(x) and abs(x) < 1e100
                           for edge in self.edges for point in edge for x in point)
         if self.finite:
@@ -407,6 +470,11 @@ class _PreparedCopper:
     def point_distance(self, point):
         if self.inside(point):
             return 0.0
+        if (len(self.edges) >= 32 and self.finite
+                and all(math.isfinite(x) and abs(x) < 1e100 for x in point)):
+            if self.distance_index is None:
+                self.distance_index = _SegmentTree(self.edges, self.boxes)
+            return self.distance_index.nearest(point, point, point=True)[1]
         best = float("inf")
         box = (*point, *point)
         for (a, b), bound in zip(self.edges, self.boxes, strict=True):
@@ -420,6 +488,11 @@ class _PreparedCopper:
             return _segment_polygon_distance(a, b, self.rings)
         if self.inside(a) or self.inside(b):
             return 0.0
+        if (len(self.edges) >= 32
+                and all(math.isfinite(x) and abs(x) < 1e100 for p in (a, b) for x in p)):
+            if self.distance_index is None:
+                self.distance_index = _SegmentTree(self.edges, self.boxes)
+            return self.distance_index.nearest(a, b)[1]
         return _nearest_segment(a, b, self.edges, self.boxes)[1]
 
 

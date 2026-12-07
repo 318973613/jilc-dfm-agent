@@ -518,3 +518,86 @@ def test_nearest_segment_seeding_retains_unusual_arithmetic(value):
     index, distance = _nearest_segment(a, b, edges, [_segment_box(*edge) for edge in edges])
     assert index == expected
     assert distance == distances[expected] or math.isnan(distance) and math.isnan(distances[expected])
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_large_fill_distance_tree_matches_exhaustive_geometry(seed):
+    from dfm_agent.rules.engine import (
+        _copper_rings,
+        _inside,
+        _point_segment,
+        _PreparedCopper,
+        _segment_polygon_distance,
+    )
+
+    rng = random.Random(seed)
+    ring = [(10 * math.cos(i * math.tau / 96), 10 * math.sin(i * math.tau / 96)) for i in range(96)]
+    # A hole, disconnected part, repeated vertices and self intersections all
+    # retain the original containment and exact distance arithmetic.
+    values = [[ring], [ring, [(x / 2, y / 2) for x, y in ring]],
+              [ring, [(20., 20.), (22., 20.), (20., 22.)]],
+              [ring[::2] + ring[1::2] + [ring[0], ring[0]]]]
+    points = [(rng.uniform(-25, 25), rng.uniform(-25, 25)) for _ in range(25)]
+    points += [(10. + gap, 0.) for gap in (-1e-8, 0., 1e-12, .999e-8, 1.001e-8)]
+    for value in values:
+        copper = _PreparedCopper(_copper_rings(value))
+        for point in points:
+            expected = (0. if _inside(point, copper.rings) else
+                        min(_point_segment(point, a, b) for a, b in copper.edges))
+            assert copper.point_distance(point) == expected
+        for a, b in zip(points, points[1:], strict=False):
+            assert copper.segment_distance(a, b) == _segment_polygon_distance(a, b, copper.rings)
+        assert copper.distance_index is not None
+
+
+def test_nearest_tree_retains_ties_and_observes_in_place_edits():
+    from dfm_agent.rules.engine import _nearest_segment, _segment_box, _segment_distance
+
+    # The first minimum is deliberately in the farther-first tree branch.
+    edges = [((1., -1.), (1., 1.)), ((-1., -1.), (-1., 1.))]
+    edges += [((float(i), 10.), (float(i), 11.)) for i in range(100)]
+    for delta in (0., 1e-12, -1e-12):
+        edges[0] = ((1. + delta, -1.), (1. + delta, 1.))
+        a = b = (0., 0.)
+        distances = [_segment_distance(a, b, c, d) for c, d in edges]
+        expected = min(range(len(edges)), key=distances.__getitem__)
+        assert _nearest_segment(a, b, edges, [_segment_box(*e) for e in edges]) == (expected, distances[expected])
+
+
+def test_distance_tree_prunes_distant_edges_without_changing_predicates(monkeypatch):
+    from dfm_agent.rules import engine
+
+    ring = [(10 * math.cos(i * math.tau / 2048), 10 * math.sin(i * math.tau / 2048)) for i in range(2048)]
+    copper = engine._PreparedCopper(engine._copper_rings(ring))
+    original = engine._point_segment
+    point = (11., 0.)
+    expected = min(original(point, a, b) for a, b in copper.edges)
+    calls = []
+
+    def counted(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(engine, '_point_segment', counted)
+    assert copper.point_distance(point) == expected
+    assert len(calls) < 64  # Structural bound; independent of machine speed.
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf, 1e150])
+def test_large_fill_distance_tree_retains_exceptional_query_arithmetic(value):
+    from dfm_agent.rules import engine
+
+    ring = [(10 * math.cos(i * math.tau / 64), 10 * math.sin(i * math.tau / 64)) for i in range(64)]
+    copper = engine._PreparedCopper(engine._copper_rings(ring))
+    point = (value, 0.)
+    # HEAD starts at inf and folds min(best, value); NaN therefore stays inf.
+    expected = 0. if copper.inside(point) else math.inf
+    if expected:
+        for (a, b), bound in zip(copper.edges, copper.boxes, strict=True):
+            if engine._box_distance((*point, *point), bound) <= expected + 1e-8:
+                expected = min(expected, engine._point_segment(point, a, b))
+    actual = copper.point_distance(point)
+    assert actual == expected or math.isnan(actual) and math.isnan(expected)
+    expected = engine._segment_polygon_distance(point, (11., 1.), copper.rings)
+    actual = copper.segment_distance(point, (11., 1.))
+    assert actual == expected or math.isnan(actual) and math.isnan(expected)
