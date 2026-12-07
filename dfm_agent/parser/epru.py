@@ -57,12 +57,28 @@ def _record_id(head):
     return str(value or head.get("ticket", ""))
 
 
+def _mil_path(path):
+    """Adapt V3 R's mil radius to the legacy direction/radius slots.
+
+    V3 stores [R, x, y, width, height, angle_degrees, radius_mil].
+    Keep all lengths in mil for the shared decoder's single mm conversion;
+    slot 6 in its older layout is a direction flag, not a length.
+    """
+    if not isinstance(path, list) or not path:
+        return path
+    if path[0] == "R" and len(path) == 7:
+        return [*path[:6], 0, path[6]]
+    if isinstance(path[0], list):
+        return [_mil_path(ring) for ring in path]
+    return path
+
+
 def _pad_row(head, value):
     hole = value.get("hole") or {}
     copper = value.get("defaultPad") or {}
     shape = str(copper.get("padType", "RECT"))
     geometry = (
-        ["POLY", copper.get("path", [])]
+        ["POLY", _mil_path(copper.get("path", []))]
         if shape in ("POLYGON", "POLY")
         else [shape, copper.get("width", 0), copper.get("height", 0)]
     )
@@ -168,7 +184,7 @@ def _array_record(head, value):
     if kind == "PAD":
         return _pad_row(head, value)
     if kind == "POLY":
-        return ["POLY", ident, 0, net, layer, value.get("width", 0), value.get("path", [])]
+        return ["POLY", ident, 0, net, layer, value.get("width", 0), _mil_path(value.get("path", []))]
     if kind == "FILL":
         return [
             "FILL",
@@ -178,11 +194,11 @@ def _array_record(head, value):
             layer,
             value.get("width", 0),
             value.get("fillStyle", ""),
-            value.get("path", []),
+            _mil_path(value.get("path", [])),
             value.get("isBridgingCopper", False),
         ]
     if kind == "TEARDROP":
-        return ["TEARDROP", ident, net, layer, value.get("path", []), 0]
+        return ["TEARDROP", ident, net, layer, _mil_path(value.get("path", [])), 0]
     if kind == "POUR":
         return [
             "POUR",
@@ -193,7 +209,7 @@ def _array_record(head, value):
             value.get("name", ""),
             value.get("order", 0),
             value.get("pourType", {}),
-            value.get("path", []),
+            _mil_path(value.get("path", [])),
         ]
     if kind == "REGION":
         return [
@@ -203,7 +219,7 @@ def _array_record(head, value):
             layer,
             value.get("width", 0),
             value.get("prohibitType", []),
-            value.get("path", []),
+            _mil_path(value.get("path", [])),
             0,
             value.get("name"),
             value.get("regionType", "PROHIBIT"),
