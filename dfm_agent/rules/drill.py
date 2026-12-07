@@ -3,7 +3,15 @@
 import json
 import math
 
-from .engine import _has_pad_drill, _inside, _nearest_segment, _outline_rings, _segment_box, _segment_distance
+from .engine import (
+    _fill_geometry_cache,
+    _has_pad_drill,
+    _inside,
+    _nearest_segment,
+    _outline_rings,
+    _segment_box,
+    _segment_distance,
+)
 
 
 def physical_holes(board, *, include_slots=False):
@@ -125,17 +133,31 @@ def violations(board, rules):
     if not edges:
         return result
     edge_boxes = [_segment_box(a, b) for a, b in edges]
+    cache = _fill_geometry_cache.get()
+    distances = None
+    if cache is not None:
+        # Value keys observe outline and spine edits, while hole radius, rule
+        # thresholds and evidence remain evaluated afresh for every finding.
+        key = ('drill_boundary', tuple(tuple(map(tuple, path)) for path in board.board_outline))
+        distances = cache.setdefault(key, {})
     threshold = rules.get("edge_clearance", rule)["threshold_mm"]
     for _, radius, kind, index in holes:
         if radius <= 0:
             continue
         obj = _object(board, kind, index)
         start, end, radius = capsule(obj)
-        nearest, spine_distance = _nearest_segment(start, end, edges, edge_boxes)
+        key = (tuple(start), tuple(end))
+        if distances is not None and key in distances:
+            nearest, spine_distance, inside = distances[key]
+        else:
+            nearest, spine_distance = _nearest_segment(start, end, edges, edge_boxes)
+            inside = not rings or _inside(start, rings)
+            if distances is not None:
+                distances[key] = nearest, spine_distance, inside
         a, b = edges[nearest]
         # If a spine crosses a boundary the distance is zero, hence -radius.
         # Otherwise its side is constant, including cutouts and islands.
-        distance = (spine_distance if not rings or _inside(start, rings) else -spine_distance) - radius
+        distance = (spine_distance if inside else -spine_distance) - radius
         if distance < threshold - 1e-6:
             item = {
                 "rule_id": rule["id"], "severity": rule["severity"],

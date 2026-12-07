@@ -1,5 +1,7 @@
 """Check explicit REGION prohibitions against normalized PCB geometry."""
 
+from copy import deepcopy
+
 SOURCE = "https://prodocs.lceda.cn/cn/format/pcb/shape/#region-区域"
 
 
@@ -7,6 +9,7 @@ def violations(board, rule):
     from dfm_agent.rules.engine import (
         _boxes_near,
         _BoxIndex,
+        _fill_geometry_cache,
         _polygon_box,
         _prepared_copper,
         _segment_polygon_distance,
@@ -55,17 +58,31 @@ def violations(board, rule):
             fills = [pour.get("points", [])]
         for rings in fills:
             objects.append(dict(id=pour.get("id", f"pour:{i}"), kind="COPPER", layer=pour["layer"], rings=rings))
+    # Polygon/region rings are immutable within the existing repair transaction.
+    # Snapshot the remaining inputs: fallback track/via envelopes can change
+    # during repairs even though parser-backed keepout objects usually do not.
+    cache = _fill_geometry_cache.get()
+    cache_key = None
+    if cache is not None:
+        cache_key = (
+            'keepout', rule['id'], rule['severity'], rule['source_url'],
+            tuple((r['id'], id(r['rings']), r['layer'], tuple(r['prohibit_types'])) for r in regions),
+            tuple((o['id'], o['kind'], o['layer'], id(o['rings']) if 'rings' in o else None,
+                   tuple(map(tuple, o.get('points', []))), o.get('radius', 0)) for o in objects),
+        )
+        if cache_key in cache:
+            return deepcopy(cache[cache_key][2])
     # Normalize each object once per check, rather than once per region.
     geometry = []
     boxes = []
     prepared = []
     for obj in objects:
-        copper = _prepared_copper(obj.get("rings", []))
-        obj_rings = copper.rings
+        copper = _prepared_copper(obj['rings']) if 'rings' in obj else None
+        obj_rings = copper.rings if copper is not None else []
         prepared.append(copper)
         points = obj.get("points", [])
         radius = obj.get("radius", 0)
-        obj_box = _polygon_box(obj_rings or [points])
+        obj_box = copper.box if obj_rings else _polygon_box([points])
         geometry.append((obj_rings, points, radius, obj_box))
         boxes.append(
             (obj_box[0] - radius, obj_box[1] - radius, obj_box[2] + radius, obj_box[3] + radius) if obj_box else None
@@ -75,7 +92,7 @@ def violations(board, rule):
     for region in regions:
         region_copper = _prepared_copper(region["rings"])
         rings = region_copper.rings
-        box = _polygon_box(rings)
+        box = region_copper.box
         if not box:
             continue
         for oi in index.query(box):
@@ -127,4 +144,8 @@ def violations(board, rule):
             if kind == "COMPONENT":
                 item["approximation"] = "仅核对元件放置原点；未解析封装外形的越界部分"
             findings.append(item)
+    if cache_key is not None:
+        # Retain source objects so identity keys cannot be recycled, and isolate
+        # findings from post-processors that annotate the returned dictionaries.
+        cache[cache_key] = objects, regions, deepcopy(findings)
     return findings

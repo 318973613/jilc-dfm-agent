@@ -89,6 +89,52 @@ def test_keepout_reuses_polygon_hits_only_within_geometry_transaction(hole, monk
     assert keepout.violations(board, rule) == []
 
 
+@pytest.mark.parametrize('parsed', [False, True])
+def test_keepout_report_cache_matches_fresh_checks_after_envelope_edits(parsed):
+    from copy import deepcopy
+
+    from dfm_agent.rules import engine, keepout
+
+    board = Board(tracks=[Track(.2, 1, 'A', [(0., 0.), (1., 0.)])],
+                  vias=[Via(.2, .4, 'A', (0., 0.))])
+    board.parser_info = {'regions': [dict(id='r', rings=[[(-1., -1.), (2., -1.), (2., 2.), (-1., 2.)]],
+                                        layer=1, prohibit_types=['TRACK', 'VIA'])]}
+    if parsed:
+        board.parser_info['keepout_objects'] = [dict(id='t', kind='TRACK', layer=1,
+                                                     points=[(0., 0.), (1., 0.)], radius=.1)]
+    rule = dict(id='keepout_violation', severity='error', source_url='source')
+    token = engine._fill_geometry_cache.set({})
+    try:
+        for edit in range(6):
+            if edit == 1:
+                board.tracks[0].points[:] = [(10., 10.), (11., 10.)]
+                board.vias[0].xy = (10., 10.)
+            elif edit == 2:
+                board.tracks[0].width = 40.
+                board.vias[0].diameter = 40.
+            elif edit == 3:
+                board.tracks[0].layer = 2
+                board.vias[0].layer = 2
+            elif edit == 4 and parsed:
+                board.parser_info['keepout_objects'][0]['points'][0] = (10., 10.)
+            elif edit == 5:
+                rule['severity'] = 'warning'
+                board.parser_info['regions'][0]['prohibit_types'] = ['VIA']
+            actual = keepout.violations(board, rule)
+            expected = deepcopy(actual)
+            if actual:
+                actual[0]['object'] = 'post-processor annotation'
+                actual[0]['location'] = ['changed']
+            assert keepout.violations(board, rule) == expected
+            fresh = engine._fill_geometry_cache.set(None)
+            try:
+                assert keepout.violations(board, rule) == expected
+            finally:
+                engine._fill_geometry_cache.reset(fresh)
+    finally:
+        engine._fill_geometry_cache.reset(token)
+
+
 @pytest.mark.parametrize('seed', range(5))
 def test_topology_preserves_ordered_pairs_and_wildcard_layers(seed):
     rng = random.Random(seed)
@@ -1041,3 +1087,49 @@ def test_via_threshold_edge_query_keeps_exact_failure_distance(hole):
                 assert actual == expected
             else:
                 assert actual > limit
+
+
+@pytest.mark.parametrize('slot', [False, True])
+def test_drill_boundary_cache_preserves_all_fields_after_edits(slot, monkeypatch):
+    from dfm_agent.rules import drill, engine
+
+    pad = Pad('A', 1, (.1, .1), 'RECT', 1., 1., hole=.4)
+    if slot:
+        pad.hole_shape = 'SLOT'
+        pad.hole_width_mm, pad.hole_height_mm = .4, 1.2
+        pad.hole_rotation_degrees = 35.
+    board = Board(pads=[pad], board_outline=[[(0., 0.), (10., 0.), (10., 10.), (0., 10.), (0., 0.)]])
+    rules = {r['kind']: r for r in engine.load_rules()[1]}
+    original = drill._nearest_segment
+    calls = []
+
+    def counted(*args):
+        calls.append(None)
+        return original(*args)
+
+    monkeypatch.setattr(drill, '_nearest_segment', counted)
+    token = engine._fill_geometry_cache.set({})
+    try:
+        for edit in range(5):
+            if edit == 1:
+                pad.xy = (9.9, 9.9)
+            elif edit == 2:
+                pad.hole = .8
+                if slot:
+                    pad.hole_rotation_degrees = 90.
+            elif edit == 3:
+                board.board_outline[0][1] = (11., 0.)
+            elif edit == 4:
+                rules['drill_edge'] = dict(rules['drill_edge'], severity='warning')
+            actual = drill.violations(board, rules)
+            count = len(calls)
+            assert drill.violations(board, rules) == actual
+            assert len(calls) == count
+            fresh = engine._fill_geometry_cache.set(None)
+            try:
+                assert drill.violations(board, rules) == actual
+                assert len(calls) > count
+            finally:
+                engine._fill_geometry_cache.reset(fresh)
+    finally:
+        engine._fill_geometry_cache.reset(token)
