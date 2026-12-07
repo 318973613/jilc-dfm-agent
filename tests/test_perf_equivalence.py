@@ -866,3 +866,178 @@ def test_native_line_pair_fast_path_keeps_exact_relevant_minimum(limit):
                 assert actual == expected
             else:
                 assert actual > limit
+
+
+@pytest.mark.parametrize('chain', [False, True])
+@pytest.mark.parametrize('blocked', [False, True])
+def test_jog_trial_reuse_preserves_every_suggestion_field(chain, blocked, monkeypatch):
+    from dfm_agent.fix import suggestions
+    from dfm_agent.rules.engine import check, load_rules
+    from tests.test_fix_jog_moves import board as jog_board
+    from tests.test_fix_jog_moves import chain_board
+
+    board = chain_board() if chain else jog_board()
+    if blocked:
+        board.tracks.extend([Track(.2, 1, 'C', [(2, 3.6), (8, 3.6)]),
+                             Track(.2, 1, 'D', [(2, 4.6), (8, 4.6)])])
+    selected = load_rules()[1]
+    violations = check(board)['violations']
+    actions = [dict(action='manual_review', reason='manual') for _ in violations]
+    calls = []
+    original = suggestions._track_reference_gap
+
+    def counted(*args):
+        calls.append(None)
+        return original(*args)
+
+    monkeypatch.setattr(suggestions, '_track_reference_gap', counted)
+    actual = suggestions.manual_suggestions(board, violations, actions, selected)
+    fast_calls = len(calls)
+    calls.clear()
+
+    def exhaustive(track, reference, copper):
+        return lambda points: counted(type(track)(track.width, track.layer, track.net, points), reference, copper)
+
+    monkeypatch.setattr(suggestions, '_memoized_gap', exhaustive)
+    assert suggestions.manual_suggestions(board, violations, actions, selected) == actual
+    assert fast_calls < len(calls)
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_via_polygon_candidates_and_distance_reuse_match_complete_proof(seed, monkeypatch):
+    from dfm_agent.fix import via_clearance as proof
+    from dfm_agent.models import CopperPolygon
+    from dfm_agent.rules.engine import _prepared_copper, load_rules
+
+    rng = random.Random(seed)
+    board = Board(vias=[Via(.2, .4, 'A', (x, 0.)) for x in (0., 1., 10.)])
+    for _ in range(40):
+        x, y = rng.uniform(-15, 15), rng.uniform(-15, 15)
+        ring = [(x, y), (x + 1., y), (x + 1., y + 1.), (x, y)]
+        board.copper_polygons.append(CopperPolygon(rng.choice(['', 'A', 'B']),
+                                                   rng.choice([1, 2, 12, None]), [ring]))
+    board.copper_polygons += [CopperPolygon('B', 1, []),
+                              CopperPolygon('B', 1, [[(-1., -.01), (1., -.01), (1., .01), (-1., -.01)]])]
+    selected = load_rules()[1]
+
+    @proof.clearance_transaction
+    def evaluate():
+        return [proof.via_resize_reason(board, i, diameter, selected)
+                for _ in range(2) for i in range(3) for diameter in (.4, .8)]
+
+    for edit in range(3):
+        if edit == 1:
+            board.copper_polygons.reverse()
+        elif edit == 2:
+            board.copper_polygons[0].rings[:] = [[(100., 100.), (101., 100.), (100., 101.)]]
+            board.vias[0].xy = (100., 100.)
+        actual = evaluate()
+        with monkeypatch.context() as patch:
+            patch.setattr(proof, '_near_polygons', lambda board, *args: enumerate(board.copper_polygons))
+            patch.setattr(proof, '_polygon_point_distance',
+                          lambda value, point, limit=None: _prepared_copper(value).point_distance(point))
+            assert evaluate() == actual
+
+
+def test_via_polygon_broad_phase_prunes_far_fills_and_keeps_invalid_order():
+    from dfm_agent.fix import via_clearance as proof
+    from dfm_agent.models import CopperPolygon
+
+    board = Board(copper_polygons=[CopperPolygon('B', 1, [[(i, 100.), (i + 1., 100.), (i, 101.)]])
+                                  for i in range(100)])
+    board.copper_polygons[7].rings = []
+    board.copper_polygons[20].rings = [[(0., 0.), (1., 0.), (0., 1.)]]
+
+    @proof.clearance_transaction
+    def evaluate():
+        for poly in board.copper_polygons:
+            proof._geometry(poly.rings)
+        assert [i for i, _ in proof._near_polygons(board, (0., 0.), .1)] == [7, 20]
+        assert len(list(proof._near_polygons(board, (math.nan, 0.), .1))) == 100
+        assert len(list(proof._near_polygons(board, (0., 0.), math.inf))) == 100
+
+    evaluate()
+
+
+@pytest.mark.parametrize('seed', range(5))
+def test_neck_distance_reuse_preserves_complete_scan_and_observes_edits(seed, monkeypatch):
+    from dfm_agent.fix import track_neck as neck
+    from dfm_agent.rules.engine import _segment_distance, load_rules
+
+    rng = random.Random(seed)
+    board = Board(tracks=[Track(.2, 1, 'A', [(0., 0.), (1., 0.)])])
+    for _ in range(50):
+        board.tracks.append(Track(.2, 1, 'B',
+                                  [[rng.uniform(-3, 3), rng.uniform(-3, 3)] for _ in range(4)]))
+    thresholds = neck._thresholds(load_rules()[1])
+    neck._cached_segment_distance.cache_clear()
+    for edit in range(3):
+        if edit == 1:
+            board.tracks[1].points[0][0] = 100.
+            board.tracks[2].width = .8
+        elif edit == 2:
+            board.tracks[0].points[0] = (2., 0.)
+            board.tracks[1].net = 'A'
+        actual = list(neck._copper(board, 0, thresholds))
+        assert list(neck._copper(board, 0, thresholds)) == actual
+        with monkeypatch.context() as patch:
+            patch.setattr(neck, '_segment_distance', _segment_distance)
+            assert list(neck._copper(board, 0, thresholds)) == actual
+    assert neck._cached_segment_distance.cache_info().hits > 0
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_lazy_silk_gate_matches_all_original_constraints(reverse, monkeypatch):
+    from dfm_agent.fix import silk_move as silk
+    from dfm_agent.models import Text
+
+    rng = random.Random(314)
+    ring = [(10 * math.cos(i * math.tau / 64), 10 * math.sin(i * math.tau / 64)) for i in range(64)]
+    ring.append(ring[0])
+    if reverse:
+        ring.reverse()
+    board = Board(board_outline=[ring], texts=[Text(3, (0., 0.), 'R', .1, .5)])
+    for _ in range(100):
+        board.texts[0].xy = (rng.uniform(-12, 12), rng.uniform(-12, 12))
+        actual = silk.text_move_reason(board, 'text:0', .1, .1)
+        with monkeypatch.context() as patch:
+            patch.setattr(silk, '_constraint_values', _legacy_outline_constraints)
+            assert silk.text_move_reason(board, 'text:0', .1, .1) == actual
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_neck_minimum_bound_preserves_cap_and_first_overlap(seed):
+    from dfm_agent.fix import track_neck as neck
+    from dfm_agent.rules.engine import load_rules
+
+    rng = random.Random(seed)
+    board = Board(tracks=[Track(.2, 1, 'A', [(0., 0.), (1., 0.)])])
+    for _ in range(80):
+        board.tracks.append(Track(rng.uniform(0., .8), 1, 'B',
+                                  [tuple(rng.uniform(-20, 20) for _ in range(2)) for _ in range(4)]))
+    thresholds = neck._thresholds(load_rules()[1])
+    exhaustive = list(neck._copper(board, 0, thresholds))
+    pruned = list(neck._copper(board, 0, thresholds, minimum=True))
+    assert min(2 * (d - t - neck.CLEARANCE_MARGIN_MM) for d, t, _ in exhaustive) == min(
+        2 * (d - t - neck.CLEARANCE_MARGIN_MM) for d, t, _ in pruned)
+    assert next((label for d, _, label in exhaustive if d < -1e-12), None) == next(
+        (label for d, _, label in pruned if d < -1e-12), None)
+
+
+@pytest.mark.parametrize('hole', [False, True])
+def test_via_threshold_edge_query_keeps_exact_failure_distance(hole):
+    from dfm_agent.fix import via_clearance as proof
+    from dfm_agent.rules.engine import _prepared_copper
+
+    ring = [(10 * math.cos(i * math.tau / 96), 10 * math.sin(i * math.tau / 96)) for i in range(96)]
+    value = [ring, [(x / 2, y / 2) for x, y in ring]] if hole else [ring]
+    for x in (0., 4.9, 5., 5.01, 9.99, 10., 10.1, 11., 100.):
+        for limit in (0., .1 - 1e-12, .1, .1 + 1e-12, 1., math.inf):
+            point = (x, 0.)
+            expected = _prepared_copper(value).point_distance(point)
+            actual = proof.clearance_transaction(
+                lambda point=point, limit=limit: proof._polygon_point_distance(value, point, limit))()
+            if expected <= limit:
+                assert actual == expected
+            else:
+                assert actual > limit

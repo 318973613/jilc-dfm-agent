@@ -2,6 +2,7 @@
 
 import math
 from copy import copy
+from functools import lru_cache
 from itertools import product
 
 from dfm_agent.rules.engine import (
@@ -23,6 +24,19 @@ from .accept_moves import (
 from .quantization import CLEARANCE_MARGIN_MM, coordinate_mm
 
 MIL_MM = 0.0254
+
+
+def _memoized_gap(track, reference, copper):
+    """Reuse identical trials only within one read-only movement search."""
+    @lru_cache(maxsize=4096)
+    def evaluate(points):
+        probe = type(track)(track.width, track.layer, track.net, list(points))
+        return _track_reference_gap(probe, reference, copper)
+
+    def gap(points):
+        return evaluate(tuple(tuple(p) for p in points))
+
+    return gap
 
 
 def _moved_track_view(board, updates):
@@ -224,9 +238,7 @@ def _clearance_track_move(board, violation, threshold, selected=None):
         return _clearance_jog(board, violation, threshold, index, reference, copper, anchor_reason, selected)
     required = threshold + CLEARANCE_MARGIN_MM
 
-    def gap(points):
-        probe = type(track)(track.width, track.layer, track.net, [tuple(p) for p in points])
-        return _track_reference_gap(probe, reference, copper)
+    gap = _memoized_gap(track, reference, copper)
 
     initial_gap = gap(track.points)
     if initial_gap >= required:
@@ -301,8 +313,7 @@ def _clearance_jog(board, violation, threshold, index, reference, copper, anchor
     def point(t, shift=0):
         return (a[0] + ux*t - uy*shift, a[1] + uy*t + ux*shift)
 
-    def gap(points):
-        return _track_reference_gap(type(track)(track.width, track.layer, track.net, points), reference, copper)
+    gap = _memoized_gap(track, reference, copper)
 
     def at(t):
         p = point(t)
@@ -527,9 +538,7 @@ def _clearance_chain_jog(board, threshold, index, reference, copper, selected, c
     def point(t, shift=0.0):
         return (ox + ux * t + nx * shift, oy + uy * t + ny * shift)
 
-    def gap(points):
-        probe = type(track)(track.width, track.layer, track.net, [tuple(p) for p in points])
-        return _track_reference_gap(probe, reference, copper)
+    gap = _memoized_gap(track, reference, copper)
 
     def at(t):
         return gap([point(t), point(t)])

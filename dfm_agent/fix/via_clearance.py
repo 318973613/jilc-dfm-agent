@@ -53,6 +53,59 @@ def _geometry(value):
     return result
 
 
+def _polygon_point_distance(value, point, limit=None):
+    def evaluate():
+        copper = _prepared_copper(value)
+        if (limit is None or not math.isfinite(limit) or not 0 <= limit < 1e100
+                or not copper.finite or len(copper.edges) < 32
+                or any(not math.isfinite(v) or abs(v) >= 1e100 for v in point)):
+            return copper.point_distance(point)
+        if copper.inside(point):
+            return 0.0
+        if copper.index is None:
+            copper.index = _BoxIndex(copper.boxes)
+        # Omitted edges are strictly beyond the failure radius. Every distance
+        # that can appear in a failure message still gets its exact minimum.
+        return min((_point_segment(point, *copper.edges[i])
+                    for i in copper.index.query((*point, *point), limit + 1e-8)), default=math.inf)
+
+    cache = _geometry_cache.get()
+    if cache is None:
+        return evaluate()
+    key = ('point', id(value), tuple(point), limit)
+    if key not in cache:
+        cache[key] = value, evaluate()
+    return cache[key][1]
+
+
+def _near_polygons(board, point, margin):
+    """Retain source order and every unproven/exceptional polygon."""
+    cache = _geometry_cache.get()
+    polygons = board.copper_polygons
+    if (cache is None or len(polygons) < 32 or not math.isfinite(margin) or not 0 <= margin < 1e100
+            or any(not math.isfinite(v) or abs(v) >= 1e100 for v in point)):
+        return enumerate(polygons)
+    # Index only geometry already visited by the ordered proof. Preparing all
+    # fills eagerly would do extra work before an early failure (and can be
+    # much more expensive than that failure).
+    known = [cache.get(id(p.rings)) for p in polygons]
+    if not any(known):
+        return enumerate(polygons)
+    key = ('polygons', tuple((id(p.rings), id(entry)) for p, entry in zip(polygons, known, strict=True)))
+    if key not in cache:
+        boxes, invalid = [], []
+        for i, entry in enumerate(known):
+            rings, box, _ = entry[1] if entry is not None else ([], None, [])
+            if not rings or box is None or any(not math.isfinite(v) or abs(v) >= 1e100 for v in box):
+                invalid.append(i)
+                box = None
+            boxes.append(box)
+        cache[key] = [p.rings for p in polygons], _BoxIndex(boxes), invalid
+    _, index, invalid = cache[key]
+    candidates = sorted(set(index.query((*point, *point), margin + 1e-9)).union(invalid))
+    return ((i, polygons[i]) for i in candidates)
+
+
 @lru_cache(maxsize=4)
 def _track_index(snapshot):
     """Coordinate/width keys observe edits, including mutations within a transaction."""
@@ -161,10 +214,10 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
         # Strict extra slack keeps floating point boundary cases on the exact path.
         if box is not None and _box_distance((*via.xy, *via.xy), box) > radius + clearance + CLEARANCE_MARGIN_MM + 1e-9:
             return None
-        distance = _prepared_copper(value).point_distance(via.xy)
+        distance = _polygon_point_distance(value, via.xy, radius + clearance + CLEARANCE_MARGIN_MM)
         return failure(distance - radius, clearance, label)
 
-    for i, poly in enumerate(board.copper_polygons):
+    for i, poly in _near_polygons(board, via.xy, radius + clearance + CLEARANCE_MARGIN_MM):
         if overlap(poly.layer) and not _same_net(via.net, poly.net):
             reason = polygon_reason(poly.rings, f"net {poly.net or '未知'} 铺铜 polygon:{i}")
             if reason:

@@ -29,25 +29,37 @@ def _geometry(board, target):
 
 
 def _constraints(board, target, margin, envelope=None):
-    rings = _outline_rings(board.board_outline)
-    if len(rings) != 1:
-        raise ValueError("板框缺失或包含多轮廓/挖孔，无法证明安全平移")
-    ring = rings[0]
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:], strict=False))
-    if abs(area) < 1e-12:
-        raise ValueError("板框面积为零")
+    return list(_constraint_values(board, target, margin, envelope))
+
+
+def _constraint_values(board, target, margin, envelope=None):
+    cache = _pad_obstacles.get()
+    key = ('outline', id(board.board_outline))
+    frame = cache.get(key) if cache is not None else None
+    if frame is None:
+        rings = _outline_rings(board.board_outline)
+        if len(rings) != 1:
+            raise ValueError("板框缺失或包含多轮廓/挖孔，无法证明安全平移")
+        ring = rings[0]
+        area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:], strict=False))
+        if abs(area) < 1e-12:
+            raise ValueError("板框面积为零")
+        frame = board.board_outline, tuple(tuple(p) for p in ring), 1 if area > 0 else -1
+        if cache is not None:
+            cache[key] = frame
     if envelope is None:
         _objects, points, radius = _geometry(board, target)
     else:
         x0, y0, x1, y1 = envelope
         points, radius = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0
     required = margin + radius
-    result = []
     # Key by coordinates, not object identity: candidate boards share outlines,
     # but standalone callers may edit any path/point between invocations.
-    planes, error = _convex_planes(tuple(tuple(p) for p in ring), 1 if area > 0 else -1)
+    planes, error = _convex_planes(frame[1], frame[2])
     if error:
         raise ValueError(error)
+    if len(planes) < 3:
+        raise ValueError("板框几何不足，无法证明安全平移")
     finite_envelope = (envelope is not None and x0 <= x1 and y0 <= y1
                        and all(math.isfinite(v) for v in envelope))
     for a, nx, ny in planes:
@@ -59,10 +71,7 @@ def _constraints(board, target, margin, envelope=None):
             bound = required + 1e-6 - nx * (x - a[0]) - ny * (y - a[1])
         else:
             bound = max(required + 1e-6 - nx * (p[0] - a[0]) - ny * (p[1] - a[1]) for p in points)
-        result.append((nx, ny, bound))
-    if len(result) < 3:
-        raise ValueError("板框几何不足，无法证明安全平移")
-    return result
+        yield nx, ny, bound
 
 
 @lru_cache(maxsize=16)
@@ -292,7 +301,7 @@ def text_move_reason(board, target, margin, pad_margin):
     box = _text_envelope(board, text)
     if not _valid_box(box):
         return "文字包围盒 bbox_mm 缺失或无效"
-    constraints = _constraints(board, target, margin, envelope=box)
+    constraints = _constraint_values(board, target, margin, envelope=box)
     if any(bound > 1e-7 for _nx, _ny, bound in constraints):
         return "候选出板或丝印板边距不足"
     for i, pad in _near_pad_obstacles(board, text.layer, box, pad_margin + .001):

@@ -7,17 +7,20 @@ native LINE segments; never infer writable segments from those samples.
 
 import math
 from copy import copy
+from functools import lru_cache
 
 from dfm_agent.rules.engine import (
+    _box_distance,
     _layers_overlap,
     _pad_distance,
     _point_segment,
     _prepared_copper,
     _same_net,
-    _segment_distance,
+    _segment_box,
     _segment_polygon_distance,
     check,
 )
+from dfm_agent.rules.engine import _segment_distance as _exact_segment_distance
 from dfm_agent.rules.manufacturing import _pad_core
 
 from .quantization import CLEARANCE_MARGIN_MM, SCALE_MM, written_mm
@@ -25,6 +28,16 @@ from .quantization import CLEARANCE_MARGIN_MM, SCALE_MM, written_mm
 ACTION = "neck_track"
 RULES = {"pad_track_clearance", "min_clearance"}
 RISK = "收窄可能影响载流，需确认"
+
+
+@lru_cache(maxsize=262144)
+def _cached_segment_distance(a, b, c, d):
+    return _exact_segment_distance(a, b, c, d)
+
+
+def _segment_distance(a, b, c, d):
+    # Immutable coordinates observe edits; retain the exact predicate and order.
+    return _cached_segment_distance(tuple(a), tuple(b), tuple(c), tuple(d))
 
 
 def necked(board, index, width):
@@ -63,11 +76,14 @@ def _line(board, index):
     return track
 
 
-def _copper(board, index, thresholds):
+def _copper(board, index, thresholds, *, minimum=False):
     """Yield exact centerline-to-copper distances and applicable recommendations."""
     track = _line(board, index)
     a, b = track.points
     clearance = thresholds["min_clearance"]
+    best = math.inf
+    target_box = _segment_box(a, b)
+    bounded = all(abs(v) < 1e100 for p in (a, b) for v in p)
 
     def relevant(layer, net):
         return (layer is None or _layers_overlap(track.layer, layer)) and not _same_net(track.net, net)
@@ -76,9 +92,22 @@ def _copper(board, index, thresholds):
         if i != index and relevant(other.layer, other.net):
             if len(other.points) < 2:
                 raise ValueError(f"track:{i} 几何缺失")
-            yield (min(_segment_distance(a, b, c, d)
-                       for c, d in zip(other.points, other.points[1:], strict=False)) - other.width / 2,
-                   clearance, f"track:{i}")
+            distance = None
+            if (minimum and bounded and math.isfinite(best) and math.isfinite(other.width)
+                    and all(math.isfinite(v) and abs(v) < 1e100 for p in other.points for v in p)):
+                box = (_segment_box(*other.points) if len(other.points) == 2 else
+                       (min(p[0] for p in other.points), min(p[1] for p in other.points),
+                        max(p[0] for p in other.points), max(p[1] for p in other.points)))
+                lower = _box_distance(target_box, box) - other.width / 2
+                # Only the minimum cap and first negative distance are consumed
+                # by propose_neck. A strict lower bound preserves both exactly.
+                if lower > max(0., best) + 1e-8:
+                    distance = math.inf
+            if distance is None:
+                distance = min(_segment_distance(a, b, c, d)
+                               for c, d in zip(other.points, other.points[1:], strict=False)) - other.width / 2
+            best = min(best, distance)
+            yield distance, clearance, f"track:{i}"
     for i, pad in enumerate(board.pads):
         if not relevant(pad.layer, pad.net):
             continue
@@ -215,7 +244,7 @@ def propose_neck(board, finding, selected, args, current):
             index = int(target.split(":")[1])
             track = _line(board, index)
             thresholds = _thresholds(selected)
-            copper = list(_copper(board, index, thresholds))
+            copper = list(_copper(board, index, thresholds, minimum=True))
             overlap = next((label for distance, _, label in copper if distance < -1e-12), None)
             if overlap:
                 raise ValueError(
