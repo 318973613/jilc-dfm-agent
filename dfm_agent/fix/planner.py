@@ -59,14 +59,22 @@ def _geometry_copy_memo(board):
     deepcopy. Sharing between geometry fields is retained by its common memo.
     """
     memo = {}
+    visited = set()
 
     def seed(points):
-        if id(points) in memo:
+        if type(points) is not list or id(points) in visited:
             return
-        if type(points) is list and all(
+        visited.add(id(points))
+        if all(
             type(p) is tuple and all(type(v) in (int, float) for v in p) for p in points
         ):
             memo.setdefault(id(points), points.copy())
+        else:
+            # Native POUR points and fill_points contain lists of rings.
+            # Seed only numeric leaves; deepcopy still owns the containers,
+            # cycles, subclasses and arbitrary caller-provided values.
+            for child in points:
+                seed(child)
 
     for points in board.board_outline:
         seed(points)

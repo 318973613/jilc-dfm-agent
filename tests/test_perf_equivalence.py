@@ -693,6 +693,48 @@ def test_geometry_copy_retains_mutable_isolation_and_cross_field_aliases():
         assert len(points) == 4 and mutable[0][0] == 0.
 
 
+def test_nested_pour_copy_seeds_numeric_leaves_and_preserves_aliases():
+    from copy import deepcopy
+
+    from dfm_agent.fix.apply import _copy_board
+    from dfm_agent.fix.planner import _geometry_copy_memo
+
+    class Coordinate(tuple):
+        pass
+
+    ring = [(0., 0.), (1., 0.), (0., 0.)]
+    unusual = [Coordinate((2., 3.)), [4., 5.]]
+    rings = [ring, unusual, ring]
+    board = Board(pours=[dict(points=rings, fill_points=[rings, [ring]])])
+    board.alias = ring
+    memo = _geometry_copy_memo(board)
+    assert memo[id(ring)] == ring and memo[id(ring)] is not ring
+    assert id(unusual) not in memo and id(rings) not in memo
+    for cloned in (_copy_board(board), deepcopy(board, memo)):
+        assert vars(cloned) == vars(deepcopy(board))
+        pour = cloned.pours[0]
+        assert pour['points'] is pour['fill_points'][0]
+        assert pour['points'][0] is pour['points'][2] is pour['fill_points'][1][0] is cloned.alias
+        assert pour['points'][0] is not ring
+        assert type(pour['points'][1][0]) is Coordinate
+        assert pour['points'][1][0] is not unusual[0]
+        pour['points'][1][1][0] = 99.
+        assert unusual[1][0] == 4.
+
+
+def test_nested_pour_copy_retains_container_cycles():
+    from copy import deepcopy
+
+    from dfm_agent.fix.planner import _geometry_copy_memo
+
+    cycle = []
+    cycle.append(cycle)
+    board = Board(pours=[dict(points=cycle)])
+    cloned = deepcopy(board, _geometry_copy_memo(board))
+    assert cloned.pours[0]['points'][0] is cloned.pours[0]['points']
+    assert cloned.pours[0]['points'] is not cycle
+
+
 @pytest.mark.parametrize('seed', range(5))
 def test_point_boundary_index_matches_original_complete_minimum(seed):
     from dfm_agent.rules.engine import _point_boundary_distance, _point_segment, _segment_box
