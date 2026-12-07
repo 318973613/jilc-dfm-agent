@@ -83,7 +83,7 @@ def test_candidate_search_does_not_deepcopy_unrelated_geometry(monkeypatch):
     action = dict(action=MOVE_ACTION, target='text:0', after=[MIL_MM, 0])
     candidate, _, reason = evaluate_text_move(board, action, load_rules()[1], OPTIONS, [])
     assert reason and 'pad:0' in reason
-    assert any(obj is board.texts[0] for obj in copied)
+    assert candidate.texts[0] is not board.texts[0]
     assert not any(obj is board or obj is board.tracks or obj is board.tracks[0] for obj in copied)
     assert vars(board) == original
     assert candidate.texts[0].xy != board.texts[0].xy
