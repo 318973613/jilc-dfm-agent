@@ -14,6 +14,81 @@ def brute_topology(board):
     return {(a, b) for (a, p), (b, q) in combinations(nodes(board).items(), 2) if linked(p, q)}
 
 
+@pytest.mark.parametrize('seed', range(8))
+def test_track_clearance_preserves_complete_check_and_order(seed, monkeypatch):
+    from dfm_agent.rules import engine
+
+    rng = random.Random(seed)
+    board = Board()
+    for _ in range(12):
+        points = [(rng.uniform(-3, 3), rng.uniform(-3, 3)) for _ in range(12)]
+        board.tracks.append(Track(rng.choice([0., .1, .3]), rng.choice([1, 2, 12]),
+                                  rng.choice(['', 'A', 'B']), points))
+    # Threshold neighbours, shared endpoints with missing nets, and zero edges.
+    for delta in (-1e-5, -1e-9, 0., 1e-9, 1e-5):
+        board.tracks.append(Track(.2, 1, 'A', [(10., 0.), (11., 0.), (11., 0.)]))
+        board.tracks.append(Track(.2, 1, 'B', [(10., .3 + delta), (11., .3 + delta)]))
+    actual = engine.check(board)
+
+    def exhaustive(self, other, limit):
+        return min((engine._segment_distance(a, b, c, d)
+                    for a, b in self.segments for c, d in other.segments), default=math.inf)
+
+    monkeypatch.setattr(engine._TrackSegments, 'distance', exhaustive)
+    assert actual == engine.check(board)
+
+
+@pytest.mark.parametrize('limit', [0., 1e-9, .1, 2., -1., math.inf, math.nan])
+def test_track_segment_index_retains_relevant_exact_minimum(limit):
+    from dfm_agent.rules.engine import _segment_distance, _TrackSegments
+
+    segments = [((0., 0.), (0., 0.)), ((-1., 0.), (1., 0.)),
+                ((-10000., 2.), (10000., 2.))]
+    for offset in (0., 1e-12, .05, 100.):
+        other = [((x, y + offset), (u, v + offset)) for (x, y), (u, v) in segments]
+        expected = min(_segment_distance(a, b, c, d) for a, b in segments for c, d in other)
+        actual = _TrackSegments(segments).distance(_TrackSegments(other), limit)
+        if expected <= limit or not math.isfinite(limit) or limit < 0:
+            assert actual == expected
+        else:
+            assert actual > limit
+
+
+@pytest.mark.parametrize('hole', [False, True])
+def test_keepout_reuses_polygon_hits_only_within_geometry_transaction(hole, monkeypatch):
+    from types import SimpleNamespace
+
+    from dfm_agent.rules import engine, keepout
+
+    square = [(0., 0.), (10., 0.), (10., 10.), (0., 10.)]
+    rings = [square, [(1., 1.), (9., 1.), (9., 9.), (1., 9.)]] if hole else [square]
+    polygon = SimpleNamespace(rings=[[(2., 2.), (3., 2.), (3., 3.), (2., 3.)]],
+                              source_id='fill', kind='fill', layer=1)
+    board = Board(copper_polygons=[polygon])
+    board.parser_info = {'regions': [dict(id='region', rings=rings, layer=1, prohibit_types=['FILL'])]}
+    rule = dict(id='keepout_violation', severity='error', source_url='source')
+    calls = []
+    original = engine._PreparedCopper.touches
+
+    def counted(self, other):
+        calls.append((self, other))
+        return original(self, other)
+
+    monkeypatch.setattr(engine._PreparedCopper, 'touches', counted)
+    token = engine._fill_geometry_cache.set({})
+    try:
+        first = keepout.violations(board, rule)
+        assert bool(first) is not hole
+        assert keepout.violations(board, rule) == first
+        assert len(calls) == 1
+    finally:
+        engine._fill_geometry_cache.reset(token)
+    assert keepout.violations(board, rule) == first
+    assert len(calls) == 2
+    polygon.rings[0][:] = [(20., 20.), (21., 20.), (21., 21.), (20., 21.)]
+    assert keepout.violations(board, rule) == []
+
+
 @pytest.mark.parametrize('seed', range(5))
 def test_topology_preserves_ordered_pairs_and_wildcard_layers(seed):
     rng = random.Random(seed)

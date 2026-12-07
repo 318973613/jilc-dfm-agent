@@ -94,7 +94,16 @@ def violations(board, rule):
             if not obj_box or not _boxes_near(box, obj_box, radius):
                 continue
             if obj_rings:
-                hit = region_copper.touches(prepared[oi])
+                # Prepared polygons are shared only for the existing repair
+                # transaction, whose fill geometry is immutable. Keep references
+                # as keys so identities cannot be recycled; standalone checks
+                # prepare fresh geometry and observe caller edits.
+                if not hasattr(region_copper, "keepout_hits"):
+                    region_copper.keepout_hits = {}
+                other = prepared[oi]
+                if other not in region_copper.keepout_hits:
+                    region_copper.keepout_hits[other] = region_copper.touches(other)
+                hit = region_copper.keepout_hits[other]
             else:
                 segments = list(zip(points, points[1:], strict=False)) or [(p, p) for p in points]
                 hit = any(_segment_polygon_distance(a, b, rings) <= radius + 1e-9 for a, b in segments)

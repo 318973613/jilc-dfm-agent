@@ -238,6 +238,32 @@ class _BoxIndex:
                       and _boxes_near(expanded, self.boxes[i]))
 
 
+class _TrackSegments:
+    """Per-check segment index, retaining the original order within each pair."""
+
+    def __init__(self, segments):
+        self.segments = segments
+        self.boxes = [_segment_box(a, b) for a, b in segments]
+        self.finite = all(math.isfinite(x) and abs(x) < 1e100
+                          for segment in segments for point in segment for x in point)
+        self.index = None
+
+    def distance(self, other, limit):
+        # Only distances that can produce a clearance finding need an exact
+        # minimum. Retain the complete min for exceptional arithmetic.
+        if not self.finite or not other.finite or not math.isfinite(limit) or not 0 <= limit < 1e100:
+            return min((_segment_distance(a, b, c, d)
+                        for a, b in self.segments for c, d in other.segments), default=float("inf"))
+        if other.index is None:
+            other.index = _BoxIndex(other.boxes)
+        distance = float("inf")
+        for (a, b), box in zip(self.segments, self.boxes, strict=True):
+            for i in other.index.query(box, min(limit, distance)):
+                c, d = other.segments[i]
+                distance = min(distance, _segment_distance(a, b, c, d))
+        return distance
+
+
 def _pad_box(pad):
     if pad.polygon:
         return _polygon_box([pad.polygon])
@@ -847,6 +873,7 @@ def check(
             else:
                 add(rules["edge_clearance"], name, dist, _polygon_anchor(poly_rings))
     if "clearance" in rules:
+        segment_geometry = [_TrackSegments(segments) for segments in tracks]
         pairs = set()
         for ids in grid.values():
             for a in ids:
@@ -860,9 +887,8 @@ def check(
                 if shared and (not a.net or not b.net):
                     continue
                 d = (
-                    min(
-                        (_segment_distance(p, q, r, s) for p, q in tracks[i] for r, s in tracks[j]),
-                        default=float("inf"),
+                    segment_geometry[i].distance(
+                        segment_geometry[j], rules["clearance"]["threshold_mm"] + (a.width + b.width) / 2,
                     )
                     - (a.width + b.width) / 2
                 )
