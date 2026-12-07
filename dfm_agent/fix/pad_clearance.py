@@ -3,7 +3,7 @@
 import math
 from copy import copy
 
-from dfm_agent.rules.engine import _copper_rings, _segment_polygon_distance
+from dfm_agent.rules.engine import _box_distance, _copper_rings, _polygon_box, _segment_polygon_distance
 from dfm_agent.rules.manufacturing import _pad_core, _pad_gap
 
 
@@ -28,7 +28,23 @@ def pad_resize_has_clearance(board, index, width, height, clearance):
     def same(net):
         return bool(pad.net and net and pad.net == net)
 
+    def bounds(value):
+        points, radius = value
+        if (len(points) < 2 or not math.isfinite(radius) or not 0 <= radius < 1e100
+                or any(not math.isfinite(v) or abs(v) >= 1e100 for p in points for v in p)):
+            return None
+        return _polygon_box([points])
+
+    core_box = bounds(core)
+
     def safe(other_core):
+        other_box = bounds(other_core)
+        if core_box is not None and other_box is not None and math.isfinite(clearance):
+            lower = _box_distance(core_box, other_box) - core[1] - other_core[1]
+            # Disjoint core envelopes exclude containment and every segment
+            # contact. Leave rounding/tolerance neighbours to the exact proof.
+            if lower > max(0., clearance) + 1e-8:
+                return True
         gap = _pad_gap(pad, pad, core, other_core)
         # Keep the existing gate's threshold and floating point tolerance.
         return math.isfinite(gap) and gap >= clearance - 1e-9

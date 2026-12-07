@@ -1133,3 +1133,88 @@ def test_drill_boundary_cache_preserves_all_fields_after_edits(slot, monkeypatch
                 engine._fill_geometry_cache.reset(fresh)
     finally:
         engine._fill_geometry_cache.reset(token)
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_pad_resize_bounds_match_exact_gap_gate(seed, monkeypatch):
+    from dfm_agent.fix import pad_clearance
+
+    rng = random.Random(seed)
+    board = Board()
+    for i in range(25):
+        board.pads.append(Pad(str(i % 3), 1, (rng.uniform(-5, 5), rng.uniform(-5, 5)),
+                              width=rng.uniform(.1, 2), height=rng.uniform(.1, 2),
+                              shape=rng.choice(['RECT', 'ROUND', 'OVAL', 'CUSTOM']),
+                              rotation_degrees=rng.uniform(-180, 180)))
+        board.tracks.append(Track(.2, 1, str(i % 3),
+                                  [(rng.uniform(-5, 5), rng.uniform(-5, 5)) for _ in range(3)]))
+        board.vias.append(Via(.2, .5, str(i % 3), (rng.uniform(-5, 5), rng.uniform(-5, 5))))
+    trials = [(i, clearance) for i in range(5) for clearance in (0., .1, 1., math.inf, math.nan)]
+    actual = [pad_clearance.pad_resize_has_clearance(board, i, .8, 1., c) for i, c in trials]
+    monkeypatch.setattr(pad_clearance, '_box_distance', lambda a, b: 0.)
+    assert actual == [pad_clearance.pad_resize_has_clearance(board, i, .8, 1., c) for i, c in trials]
+
+
+@pytest.mark.parametrize('offset', [-1e-8, -1e-12, 0., 1e-12, 1e-8, 1., math.inf, math.nan])
+def test_pad_resize_bounds_preserve_threshold_and_exceptional_coordinates(offset, monkeypatch):
+    from dfm_agent.fix import pad_clearance
+
+    board = Board(pads=[Pad('A', 1, (0., 0.), width=1., height=1., shape='RECT'),
+                        Pad('B', 1, (1.1 + offset, 0.), width=1., height=1., shape='RECT')])
+    actual = pad_clearance.pad_resize_has_clearance(board, 0, 1., 1., .1)
+    monkeypatch.setattr(pad_clearance, '_box_distance', lambda a, b: 0.)
+    assert actual == pad_clearance.pad_resize_has_clearance(board, 0, 1., 1., .1)
+
+
+def test_shared_connectivity_matches_complete_signatures_after_edits():
+    from copy import deepcopy
+
+    from dfm_agent.fix.incremental import _same_connectivity, connectivity, resized
+
+    board = Board(tracks=[Track(.2, 1, 'A', [(0., 0.), (1., 0.)])],
+                  pads=[Pad('A', 1, (0., 0.), hole=.2)], vias=[Via(.2, .4, 'A', (0., 0.))])
+    candidate = resized(board, dict(action='widen_track', target='track:0', after=.3))
+    assert _same_connectivity(board, candidate)
+    for collection, attr, value in [('tracks', 'net', 'B'), ('tracks', 'layer', 2),
+                                    ('tracks', 'points', [[0., 0.], [2., 0.]]),
+                                    ('vias', 'xy', (1., 0.)), ('pads', 'hole', .3)]:
+        candidate = deepcopy(board)
+        setattr(getattr(candidate, collection)[0], attr, value)
+        assert _same_connectivity(board, candidate) == (connectivity(board) == connectivity(candidate))
+    candidate.pads.clear()
+    assert not _same_connectivity(board, candidate)
+
+
+def test_outline_preparation_observes_nested_coordinate_edits(monkeypatch):
+    from dfm_agent.rules import engine
+
+    board = Board(tracks=[Track(.2, 1, 'A', [(1., 1.), (2., 1.)])],
+                  board_outline=[[[0., 0.], [3., 0.], [3., 3.], [0., 3.], [0., 0.]]])
+    original = engine._outline_prepared
+    for value in (3., 1.5, 4.):
+        board.board_outline[0][1][0] = value
+        board.board_outline[0][2][0] = value
+        actual = engine.check(board)
+        monkeypatch.setattr(engine, '_outline_prepared', engine._PreparedCopper)
+        assert engine.check(board) == actual
+        monkeypatch.setattr(engine, '_outline_prepared', original)
+
+
+def test_text_candidate_preserves_deepcopy_geometry_and_input(monkeypatch):
+    from copy import deepcopy
+
+    from dfm_agent.fix import silk_move
+    from dfm_agent.models import Text
+
+    board = Board(texts=[Text(3, (1., 2.), 'R1', width=.1, height=1., bbox_mm=[1., 2., 2., 3.])])
+    original = deepcopy(board)
+    expected = deepcopy(board)
+    silk_move.apply_translation(expected, 'text:0', (.0254, 0.))
+    monkeypatch.setattr(silk_move, 'text_move_reason', lambda *args: 'gate')
+    candidate, _, reason = silk_move.evaluate_text_move(
+        board, dict(target='text:0', after=[.0254, 0.]), [], (), [])
+    assert reason == 'gate'
+    assert vars(candidate.texts[0]) == vars(expected.texts[0])
+    assert vars(board.texts[0]) == vars(original.texts[0])
+    candidate.texts[0].bbox_mm[0] = 100.
+    assert vars(board.texts[0]) == vars(original.texts[0])

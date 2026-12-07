@@ -360,7 +360,7 @@ def text_move_reason(board, target, margin, pad_margin):
 
 def evaluate_text_move(board, action, selected, options, baseline, *, _quantize=False):
     """Validate external/stale plans too, before changing any working geometry."""
-    from copy import copy, deepcopy
+    from copy import copy
 
     from dfm_agent.rules.engine import check
 
@@ -381,7 +381,7 @@ def evaluate_text_move(board, action, selected, options, baseline, *, _quantize=
     # copying all copper/parsed source data for every grid point is prohibitive.
     candidate = copy(board)
     candidate.texts = list(board.texts)
-    candidate.texts[int(target.split(":")[1])] = deepcopy(obj)
+    candidate.texts[int(target.split(":")[1])] = copy(obj)
     apply_translation(candidate, target, (dx, dy))
     if _quantize and getattr(board, "pcb_index", None) is not None:
         from .quantization import coordinate_mm

@@ -526,6 +526,12 @@ class _PreparedCopper:
         return _nearest_segment(a, b, self.edges, self.boxes)[1]
 
 
+@lru_cache(maxsize=16)
+def _outline_prepared(coordinates):
+    """Coordinate keys observe caller edits across repeated local checks."""
+    return _PreparedCopper(coordinates)
+
+
 def _polygon_anchor(rings):
     box = _polygon_box(rings)
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if box else None
@@ -866,7 +872,7 @@ def check(
     grid = defaultdict(list)
     closed_rings, unclosed = _outline_chains(board.board_outline)
     outline_rings = [] if unclosed else closed_rings
-    outline_geometry = _PreparedCopper(outline_rings)
+    outline_geometry = _outline_prepared(tuple(tuple(map(tuple, ring)) for ring in outline_rings))
     if unclosed:
         violations.append({
             "rule_id": "unclosed_board_outline",

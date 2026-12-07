@@ -31,6 +31,25 @@ def connectivity(board):
     )
 
 
+def _same_connectivity(before, after):
+    """Compare shared records without rebuilding both complete signatures."""
+    for collection in ("tracks", "vias", "pads"):
+        left, right = getattr(before, collection), getattr(after, collection)
+        if len(left) != len(right):
+            return False
+        for a, b in zip(left, right, strict=True):
+            if a is b:
+                continue
+            if (a.net, a.layer) != (b.net, b.layer):
+                return False
+            if collection == "tracks":
+                if tuple(map(tuple, a.points)) != tuple(map(tuple, b.points)):
+                    return False
+            elif (tuple(a.xy), a.hole) != (tuple(b.xy), b.hole):
+                return False
+    return True
+
+
 def resized(board, action):
     """Copy only the collection and object that the action can modify."""
     kinds = {
@@ -160,7 +179,7 @@ class IncrementalCheck:
         # is then no complete report from which to retain unaffected findings.
         # Coordinate edits also exceed the size-only dependency model below.
         if (requires_full_check(candidate, self.args[4], self.post_processors)
-                or not current or connectivity(before) != connectivity(candidate)):
+                or not current or not _same_connectivity(before, candidate)):
             return self._check(candidate, *self.args)["violations"]
         kind, number = target.split(":")
         if kind == "text":
