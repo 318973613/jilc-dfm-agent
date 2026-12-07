@@ -1,6 +1,8 @@
 """Conservative shortest translations for estimated silk geometry."""
 
 import math
+from contextvars import ContextVar
+from functools import wraps
 
 from dfm_agent.rules.engine import _outline_rings
 from dfm_agent.rules.manufacturing import text_box
@@ -168,10 +170,60 @@ def _mask_note(board, layer):
     return ""
 
 
+# Candidate boards share read-only pads during one proposal. Discard the cache
+# before returning so subsequent proposals always observe caller edits.
+_pad_obstacles = ContextVar("silk_move_pad_obstacles", default=None)
+
+
+def _obstacle_transaction(function):
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        token = _pad_obstacles.set({})
+        try:
+            return function(*args, **kwargs)
+        finally:
+            _pad_obstacles.reset(token)
+    return wrapped
+
+
+def _pad_obstacle(pad, i):
+    from dfm_agent.rules.manufacturing import _pad_core
+
+    expansion = getattr(pad, "mask_expansion_mm", None)
+    if expansion is None:
+        expansion = DEFAULT_MASK_EXPANSION_MM
+    if (not isinstance(expansion, (int, float)) or isinstance(expansion, bool)
+            or not math.isfinite(expansion) or expansion < 0):
+        return None, f"pad:{i} 阻焊开窗/外扩量无效"
+    core = _pad_core(pad)
+    if core is None:
+        return None, f"pad:{i} 焊盘轮廓未知"
+    points, radius = core
+    if (not points or not math.isfinite(radius) or radius < 0
+            or not all(math.isfinite(v) for p in points for v in p)):
+        return None, f"pad:{i} 焊盘轮廓无效"
+    pad_box = (min(x for x, y in points) - radius - expansion,
+               min(y for x, y in points) - radius - expansion,
+               max(x for x, y in points) + radius + expansion,
+               max(y for x, y in points) + radius + expansion)
+    if not _valid_box(pad_box):
+        return None, f"pad:{i} 焊盘轮廓无效"
+    return pad_box, None
+
+
+def _cached_pad_obstacle(pad, i):
+    cache = _pad_obstacles.get()
+    if cache is None:
+        return _pad_obstacle(pad, i)
+    key = (id(pad), i)
+    if key not in cache:
+        cache[key] = pad, _pad_obstacle(pad, i)
+    return cache[key][1]
+
+
 def text_move_reason(board, target, margin, pad_margin):
     """Gate the entire approximate parsed bbox, including mask expansion."""
     from dfm_agent.rules.engine import _box_distance
-    from dfm_agent.rules.manufacturing import _pad_core
 
     target = text_target(target)
     index = int(target.split(":")[1])
@@ -187,25 +239,9 @@ def text_move_reason(board, target, margin, pad_margin):
     for i, pad in enumerate(board.pads):
         if pad.layer not in (text.layer - 2, 12) and not pad.hole:
             continue
-        expansion = getattr(pad, "mask_expansion_mm", None)
-        if expansion is None:
-            expansion = DEFAULT_MASK_EXPANSION_MM
-        if (not isinstance(expansion, (int, float)) or isinstance(expansion, bool)
-                or not math.isfinite(expansion) or expansion < 0):
-            return f"pad:{i} 阻焊开窗/外扩量无效"
-        core = _pad_core(pad)
-        if core is None:
-            return f"pad:{i} 焊盘轮廓未知"
-        points, radius = core
-        if (not points or not math.isfinite(radius) or radius < 0
-                or not all(math.isfinite(v) for p in points for v in p)):
-            return f"pad:{i} 焊盘轮廓无效"
-        pad_box = (min(x for x, y in points) - radius - expansion,
-                   min(y for x, y in points) - radius - expansion,
-                   max(x for x, y in points) + radius + expansion,
-                   max(y for x, y in points) + radius + expansion)
-        if not _valid_box(pad_box):
-            return f"pad:{i} 焊盘轮廓无效"
+        pad_box, reason = _cached_pad_obstacle(pad, i)
+        if reason:
+            return reason
         if _box_distance(box, pad_box) < pad_margin + 0.001:
             return f"候选压焊盘/阻焊开窗 pad:{i} 或间距不足" + _mask_note(board, text.layer)
     for i, other in enumerate(board.texts):
@@ -298,6 +334,7 @@ def evaluate_text_move(board, action, selected, options, baseline, *, _quantize=
     return candidate, after, gate_reason(added) if added else f"目标 {rule} 未消除" if remains else None
 
 
+@_obstacle_transaction
 def propose_text_move(board, finding, selected, options, baseline):
     target = text_target(finding["object"])
     # Missing geometry cannot become known by trying more displacements.
@@ -377,6 +414,7 @@ def evaluate_height_move(board, action, selected, options, baseline):
     return evaluate_text_move(candidate, move, selected, options, baseline, _quantize=True)
 
 
+@_obstacle_transaction
 def propose_height_move(board, finding, selected, options, baseline):
     target = text_target(finding["object"])
     obj = board.texts[int(target.split(":")[1])]

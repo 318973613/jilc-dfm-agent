@@ -157,3 +157,60 @@ def test_large_fill_vertex_index_matches_full_containment_and_contact(seed):
             assert a._vertex_inside(b) == expected
             assert a.touches(b) == (_polygon_distance(a.rings, b.rings) <= 1e-9)
     assert fill.vertex_index is not None
+
+
+@pytest.mark.parametrize('height', [False, True])
+@pytest.mark.parametrize('expansion', [None, .1, -.1, math.nan, True])
+def test_silk_proposals_match_uncached_search_and_refresh_after_edits(monkeypatch, height, expansion):
+    from copy import deepcopy
+
+    import dfm_agent.fix.silk_move as silk
+    from dfm_agent.rules.engine import check, load_rules
+    from tests.test_fix_silk_move import OPTIONS, fixture_board
+    from tests.test_text_height_move import board_fixture
+
+    board = board_fixture() if height else fixture_board()
+    if height:
+        board.pads.append(Pad('N', 1, (5, 5), 'RECT', .6, .6))
+    board.pads[0].mask_expansion_mm = expansion
+    selected = load_rules()[1]
+    baseline = check(board)['violations']
+    finding = (dict(object='text:0', rule_id='min_silk_height', threshold_mm=1.) if height
+               else dict(object='text:0/pad:0', rule_id='silk_pad_overlap'))
+    propose = silk.propose_height_move if height else silk.propose_text_move
+    original = deepcopy(board)
+    builds = []
+    build = silk._pad_obstacle
+
+    def measured(pad, i):
+        builds.append(i)
+        return build(pad, i)
+
+    monkeypatch.setattr(silk, '_pad_obstacle', measured)
+    fast = propose(board, finding, selected, OPTIONS, baseline)
+    assert builds == [0]
+    assert silk._pad_obstacles.get() is None
+    # A new proposal must observe in-place pad/mask edits. Compare its full
+    # selected action/rejection reasons to an exhaustive uncached search.
+    board.pads[0].mask_expansion_mm = .2
+    board.pads[0].rotation_degrees = 35
+    changed = propose(board, finding, selected, OPTIONS, baseline)
+    assert builds == [0, 0]
+    monkeypatch.setattr(silk, '_cached_pad_obstacle', measured)
+    assert propose(original, finding, selected, OPTIONS, baseline) == fast
+    assert propose(board, finding, selected, OPTIONS, baseline) == changed
+    if not height and (expansion is None or expansion == .1):
+        assert len(builds) > 4  # Repeated candidates used to rebuild the same pad.
+
+
+def test_silk_obstacle_cache_is_cleared_when_search_raises(monkeypatch):
+    import dfm_agent.fix.silk_move as silk
+    from tests.test_fix_silk_move import OPTIONS, fixture_board
+
+    def fail(*args):
+        raise RuntimeError('interrupted proposal')
+
+    monkeypatch.setattr(silk, 'text_move_reason', fail)
+    with pytest.raises(RuntimeError, match='interrupted proposal'):
+        silk.propose_text_move(fixture_board(), {'object': 'text:0/pad:0'}, [], OPTIONS, [])
+    assert silk._pad_obstacles.get() is None
