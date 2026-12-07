@@ -104,14 +104,25 @@ def _shortest_translation(constraints):
             det = nx * my - ny * mx
             if abs(det) > 1e-12:
                 candidates.append(((bound * my - ny * other) / det, (nx * other - bound * mx) / det))
-    feasible = [
-        (dx, dy)
-        for dx, dy in candidates
-        if all(nx * dx + ny * dy >= bound - 1e-10 for nx, ny, bound in constraints)
-    ]
-    if not feasible:
+    # Candidate order and arithmetic remain unchanged, including first-minimum
+    # ties. Once a feasible delta exists, longer/equal candidates cannot win.
+    # Check the most restrictive bounds first to reject infeasible intersections
+    # without walking hundreds of rounded-outline edges each time.
+    ordered = sorted(constraints, key=lambda plane: plane[2], reverse=True)
+    best, distance = None, math.inf
+    for dx, dy in candidates:
+        length = math.hypot(dx, dy)
+        if best is not None and length >= distance:
+            continue
+        for nx, ny, bound in ordered:
+            if not nx * dx + ny * dy >= bound - 1e-10:
+                break
+        else:
+            if best is None or length < distance:
+                best, distance = (dx, dy), length
+    if best is None:
         raise ValueError("对象尺寸与板框边距约束无可行平移")
-    return min(feasible, key=lambda delta: math.hypot(*delta))
+    return best
 
 
 def silk_move_is_valid(board, target, margin):

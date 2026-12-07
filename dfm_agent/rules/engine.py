@@ -171,12 +171,25 @@ def _nearest_segment(a, b, edges, boxes):
     """
     box = _segment_box(a, b)
     best_index, distance = None, float("inf")
+    bounds = None
+    if len(edges) >= 32:
+        bounds = [_box_distance(box, other_box) for other_box in boxes]
+        # Seed a tight upper bound before the source-order pass. Rounded edges
+        # otherwise repeatedly improve an initially distant first edge.
+        # Unusual arithmetic keeps the original traversal below.
+        if (all(math.isfinite(bound) for bound in bounds)
+                and all(math.isfinite(x) and abs(x) < 1e100
+                        for segment in [(a, b), *edges] for point in segment for x in point)):
+            seed = min(range(len(bounds)), key=bounds.__getitem__)
+            value = _segment_distance(a, b, *edges[seed])
+            if math.isfinite(value):
+                best_index, distance = seed, value
     for i, ((c, d), other_box) in enumerate(zip(edges, boxes, strict=True)):
-        bound = _box_distance(box, other_box)
+        bound = bounds[i] if bounds is not None else _box_distance(box, other_box)
         if math.isfinite(bound) and bound > distance + 1e-8:
             continue
         value = _segment_distance(a, b, c, d)
-        if best_index is None or value < distance:
+        if best_index is None or value < distance or value == distance and i < best_index:
             best_index, distance = i, value
             if distance == 0:
                 break
@@ -750,6 +763,7 @@ def check(
     grid = defaultdict(list)
     closed_rings, unclosed = _outline_chains(board.board_outline)
     outline_rings = [] if unclosed else closed_rings
+    outline_geometry = _PreparedCopper(outline_rings)
     if unclosed:
         violations.append({
             "rule_id": "unclosed_board_outline",
@@ -793,7 +807,7 @@ def check(
         if "track_width" in rules:
             add(rules["track_width"], f"track:{i}", t.width, t.points[0] if t.points else None)
         if "edge_clearance" in rules and t.layer in (1, 2, *range(15, 47)):
-            outside = outline_rings and any(not _inside(p, outline_rings) for p in t.points)
+            outside = outline_rings and any(not outline_geometry.inside(p) for p in t.points)
             if outside:
                 dist = (
                     _boundary_distance(segs, edges, edge_boxes)
@@ -838,7 +852,7 @@ def check(
     if "edge_clearance" in rules and edges:
         for _i, _poly, poly_rings, _box, name in polygons:
             outside = bool(outline_rings) and any(
-                not _inside(point, outline_rings) for ring in poly_rings for point in ring
+                not outline_geometry.inside(point) for ring in poly_rings for point in ring
             )
             if outside:
                 dist = _boundary_distance(_ring_segments(poly_rings), edges, edge_boxes)

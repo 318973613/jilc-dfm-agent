@@ -423,3 +423,98 @@ def test_rounded_outline_plan_and_apply_match_exhaustive_constraints(monkeypatch
     assert proposed == expected
     assert result == expected_result
     assert fixed.to_dict() == expected_board.to_dict()
+
+
+def _legacy_shortest_translation(constraints):
+    candidates = [(0.0, 0.0)]
+    for nx, ny, bound in constraints:
+        candidates.append((nx * bound, ny * bound))
+    for i, (nx, ny, bound) in enumerate(constraints):
+        for mx, my, other in constraints[:i]:
+            det = nx * my - ny * mx
+            if abs(det) > 1e-12:
+                candidates.append(((bound * my - ny * other) / det, (nx * other - bound * mx) / det))
+    feasible = [(dx, dy) for dx, dy in candidates
+                if all(nx * dx + ny * dy >= bound - 1e-10 for nx, ny, bound in constraints)]
+    if not feasible:
+        raise ValueError("对象尺寸与板框边距约束无可行平移")
+    return min(feasible, key=lambda delta: math.hypot(*delta))
+
+
+@pytest.mark.parametrize('seed', range(12))
+def test_shortest_translation_preserves_exhaustive_candidate_and_tie_order(seed):
+    from dfm_agent.fix.silk_move import _shortest_translation
+
+    rng = random.Random(seed)
+    cases = [[], [(0., 0., 1.)], [(1., 0., 1.), (-1., 0., 1.)],
+             [(1., 0., 1.), (0., 1., 1.), (1., 0., 1.)]]
+    cases += [[(1., 0., bound), (1., 1e-13, bound), (0., 1., -1.)]
+              for bound in (-1e-10, 0., 1e-10, 1.001e-10, 1.)]
+    for count in (3, 12, 48):
+        normals = [(math.cos(i * math.tau / count), math.sin(i * math.tau / count)) for i in range(count)]
+        for offset in (0., 1., 10.):
+            cases.append([(nx, ny, nx * offset - rng.uniform(.1, 3.)) for nx, ny in normals])
+        cases.append([(nx, ny, rng.uniform(-2., 2.)) for nx, ny in normals])
+    for constraints in cases:
+        rng.shuffle(constraints)
+        try:
+            expected = _legacy_shortest_translation(constraints)
+        except ValueError as error:
+            with pytest.raises(ValueError, match=str(error)):
+                _shortest_translation(constraints)
+        else:
+            assert _shortest_translation(constraints) == expected
+
+
+def test_rounded_plan_and_apply_match_exhaustive_translation(monkeypatch):
+    from dfm_agent.fix import apply_plan, plan, silk_move
+    from dfm_agent.models import Text
+
+    ring = [(10 * math.cos(i * math.tau / 64), 10 * math.sin(i * math.tau / 64)) for i in range(64)]
+    ring.append(ring[0])
+    board = Board(board_outline=[ring], texts=[Text(3, (9., 3.), 'ABC', .05, .5),
+                                             Text(3, (0., 0.), 'R', .1, .5)])
+    proposed = plan(board)
+    fixed, result = apply_plan(board, proposed)
+    monkeypatch.setattr(silk_move, '_shortest_translation', _legacy_shortest_translation)
+    expected = plan(board)
+    expected_board, expected_result = apply_plan(board, expected)
+    assert proposed == expected
+    assert result == expected_result
+    assert fixed.to_dict() == expected_board.to_dict()
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_rounded_outline_full_check_matches_exhaustive_containment(reverse, monkeypatch):
+    from dfm_agent.models import CopperPolygon
+    from dfm_agent.rules import engine
+
+    ring = [(10 * math.cos(i * math.tau / 96), 10 * math.sin(i * math.tau / 96)) for i in range(96)]
+    ring.append(ring[0])
+    if reverse:
+        ring.reverse()
+    board = Board(board_outline=[ring, [(0., 0.), (1., 0.), (0., 1.), (0., 0.)]])
+    for delta in (-1e-8, -1e-12, 0., 1e-12, 1e-8, .1):
+        board.tracks.append(Track(.1, 1, 'A', [(10. + delta, 0.), (9., 1.)]))
+        board.copper_polygons.append(CopperPolygon('A', 1, [[(10. + delta, 0.), (9., 1.), (9., -1.)]]))
+    actual = engine.check(board)
+    monkeypatch.setattr(engine._PreparedCopper, 'inside', lambda self, point: engine._inside(point, self.rings))
+    assert actual == engine.check(board)
+    board.board_outline[0][1] = (8., 0.)
+    expected = engine.check(board)
+    monkeypatch.undo()
+    assert engine.check(board) == expected
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf, 1e150])
+def test_nearest_segment_seeding_retains_unusual_arithmetic(value):
+    from dfm_agent.rules.engine import _nearest_segment, _segment_box, _segment_distance
+
+    edges = [((float(i), 0.), (float(i), 1.)) for i in range(40)]
+    edges.insert(0, ((0., 0.), (value, 1.)))
+    a, b = (2., 2.), (3., 3.)
+    distances = [_segment_distance(a, b, c, d) for c, d in edges]
+    expected = min(range(len(edges)), key=distances.__getitem__)
+    index, distance = _nearest_segment(a, b, edges, [_segment_box(*edge) for edge in edges])
+    assert index == expected
+    assert distance == distances[expected] or math.isnan(distance) and math.isnan(distances[expected])
