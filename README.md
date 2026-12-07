@@ -17,6 +17,7 @@ bash scripts/judge_demo.sh
 脚本在仓库外生成演示工程、修复副本和报告，打开输出路径中的 `report.html` 即可查看。[Windows 与详细步骤](docs/quickstart.md)
 
 - **真实板端到端**：8 个公开开源工程默认落盘违规 1393→462，新增为 0；accept-moves 本轮未重跑（历史 codex264：1402→469），原文件 SHA-256 8/8 不变；剩余主要为需重新布线的 `min_clearance` / `pad_track_clearance` 等；离线已验证，桌面DRC待验证。[逐工程证据](docs/field-fix.md) · [修复边界](docs/fix.md)
+- `c3fb1ff` 修正 V3 R 路径的圆角半径：此前将半径误当作布尔方向标志，导致圆角板框丢失圆角。codex295 对 25 工程 / 31 PCB 的默认 check 审计确认，各规则计数不变；唯一完整告警记录差异是 fieldtest3 04 第 2 板的 4 条 `drill_to_board_edge`（`pad:166`、`pad:167`、`pad:200`、`pad:201`）的 `edge_segment_mm` 证据线段端点变化，`measured_mm`、阈值、分级及告警对象均不变。详见[圆角修正说明](docs/rules.md#v3-r-路径圆角半径codex295)。
 - 解析器文字包络变换已修正，V3 defaultPad 焊盘尺寸支持有限写回；`text_box` 改用解析器包络两次评估均因尺寸近似偏大导致误报等原因被拒，当前未采用。见[规则限制](docs/rules.md#已知限制文字尺寸为近似包络)。
 - 第二轮公开工程实测：codex289 全轮重跑，9 个有效工程 / 12 PCB，默认落盘口径 **744→319**，逐工程值见[逐工程报告](docs/field-test-2.md)。01 空工程排除。
 - 第三轮公开工程实测：codex289 全轮重跑，8 工程 / 9 PCB，默认落盘口径 **1248→616**，共享封装拒绝与覆盖限制见[第三轮报告](docs/field-test-3.md)。
@@ -324,7 +325,7 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 
 ## 目标验收表
 
-状态统一为：**已验证**（限定证据范围）、**离线已验证**（仅软件侧核验）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。实测采用 codex289 的 HEAD `859c1c9`：25 工程 / 31 PCB 全部从原始工程真实写回并独立 check，三轮分别 **1393→462 / 744→319 / 1248→616**，新增/升级均为 **0**，默认修后合计 **1397** 条，原件 SHA-256 25/25 不变。`8843d5b` 修正 V3 POURED 填充缓存尺度：此前缩小 10 倍；codex285 核对仅消除 13 条误报 `keepout_violation`（f1-04 −9、f3-06 −4），没有放宽规则。故首轮修前 1402→1393、第三轮 1252→1248；第二轮仍为 744。首轮 accept-moves 本轮未重跑，历史 codex264 的 1402→469 仅作对照。f3-05 仍保留 4 项共享封装写回拒绝。外部 c289 原始 JSON 与 run.json 未随仓库发布；本次文档同步仅运行指定文档测试与 ruff。
+状态统一为：**已验证**（限定证据范围）、**离线已验证**（仅软件侧核验）、**部分验证**（已有实现或局部证据，完整指标未验收）、**待桌面验证**、**待外部key**。测试文件是可复现入口；历史实测不冒充本次执行，跳过用例不算通过验证。设计目标不等于实测结论。实测采用 codex299 的 HEAD `7003ac7`：25 工程 / 31 PCB 全部从原始工程真实写回并独立 check，三轮分别 **1393→462 / 744→319 / 1248→616**，新增/升级均为 **0**，默认修后合计 **1397** 条，原件 SHA-256 25/25 不变。`8843d5b` 修正 V3 POURED 填充缓存尺度：此前缩小 10 倍；codex285 核对仅消除 13 条误报 `keepout_violation`（f1-04 −9、f3-06 −4），没有放宽规则。故首轮修前 1402→1393、第三轮 1252→1248；第二轮仍为 744。首轮 accept-moves 本轮未重跑，历史 codex264 的 1402→469 仅作对照。f3-05 仍保留 4 项共享封装写回拒绝。外部 c299 原始 JSON 与 run.json 未随仓库发布；本次文档同步仅运行指定文档测试与 ruff。
 
 | 目标 | 状态 | 验证命令、证据或边界 |
 | --- | --- | --- |
@@ -348,8 +349,8 @@ Python 3.10+，在仓库根目录安装 `python -m pip install -e '.[dev]'` 后�
 | 解析器畸形输入健壮性 | 已验证 | `python -m pytest -q tests/test_parser_robustness.py`；[健壮性回归](tests/test_parser_robustness.py)：12 个崩溃场景、6 类异常转为中文 `ProjectError`，CLI 退出码 **2**；限所列畸形输入，不代表任意输入均兼容；本次未重跑 |
 | HTML 报告展示建议位移 | 已验证 | `python -m pytest -q tests/test_report_html_suggestions.py`；[报告回归](tests/test_report_html_suggestions.py)、[展示与状态说明](docs/report.md)：展示建议 Δx / Δy、不可计算原因及确认/拒绝状态，缺少写回与复检证据不标为已应用；本次未重跑 |
 | 丝印文字平移 `silk_move`（保守闸门） | 离线已验证，桌面DRC待验证 | `python -m pytest -q tests/test_fix_silk_move.py`；[平移回归](tests/test_fix_silk_move.py)、[闸门与指定实板记录](docs/fix.md#丝印焊盘重叠的保守文字平移2026-12-05)；实板复现：`python scripts/field_fix_report.py ${FIELDTEST_DIR} --boards 01 --output /tmp/dfm-field-silk-01.md`（需外部工程）；01 号工程的 **8 项 `silk_pad_overlap` 全部仍转人工**，板框缺失或包含多轮廓/挖孔，无法证明安全平移；本次未重跑 |
-| fix 实板 08 号工程性能 | 部分验证 | `time python -m dfm_agent fix ${FIELDTEST_DIR}/08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro --apply -o /tmp/dfm-perf-08.epro --format json`（需外部工程及全新输出路径）；c294 HEAD `f8d136f` fix **43.8 秒**，写回副本与 c289/c292 逐字节一致；历史提交 3735c92 为 **63s**（回退前 **13 分 17 秒**，当次输出逐字节一致）。仅该工程 fix 耗时，不代表检查+导出完整链路达标 |
-| fix 性能优化与真实尺寸铺铜 | 部分验证 | 空间网格、keepout 无禁止区跳过、丝印板边剪枝、丝印候选几何缓存、顶点索引、铺铜预筛、accept_moves 分桶，写回副本与 c289/c292 逐字节一致；c294 HEAD `f8d136f` 默认 fix：f1-01 **70.0 秒**、f1-02 **57.3 秒**、f1-04 **80.3 秒**，25 工程合计 **645.4 秒**（run.json 的 fix 步骤原始 seconds 求和后取一位小数，不含前后 check）；三轮违规计数不变：1393→462、744→319、1248→616；[逐工程耗时与边界](docs/field-fix.md) |
+| fix 实板 08 号工程性能 | 部分验证 | `time python -m dfm_agent fix ${FIELDTEST_DIR}/08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro --apply -o /tmp/dfm-perf-08.epro --format json`（需外部工程及全新输出路径）；c299 HEAD `7003ac7` fix **43.6 秒**，该工程写回副本与 c294 逐字节一致；历史提交 3735c92 为 **63s**（回退前 **13 分 17 秒**，当次输出逐字节一致）。仅该工程 fix 耗时，不代表检查+导出完整链路达标 |
+| fix 性能优化与真实尺寸铺铜 | 部分验证 | 既有空间网格、keepout/丝印板边剪枝等优化基础上，新增丝印移动板框凸性缓存、最短平移提前退出与板框索引；c299 HEAD `7003ac7` 默认 fix：f1-01 **72.0 秒**、f1-02 **40.6 秒**、f1-04 **64.9 秒**，25 工程合计 **665.7 秒**（run.json 的 fix 步骤原始 seconds 求和后取一位小数，不含前后 check）；三轮违规计数不变：1393→462、744→319、1248→616，新增/升级 0；单次耗时不代表普遍加速比例；[逐工程耗时与圆角修正边界](docs/field-fix.md) |
 | 真实板系统性误报排查与量化回归 | 已验证 | `python -m pytest -q tests/test_rules_field_geometry.py`；现场复核用 `python -m dfm_agent check <工程> --pcb N --format json`（N 为逐板编号，需外部工程）；[记录](docs/field-test.md#系统性误报排查)为定向核查，1395→1393，不是总体误报率；本次未重跑 |
 | 丝印修复后编辑器复核、真实订单工艺 DRC 对照 | 待桌面验证 | `python -m dfm_agent desktop --help` 查看桌面入口；按[桌面步骤](docs/desktop-verify.md)保存重开及原生 DRC 证据，离线 gate 不替代此验收 |
 | MIT 许可证 | 已验证 | `head -n 3 LICENSE`；[许可证原文](LICENSE)，保留版权及许可声明 |

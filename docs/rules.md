@@ -23,6 +23,14 @@ python -m dfm_agent fix board.epro2 --recommend-source capability --dry-run
 
 比较始终使用原始几何精度与 `1e-6 mm` 容差，先判定、后显示；JSON/文本的4位小数不能反向用于筛选。例：实际焊环0.1999869 mm显示为0.2000，仍小于0.20−0.000001，capability 下仍报推荐级警告；0.20−0.0000009则容差内通过。选择来源不会改变极限 error 的比较或放行条件。
 
+## V3 R 路径圆角半径（codex295）
+
+V3 矩形路径为 `[R, x, y, width, height, angle, radius]`，末项是 **mil 长度**；普通 PCB 路径半径一次乘 **0.0254** 转为 mm，角度保持度数。`c3fb1ff` 将其适配为旧解码布局 `[R, x, y, width, height, angle, 0, radius]`，保留旧格式的方向标志/半径布局，避免将 V3 半径当成布尔方向标志而丢失圆角。
+
+`c3fb1ff` 修正 V3 R 路径的圆角半径：此前将半径误当作布尔方向标志，导致圆角板框丢失圆角。codex295 对 25 工程 / 31 PCB 的默认 check 审计确认，各规则计数不变；唯一完整告警记录差异是 fieldtest3 04 第 2 板的 4 条 `drill_to_board_edge`（`pad:166`、`pad:167`、`pad:200`、`pad:201`）的 `edge_segment_mm` 证据线段端点变化，`measured_mm`、阈值、分级及告警对象均不变。审计依据为 codex295 的外部 summary.md、真实原始记录和修正前后逐板 check；仍沿用现有 1° 圆弧折线精度，未新增编辑器或 Gerber 实测，不能据此声称其他未解析字段已受支持。该 check 结论不代表所有修复候选或写回副本均与旧直角板框基线逐字节一致。
+
+随后 `31fd911` 增加丝印移动板框凸性缓存，`7003ac7` 增加最短平移提前退出与板框包含/最近边索引。codex299 在 HEAD `7003ac7` 的 25 工程默认真实写回复跑仍为 **1393→462、744→319、1248→616**，新增/升级均为 **0**；fix 合计 **665.7 秒**（run.json 的 fix 步骤原始 seconds 求和后取一位小数，不含前后 check），逐工程一位小数及性能证据见[修复报告](field-fix.md)。
+
 ## keepout_violation（禁止区域）
 
 默认启用，所有工艺档位均为 error。出处为官方 [PCB 格式 REGION](https://prodocs.lceda.cn/cn/format/pcb/shape/#region-%E5%8C%BA%E5%9F%9F)；2026-12-05 通过 `curl` 抓取页面，原文摘句：“prohibitType 禁止类型，可同时存在多个”“禁止布线”“禁止元件”“禁止过孔”“禁止覆铜”“禁止内电层”。该来源定义禁用类型，没有 0 mm 几何阈值；0 表示边界相交即违规。旧数组/V3 字符串兼容见 [parser.md](parser.md)。同层或层 12 多层对象与区域相交即报错，含边界接触；复杂多边形内洞不属于禁区。输出包含 `object_id`、`region_id`、`object_type`、`source`，以及可定位的 `object` 字符串。
