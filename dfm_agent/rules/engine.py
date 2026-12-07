@@ -279,6 +279,99 @@ def _polygon_name(poly, index):
     return f"{poly.kind}:{poly.source_id}" if poly.source_id is not None else f"{poly.kind}:{index}"
 
 
+# Shared only within a synchronous repair transaction. Polygon geometry is not
+# changed by supported repairs; standalone checks rebuild after caller edits.
+_fill_geometry_cache = ContextVar("fill_geometry_cache", default=None)
+
+
+def _prepared_copper(value):
+    cache = _fill_geometry_cache.get()
+    if cache is not None and id(value) in cache:
+        return cache[id(value)][1]
+    result = _PreparedCopper(_copper_rings(value))
+    if cache is not None:
+        cache[id(value)] = value, result
+    return result
+
+
+class _PreparedCopper:
+    """Indexes select candidates; the legacy predicates decide every result."""
+
+    def __init__(self, rings):
+        self.rings = rings
+        self.box = _polygon_box(rings)
+        self.edges = _ring_segments(rings)
+        self.boxes = [_segment_box(a, b) for a, b in self.edges]
+        self.rows = defaultdict(list)
+        self.long = []
+        self.index = None
+        self.finite = all(math.isfinite(x) and abs(x) < 1e100
+                          for edge in self.edges for point in edge for x in point)
+        if self.finite:
+            for i, box in enumerate(self.boxes):
+                lo, hi = math.floor((box[1] - 1e-8) / 2), math.floor((box[3] + 1e-8) / 2)
+                if hi - lo > 4096:
+                    self.long.append(i)
+                else:
+                    for row in range(lo, hi + 1):
+                        self.rows[row].append(i)
+
+    def inside(self, point):
+        if not self.finite or not all(math.isfinite(x) and abs(x) < 1e100 for x in point):
+            return _inside(point, self.rings)
+        x, y = point
+        if self.box is None or not _boxes_near(self.box, (x, y, x, y), 1e-8):
+            return False
+        inside = False
+        for i in (*self.rows.get(math.floor(y / 2), ()), *self.long):
+            a, b = self.edges[i]
+            box = self.boxes[i]
+            if (box[0] - 1e-8 <= x <= box[2] + 1e-8
+                    and box[1] - 1e-8 <= y <= box[3] + 1e-8
+                    and _point_segment(point, a, b) < 1e-8):
+                return True
+            if (a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]:
+                inside = not inside
+        return inside
+
+    def touches(self, other):
+        """Exactly the legacy polygon distance <= 1e-9, without its minimum."""
+        if not self.rings or not other.rings:
+            return False
+        if not self.finite or not other.finite:
+            return _polygon_distance(self.rings, other.rings, self.box, other.box) <= 1e-9
+        if _boxes_near(self.box, other.box):
+            if (any(other.inside(p) for ring in self.rings for p in ring)
+                    or any(self.inside(p) for ring in other.rings for p in ring)):
+                return True
+        if other.index is None:
+            other.index = _BoxIndex(other.boxes)
+        for (a, b), box in zip(self.edges, self.boxes, strict=True):
+            for i in other.index.query(box, 1e-8):
+                c, d = other.edges[i]
+                if _segment_distance(a, b, c, d) <= 1e-9:
+                    return True
+        return False
+
+    def point_distance(self, point):
+        if self.inside(point):
+            return 0.0
+        best = float("inf")
+        box = (*point, *point)
+        for (a, b), bound in zip(self.edges, self.boxes, strict=True):
+            if self.finite and _box_distance(box, bound) > best + 1e-8:
+                continue
+            best = min(best, _point_segment(point, a, b))
+        return best
+
+    def segment_distance(self, a, b):
+        if not self.finite:
+            return _segment_polygon_distance(a, b, self.rings)
+        if self.inside(a) or self.inside(b):
+            return 0.0
+        return _nearest_segment(a, b, self.edges, self.boxes)[1]
+
+
 def _polygon_anchor(rings):
     box = _polygon_box(rings)
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if box else None
@@ -977,6 +1070,13 @@ def check(
             add(rules["via_edge"], f"via:{i}", d, v.xy)
     if "isolated_track" in rules:
 
+        fill_groups = defaultdict(list)
+        for pour in board.pours:
+            fills = pour.get("fill_points", [])
+            if pour.get("filled", True):
+                fills = [pour.get("points", pour.get("path", []))]
+            fill_groups[pour.get("layer")].append((pour.get("net"), fills))
+
         def connected(point, t, ti):
             for j in grid.get((math.floor(point[0] / cell), math.floor(point[1] / cell)), []):
                 other = board.tracks[j]
@@ -1005,17 +1105,9 @@ def check(
                 for v in [board.vias[vi]]
             ):
                 return True
-            for pour in board.pours:
-                # A POUR boundary is not proof of copper. Only actual fill or
-                # explicitly normalized filled polygons establish a connection.
-                if pour.get("layer") == t.layer and _same_net(t.net, pour.get("net")):
-                    fill_polygons = pour.get("fill_points", [])
-                    if pour.get("filled", True):
-                        rings = pour.get("points", pour.get("path", []))
-                        rings = _copper_rings(rings)
-                        fill_polygons = [rings]
-                    if any(_inside(point, _copper_rings(fill_rings)) for fill_rings in fill_polygons):
-                        return True
+            for net, fills in fill_groups.get(t.layer, ()):
+                if _same_net(t.net, net) and any(_prepared_copper(fill).inside(point) for fill in fills):
+                    return True
             if any(
                 _layers_overlap(t.layer, poly.layer) and _same_net(t.net, poly.net) and _inside(point, rings)
                 for _, poly, rings, _, _ in polygons

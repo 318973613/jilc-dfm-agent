@@ -7,9 +7,8 @@ def violations(board, rule):
     from dfm_agent.rules.engine import (
         _boxes_near,
         _BoxIndex,
-        _copper_rings,
         _polygon_box,
-        _polygon_distance,
+        _prepared_copper,
         _segment_polygon_distance,
     )
 
@@ -56,8 +55,11 @@ def violations(board, rule):
     # Normalize each object once per check, rather than once per region.
     geometry = []
     boxes = []
+    prepared = []
     for obj in objects:
-        obj_rings = _copper_rings(obj.get("rings", []))
+        copper = _prepared_copper(obj.get("rings", []))
+        obj_rings = copper.rings
+        prepared.append(copper)
         points = obj.get("points", [])
         radius = obj.get("radius", 0)
         obj_box = _polygon_box(obj_rings or [points])
@@ -70,7 +72,8 @@ def violations(board, rule):
     for region in info.get("regions", []):
         if region.get("region_type", "PROHIBIT") != "PROHIBIT":
             continue
-        rings = _copper_rings(region["rings"])
+        region_copper = _prepared_copper(region["rings"])
+        rings = region_copper.rings
         box = _polygon_box(rings)
         if not box:
             continue
@@ -91,7 +94,7 @@ def violations(board, rule):
             if not obj_box or not _boxes_near(box, obj_box, radius):
                 continue
             if obj_rings:
-                hit = _polygon_distance(rings, obj_rings, box, obj_box) <= 1e-9
+                hit = region_copper.touches(prepared[oi])
             else:
                 segments = list(zip(points, points[1:], strict=False)) or [(p, p) for p in points]
                 hit = any(_segment_polygon_distance(a, b, rings) <= radius + 1e-9 for a, b in segments)

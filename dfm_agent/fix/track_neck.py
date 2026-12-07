@@ -9,10 +9,10 @@ import math
 from copy import copy
 
 from dfm_agent.rules.engine import (
-    _copper_rings,
     _layers_overlap,
     _pad_distance,
     _point_segment,
+    _prepared_copper,
     _same_net,
     _segment_distance,
     _segment_polygon_distance,
@@ -101,10 +101,10 @@ def _copper(board, index, thresholds):
                             for fill in pour["fill_points"])
     for layer, net, value, label in polygons:
         if relevant(layer, net):
-            rings = _copper_rings(value)
-            if not rings:
+            copper = _prepared_copper(value)
+            if not copper.rings:
                 raise ValueError(f"{label} 铜填充几何缺失")
-            yield _segment_polygon_distance(a, b, rings), clearance, label
+            yield copper.segment_distance(a, b), clearance, label
 
 
 def _connections(before, after, index):

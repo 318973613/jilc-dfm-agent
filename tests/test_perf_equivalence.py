@@ -64,3 +64,70 @@ def test_boundary_distance_matches_complete_cartesian_minimum(seed):
             expected = min((_segment_distance(a, b, c, d) for a, b in segments for c, d in edges),
                            default=math.inf)
             assert _boundary_distance(segments, edges, [_segment_box(*e) for e in edges]) == expected
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_prepared_fill_preserves_legacy_geometry_predicates(seed):
+    from dfm_agent.rules.engine import (
+        _copper_rings,
+        _inside,
+        _point_segment,
+        _polygon_distance,
+        _PreparedCopper,
+        _ring_segments,
+        _segment_polygon_distance,
+    )
+
+    rng = random.Random(seed)
+    # Include holes, disconnected rings, self intersections, repeated points and
+    # zero edges: no validity repair or changed winding semantics is permitted.
+    values = [
+        [],
+        [(0., 0.), (4., 0.), (4., 4.), (0., 4.)],
+        [[(0., 0.), (4., 0.), (4., 4.), (0., 4.)], [(1., 1.), (3., 1.), (3., 3.), (1., 3.)]],
+        [(0., 0.), (4., 4.), (0., 4.), (4., 0.), (4., 0.)],
+        [[(10., 10.), (11., 10.), (10., 11.)], [(0., 0.), (1., 0.), (0., 1.)]],
+        [tuple(rng.uniform(-5, 5) for _ in range(2)) for _ in range(30)],
+    ]
+    prepared = [_PreparedCopper(_copper_rings(v)) for v in values]
+    points = [tuple(rng.uniform(-6, 12) for _ in range(2)) for _ in range(30)]
+    points += [(x, y + delta) for x, y in values[1] for delta in (0., 1e-12, 0.999e-8, 1.001e-8)]
+    points += [(2., y) for y in (-2., 0., 2., 4., 6.)]
+    for copper in prepared:
+        for point in points:
+            assert copper.inside(point) == _inside(point, copper.rings)
+            expected = (0. if _inside(point, copper.rings) else
+                        min((_point_segment(point, a, b) for a, b in _ring_segments(copper.rings)), default=math.inf))
+            assert copper.point_distance(point) == expected
+        for a, b in zip(points, points[1:], strict=False):
+            assert copper.segment_distance(a, b) == _segment_polygon_distance(a, b, copper.rings)
+        for other in prepared:
+            assert copper.touches(other) == (_polygon_distance(copper.rings, other.rings) <= 1e-9)
+
+
+def test_fill_cache_is_scoped_and_rebuilt_after_caller_edits():
+    from dfm_agent.fix.via_clearance import clearance_transaction
+    from dfm_agent.rules.engine import _prepared_copper
+
+    value = [(0., 0.), (1., 0.), (0., 1.)]
+
+    @clearance_transaction
+    def prepare():
+        copper = _prepared_copper(value)
+        assert _prepared_copper(value) is copper
+        return copper
+
+    first = prepare()
+    value[1] = (10., 0.)
+    second = prepare()
+    assert first.box != second.box
+    assert _prepared_copper(value) is not second
+
+
+@pytest.mark.parametrize('gap', [-1e-8, 0., 1e-12, 0.999e-9, 1.001e-9, 0.999e-8, 1.001e-8])
+def test_indexed_keepout_retains_contact_tolerances(gap):
+    from dfm_agent.rules.engine import _copper_rings, _polygon_distance, _PreparedCopper
+
+    a = _copper_rings([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
+    b = _copper_rings([(1. + gap, 0.), (2., 0.), (2., 1.), (1. + gap, 1.)])
+    assert _PreparedCopper(a).touches(_PreparedCopper(b)) == (_polygon_distance(a, b) <= 1e-9)
