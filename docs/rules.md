@@ -29,6 +29,12 @@ python -m dfm_agent fix board.epro2 --recommend-source capability --dry-run
 
 TRACK 检查走线（含已解析圆弧）中心线与半线宽及泪滴；VIA 检查通孔外径圆盘；FILL 检查实际铜填充多边形；COPPER 检查 POUR 的实际覆铜缓存，INNER 检查内层覆铜缓存。没有缓存的未填充 POUR 边框不构成铜违规。元件按放置原点判断并附 `approximation`，封装外形侵入尚未覆盖；未解析的 V3 圆弧和封装内部 REGION 仍需编辑器复核。禁止类型独立，不把禁止覆铜推断成禁止走线或禁止焊盘。过孔按通孔覆盖所有铜层处理，尚未解析盲埋孔层跨度。
 
+### V3 POURED 缓存尺度（codex285）
+
+V3 POURED 的坐标、圆半径与描边宽度采用内部单位 **10 mil = 0.254 mm**，父 POUR 及普通 PCB 坐标采用 **mil = 0.0254 mm**；圆弧角度不随长度缩放。`8843d5b` 修正此前缓存缩小 10 倍及递归缩放角度的问题，保留填充标志和毫米描边宽度，`fill=false` 描边不作为实心填充。旧版 SQLite / ZIP 缓存不套用 V3 标记分支。
+
+`8843d5b` 修正 V3 POURED 填充缓存尺度：此前缩小 10 倍；codex285 核对仅消除 13 条误报 `keepout_violation`（f1-04 −9、f3-06 −4），没有放宽规则。故首轮修前 1402→1393、第三轮 1252→1248；第二轮仍为 744。依据为 codex285 的多工程父轮廓/缓存几何与安装客户端读写实现交叉核对，未执行客户端重铺铜或 Gerber 验收。c289 三轮原件真实写回复测见[首轮](field-fix.md)、[第二轮](field-test-2.md)、[第三轮](field-test-3.md)。
+
 ### 07/08 实地核查（2026-12-04）
 
 只读输入 `${FIELDTEST_DIR}/07-P44e-XIAO转接板-0.8mm-PCB+3D.epro2` 和 `08-ProPrj_stm32电赛单片机开发板_2025-02-17.epro`，逐板 `parse_all` 后运行完整 `check`。已在终端打印 07 全部 20 条与 08 全部 3 条 REGION 原始记录。
