@@ -324,19 +324,14 @@ def _copper_cache(docs, pcb_uuid):
                 parts = []
             parent = str(parts[1]) if len(parts) > 1 else ""
             for fill in value.get("pourFill", []):
-                if not isinstance(fill, dict) or not fill.get("fill", True) or not fill.get("path"):
+                if not isinstance(fill, dict) or not fill.get("path"):
                     continue
-
-                # decode_documents treats POURED points as 1/10 mil units.
-                def scale_path(path):
-                    if isinstance(path, list):
-                        return [
-                            scale_path(x) if isinstance(x, list) else (x / 10 if isinstance(x, (int, float)) else x)
-                            for x in path
-                        ]
-                    return path
-
-                poured.append(["POURED", str(_record_id(head)), parent, 0, 0, scale_path(fill["path"])])
+                # V3 POURED already stores internal 10 mil coordinates AND
+                # stroke widths, unlike the parent POUR's mil coordinates.
+                # Leave path commands/angles untouched for the shared decoder.
+                poured.append(["POURED", str(fill.get("id", _record_id(head))), parent,
+                               fill.get("strokeWidth", 0), fill.get("fill", True), fill["path"],
+                               {"__v3_poured__": True}])
     if not poured:
         return []
     return [(str(pcb_uuid) + "_v3", "\n".join(json.dumps(r, ensure_ascii=False) for r in poured))]

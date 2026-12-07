@@ -679,9 +679,18 @@ def decode_documents(rows, footprints, device_footprints, copper_cache, pcb=None
                     continue
                 try:
                     polygons = path_points(r[5])
-                    pours[str(r[2])].setdefault("fill_points", []).append(
-                        [[(10 * x, 10 * y) for x, y in ring] for ring in polygons]
-                    )
+                    polygons = [[(10 * x, 10 * y) for x, y in ring] for ring in polygons]
+                    pour = pours[str(r[2])]
+                    if len(r) > 6 and isinstance(r[6], dict) and r[6].get("__v3_poured__"):
+                        # Retain V3 strokes separately: an open stroked path is
+                        # not a solid polygon. All dimensions here are in mm.
+                        pour.setdefault("fill_geometry", []).append(
+                            dict(id=str(r[1]), points=polygons,
+                                 stroke_width=number(r[3]) * 10 * SCALE_MM, fill=bool(r[4]))
+                        )
+                        if not r[4]:
+                            continue
+                    pour.setdefault("fill_points", []).append(polygons)
                 except (ValueError, TypeError, IndexError, OverflowError, RecursionError) as exc:
                     raise ProjectError(f"{context} 铺铜缓存损坏；请在编辑器中重新铺铜并保存") from exc
         for cid, component in components.items():
