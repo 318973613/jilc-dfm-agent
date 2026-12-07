@@ -12,7 +12,6 @@ def violations(board, rule):
         _fill_geometry_cache,
         _polygon_box,
         _prepared_copper,
-        _segment_polygon_distance,
     )
 
     info = getattr(board, "parser_info", {})
@@ -124,7 +123,7 @@ def violations(board, rule):
                 hit = region_copper.keepout_hits[other]
             else:
                 segments = list(zip(points, points[1:], strict=False)) or [(p, p) for p in points]
-                hit = any(_segment_polygon_distance(a, b, rings) <= radius + 1e-9 for a, b in segments)
+                hit = any(region_copper.segment_distance(a, b) <= radius + 1e-9 for a, b in segments)
             key = (region["id"], kind, obj["id"])
             if not hit or key in seen:
                 continue

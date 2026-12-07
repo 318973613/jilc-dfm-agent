@@ -1218,3 +1218,32 @@ def test_text_candidate_preserves_deepcopy_geometry_and_input(monkeypatch):
     assert vars(board.texts[0]) == vars(original.texts[0])
     candidate.texts[0].bbox_mm[0] = 100.
     assert vars(board.texts[0]) == vars(original.texts[0])
+
+
+@pytest.mark.parametrize('hole', [False, True])
+def test_transaction_distances_match_complete_geometry_and_observe_later_edits(hole):
+    from dfm_agent.fix.via_clearance import clearance_transaction
+    from dfm_agent.rules import engine
+
+    outer = [[0., 0.], [4., 0.], [4., 4.], [0., 4.], [0., 0.]]
+    value = [outer, [(1., 1.), (3., 1.), (3., 3.), (1., 3.), (1., 1.)]] if hole else [outer]
+    others = [[], [[(2., 2.), (2.5, 2.), (2., 2.5), (2., 2.)]]]
+    others += [[[(4. + gap, 0.), (5., 0.), (5., 1.), (4. + gap, 0.)]]
+               for gap in (-1e-8, 0., 1e-12, 1e-9, 1e-8)]
+
+    @clearance_transaction
+    def evaluate():
+        copper = engine._prepared_copper(value)
+        for _ in range(2):
+            for other in others:
+                prepared = engine._prepared_copper(other)
+                assert copper.distance(prepared) == engine._polygon_distance(copper.rings, prepared.rings)
+            # Reuse and then edit the same mutable query coordinates.
+            a, b = [-1., 2.], [5., 2.]
+            for x in (-1., -1., 2., 10., 10.):
+                a[0] = x
+                assert copper.segment_distance(a, b) == engine._segment_polygon_distance(a, b, copper.rings)
+
+    evaluate()
+    outer[1][0] = outer[2][0] = 8.
+    evaluate()

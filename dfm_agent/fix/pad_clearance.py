@@ -3,7 +3,7 @@
 import math
 from copy import copy
 
-from dfm_agent.rules.engine import _box_distance, _copper_rings, _polygon_box, _segment_polygon_distance
+from dfm_agent.rules.engine import _box_distance, _polygon_box, _prepared_copper
 from dfm_agent.rules.manufacturing import _pad_core, _pad_gap
 
 
@@ -66,11 +66,12 @@ def pad_resize_has_clearance(board, index, width, height, clearance):
     for poly in board.copper_polygons:
         if same(poly.net):
             continue
-        rings = _copper_rings(poly.rings)
+        copper = _prepared_copper(poly.rings)
+        rings = copper.rings
         if not rings:
             return False
         points, radius = core
-        distance = min(_segment_polygon_distance(a, b, rings)
+        distance = min(copper.segment_distance(a, b)
                        for a, b in zip(points, points[1:], strict=False)) - radius
         # Also detect a polygon contained entirely inside a rectangular pad.
         if distance < clearance - 1e-9 or any(not safe((ring, 0)) for ring in rings):

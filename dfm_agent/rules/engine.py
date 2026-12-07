@@ -514,6 +514,26 @@ class _PreparedCopper:
         return best
 
     def segment_distance(self, a, b):
+        cache = _fill_geometry_cache.get()
+        if cache is None:
+            return self._segment_distance(a, b)
+        # Query coordinates may be mutable lists. Snapshot them so edits made
+        # by subsequent repair trials cannot reuse the old distance.
+        key = ('copper_segment', self, tuple(a), tuple(b))
+        if key not in cache:
+            cache[key] = self._segment_distance(a, b)
+        return cache[key]
+
+    def distance(self, other):
+        cache = _fill_geometry_cache.get()
+        key = ('copper_pair', self, other)
+        if cache is None:
+            return _polygon_distance(self.rings, other.rings, self.box, other.box)
+        if key not in cache:
+            cache[key] = _polygon_distance(self.rings, other.rings, self.box, other.box)
+        return cache[key]
+
+    def _segment_distance(self, a, b):
         if not self.finite:
             return _segment_polygon_distance(a, b, self.rings)
         if self.inside(a) or self.inside(b):
@@ -1059,7 +1079,7 @@ def check(
                     continue
                 if _box_distance(a_box, b_box) >= rules["clearance"]["threshold_mm"]:
                     continue
-                d = _polygon_distance(a_rings, b_rings, a_box, b_box)
+                d = _prepared_copper(poly.rings).distance(_prepared_copper(other.rings))
                 add(rules["clearance"], f"{b_name}/{a_name}", d, _polygon_anchor(a_rings))
     if "clearance" in rules:
         from .manufacturing import _pad_core, _pad_gap
