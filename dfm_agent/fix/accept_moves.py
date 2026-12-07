@@ -62,7 +62,29 @@ def linked(a, b):
 
 
 def topology(board):
-    return {(a, b) for (a, p), (b, q) in combinations(nodes(board).items(), 2) if linked(p, q) }
+    items = list(nodes(board).items())
+    # Keep the legacy predicate for coordinates unsafe to index. The bound also
+    # leaves ample floating-point precision for adjacent-cell lookup.
+    if any(not math.isfinite(v) or abs(v) > 1e9 for _, p in items for v in p[2]):
+        return {(a, b) for (a, p), (b, q) in combinations(items, 2) if linked(p, q)}
+
+    buckets = {}
+    result = set()
+    for b, q in items:
+        net = q[0]
+        if not net:
+            continue
+        x, y = (math.floor(v / 2e-6) for v in q[2])
+        # A cell is twice the link radius; every possible link is in this cell
+        # or a neighbour. Leave layer handling (including None) to linked.
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for a, p in buckets.get((net, x + dx, y + dy), ()):
+                    if linked(p, q):
+                        result.add((a, b))
+        # Earlier nodes are always first, matching combinations' pair direction.
+        buckets.setdefault((net, x, y), []).append((b, q))
+    return result
 
 
 def moved_board(board, updates):
