@@ -131,3 +131,29 @@ def test_indexed_keepout_retains_contact_tolerances(gap):
     a = _copper_rings([(0., 0.), (1., 0.), (1., 1.), (0., 1.)])
     b = _copper_rings([(1. + gap, 0.), (2., 0.), (2., 1.), (1. + gap, 1.)])
     assert _PreparedCopper(a).touches(_PreparedCopper(b)) == (_polygon_distance(a, b) <= 1e-9)
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_large_fill_vertex_index_matches_full_containment_and_contact(seed):
+    from dfm_agent.rules.engine import _copper_rings, _polygon_distance, _PreparedCopper
+
+    rng = random.Random(seed)
+    # Exercise both indexed operands, holes, disconnected rings, and exact
+    # contact/inside tolerance boundaries against the exhaustive predicates.
+    ring = [(10 * math.cos(i * math.tau / 96), 10 * math.sin(i * math.tau / 96)) for i in range(96)]
+    fill = _PreparedCopper(_copper_rings([ring, [(20., 20.), (21., 20.), (20., 21.)]]))
+    probes = []
+    probes.append([[(-2., -2.), (2., -2.), (2., 2.), (-2., 2.)],
+                   [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]])
+    probes += [[(10. + gap, -1.), (11., -1.), (11., 1.), (10. + gap, 1.)]
+               for gap in (-1e-8, 0., 1e-12, .999e-9, 1.001e-9, .999e-8, 1.001e-8)]
+    probes += [[(x + dx, y + dy) for dx, dy in ((0., 0.), (.1, 0.), (.1, .1), (0., .1))]
+               for x, y in [(rng.uniform(-22, 22), rng.uniform(-22, 22)) for _ in range(8)]]
+    probes += [ring, [(x + 100, y) for x, y in ring]]
+    for value in probes:
+        other = _PreparedCopper(_copper_rings(value))
+        for a, b in ((fill, other), (other, fill)):
+            expected = any(b.inside(p) for r in a.rings for p in r)
+            assert a._vertex_inside(b) == expected
+            assert a.touches(b) == (_polygon_distance(a.rings, b.rings) <= 1e-9)
+    assert fill.vertex_index is not None

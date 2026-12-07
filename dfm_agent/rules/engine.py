@@ -305,6 +305,7 @@ class _PreparedCopper:
         self.rows = defaultdict(list)
         self.long = []
         self.index = None
+        self.vertex_index = None
         self.finite = all(math.isfinite(x) and abs(x) < 1e100
                           for edge in self.edges for point in edge for x in point)
         if self.finite:
@@ -334,6 +335,18 @@ class _PreparedCopper:
                 inside = not inside
         return inside
 
+    def _vertex_inside(self, other):
+        # Any contained vertex must pass inside's expanded envelope test. Index
+        # only large fills; small regions are cheaper to scan directly. Keep
+        # every ring vertex (including closing/repeated points) and use the
+        # original predicate for all candidates, including hole boundaries.
+        if len(self.edges) < 64:
+            return any(other.inside(p) for ring in self.rings for p in ring)
+        if self.vertex_index is None:
+            self.vertices = [p for ring in self.rings for p in ring]
+            self.vertex_index = _BoxIndex([(*p, *p) for p in self.vertices])
+        return any(other.inside(self.vertices[i]) for i in self.vertex_index.query(other.box))
+
     def touches(self, other):
         """Exactly the legacy polygon distance <= 1e-9, without its minimum."""
         if not self.rings or not other.rings:
@@ -341,8 +354,7 @@ class _PreparedCopper:
         if not self.finite or not other.finite:
             return _polygon_distance(self.rings, other.rings, self.box, other.box) <= 1e-9
         if _boxes_near(self.box, other.box):
-            if (any(other.inside(p) for ring in self.rings for p in ring)
-                    or any(self.inside(p) for ring in other.rings for p in ring)):
+            if self._vertex_inside(other) or other._vertex_inside(self):
                 return True
         if other.index is None:
             other.index = _BoxIndex(other.boxes)
