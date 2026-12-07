@@ -322,6 +322,21 @@ class _BoxIndex:
                       and _boxes_near(expanded, self.boxes[i]))
 
 
+class _PolygonIndex:
+    """Source-ordered candidates, with exhaustive fallback for unusual bounds."""
+
+    def __init__(self, boxes):
+        self.boxes = boxes
+        self.index = (_BoxIndex(boxes) if all(math.isfinite(v) and abs(v) < 1e100
+                                             for box in boxes for v in box) else None)
+
+    def query(self, box, margin=0.0):
+        if (self.index is None or not math.isfinite(margin) or not 0 <= margin < 1e100
+                or any(not math.isfinite(v) or abs(v) >= 1e100 for v in box)):
+            return range(len(self.boxes))
+        return self.index.query(box, margin)
+
+
 class _TrackSegments:
     """Per-check segment index, retaining the original order within each pair."""
 
@@ -338,6 +353,12 @@ class _TrackSegments:
         if not self.finite or not other.finite or not math.isfinite(limit) or not 0 <= limit < 1e100:
             return min((_segment_distance(a, b, c, d)
                         for a, b in self.segments for c, d in other.segments), default=float("inf"))
+        if len(self.segments) == len(other.segments) == 1:
+            # Native LINE pairs need no grid allocation/query. The exact same
+            # predicate still decides every pair within the clearance bound.
+            if _box_distance(self.boxes[0], other.boxes[0]) > limit + 1e-8:
+                return float("inf")
+            return _segment_distance(*self.segments[0], *other.segments[0])
         if other.index is None:
             other.index = _BoxIndex(other.boxes)
         distance = float("inf")
@@ -931,6 +952,7 @@ def check(
         box = _polygon_box(poly_rings)
         if poly_rings and box:
             polygons.append((i, poly, poly_rings, box, _polygon_name(poly, i)))
+    polygon_index = _PolygonIndex([entry[3] for entry in polygons])
     if "edge_clearance" in rules and edges:
         for _i, _poly, poly_rings, _box, name in polygons:
             outside = bool(outline_rings) and any(
@@ -979,8 +1001,7 @@ def check(
         for i, j in pairs:
             a, b = board.tracks[i], board.tracks[j]
             if a.layer == b.layer and a.net != b.net:
-                shared = any(math.dist(p, q) <= 1e-6 for p in a.points for q in b.points)
-                if shared and (not a.net or not b.net):
+                if (not a.net or not b.net) and any(math.dist(p, q) <= 1e-6 for p in a.points for q in b.points):
                     continue
                 d = (
                     segment_geometry[i].distance(
@@ -1005,7 +1026,8 @@ def check(
                 max(p[0] for p in t.points) + t.width / 2 + grid_margin,
                 max(p[1] for p in t.points) + t.width / 2 + grid_margin,
             )
-            for _pi, poly, _poly_rings, poly_box, name in polygons:
+            for polygon_position in polygon_index.query(track_box):
+                _pi, poly, _poly_rings, poly_box, name = polygons[polygon_position]
                 if (
                     not _layers_overlap(t.layer, poly.layer)
                     or _same_net(t.net, poly.net)
@@ -1019,7 +1041,10 @@ def check(
                 )
                 add(rules["clearance"], f"track:{ti}/{name}", d, t.points[0] if t.points else None)
         for pos, (_i, poly, a_rings, a_box, a_name) in enumerate(polygons):
-            for _j, other, b_rings, b_box, b_name in polygons[:pos]:
+            for polygon_position in polygon_index.query(a_box, grid_margin):
+                if polygon_position >= pos:
+                    break
+                _j, other, b_rings, b_box, b_name = polygons[polygon_position]
                 if (
                     not _layers_overlap(poly.layer, other.layer)
                     or _same_net(poly.net, other.net)
@@ -1060,7 +1085,8 @@ def check(
                     continue
                 add(rules["clearance"], f"pad:{pi}/pad:{pj}",
                     _pad_gap(pad, other, pad_cores[pi], pad_cores[pj]), pad.xy)
-            for _i, poly, other_rings, other_box, name in polygons:
+            for polygon_position in polygon_index.query(box, grid_margin):
+                _i, poly, other_rings, other_box, name = polygons[polygon_position]
                 if (
                     not _layers_overlap(pad.layer, poly.layer) or _same_net(pad.net, poly.net)
                     or not _boxes_near(box, other_box, grid_margin)

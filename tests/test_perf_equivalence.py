@@ -724,3 +724,103 @@ def test_envelope_constraints_preserve_complete_corner_arithmetic(seed):
         for margin in (0., .1, .100000001):
             assert _constraints(board, 'text:0', margin, envelope) == _legacy_outline_constraints(
                 board, 'text:0', margin, envelope)
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_via_proof_index_matches_complete_scan_and_observes_edits(seed, monkeypatch):
+    from dfm_agent.fix import via_clearance
+    from dfm_agent.rules.engine import _inside, _point_segment, load_rules
+
+    rng = random.Random(seed)
+    ring = [(10 * math.cos(i * math.tau / 64), 10 * math.sin(i * math.tau / 64)) for i in range(64)]
+    ring.append(ring[0])
+    board = Board(board_outline=[ring])
+    for _ in range(60):
+        points = [(rng.uniform(-12, 12), rng.uniform(-12, 12)) for _ in range(rng.choice([0, 1, 2, 4]))]
+        board.tracks.append(Track(rng.choice([0., .1, .5]), rng.choice([1, 2, 3, None]),
+                                  rng.choice(['', 'A', 'B']), points))
+    board.pads = [Pad('B', 1, (0., 0.), 'POLY')]
+    board.vias = [Via(.2, .4, 'A', (x, y), 1) for x, y in [(0., 0.), (9.9, 0.), (20., 20.)]]
+    selected = load_rules()[1]
+    for edit in range(4):
+        if edit == 1:
+            board.tracks[0].points[:] = [(0., 0.), (1., 0.)]
+            board.tracks[0].net, board.tracks[0].layer = 'B', 1
+        elif edit == 2:
+            board.tracks[0].width = 20.
+            board.board_outline[0][0] = (11., 0.)
+        elif edit == 3:
+            board.tracks[0].points[0] = (math.nan, 0.)
+        for index in range(len(board.vias)):
+            for diameter in (.4, .8, 1.2):
+                actual = via_clearance.via_resize_reason(board, index, diameter, selected)
+                with monkeypatch.context() as patch:
+                    patch.setattr(via_clearance, '_near_tracks', lambda board, point, margin: enumerate(board.tracks))
+                    patch.setattr(via_clearance, '_point_boundary_distance',
+                                  lambda point, edges, boxes, tree: min(
+                                      (_point_segment(point, a, b) for a, b in edges), default=math.inf))
+                    patch.setattr(via_clearance._PreparedCopper, 'inside',
+                                  lambda self, point: _inside(point, self.rings))
+                    assert via_clearance.via_resize_reason(board, index, diameter, selected) == actual
+
+
+def test_via_proof_index_preserves_threshold_neighbors_and_first_failure(monkeypatch):
+    from dfm_agent.fix import via_clearance
+    from dfm_agent.rules.engine import load_rules
+
+    selected = load_rules()[1]
+    clearance = next(r['threshold_mm'] for r in selected if r['kind'] == 'clearance')
+    for delta in (-1e-8, -1e-12, 0., 1e-12, 1e-8):
+        y = .4 + clearance + via_clearance.CLEARANCE_MARGIN_MM + delta
+        board = Board(vias=[Via(.2, .4, 'A', (0., 0.))],
+                      tracks=[Track(.4, 1, 'B', [(-1., y), (1., y)])] * 2)
+        actual = via_clearance.via_resize_reason(board, 0, .4, selected)
+        with monkeypatch.context() as patch:
+            patch.setattr(via_clearance, '_near_tracks', lambda board, point, margin: enumerate(board.tracks))
+            assert actual == via_clearance.via_resize_reason(board, 0, .4, selected)
+
+
+@pytest.mark.parametrize('seed', range(8))
+def test_polygon_pair_index_retains_complete_check_and_finding_order(seed, monkeypatch):
+    from dfm_agent.models import CopperPolygon
+    from dfm_agent.rules import engine
+
+    rng = random.Random(seed)
+    board = Board()
+    for _ in range(30):
+        x, y = rng.uniform(-4, 4), rng.uniform(-4, 4)
+        ring = [(x, y), (x + 1., y), (x + 1., y + 1.), (x, y + 1.)]
+        board.copper_polygons.append(CopperPolygon(rng.choice(['', 'A', 'B']), rng.choice([1, 2, 12]), [ring]))
+    for delta in (-1e-8, -1e-12, 0., 1e-12, 1e-8):
+        board.tracks.append(Track(.2, 1, 'A', [(0., 1. + delta), (1., 1. + delta)]))
+        board.pads.append(Pad('B', 1, (1., 1.), 'POLY', 1., 1.,
+                              polygon=[(0., 0.), (1., 0.), (1., 1.), (0., 1.)]))
+    actual = engine.check(board)
+    monkeypatch.setattr(engine._PolygonIndex, 'query', lambda self, box, margin=0.: range(len(self.boxes)))
+    assert engine.check(board) == actual
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf, 1e150])
+def test_polygon_pair_index_falls_back_for_exceptional_bounds(value):
+    from dfm_agent.rules.engine import _PolygonIndex
+
+    assert list(_PolygonIndex([(value, 0., value, 1.)]).query((0., 0., 1., 1.))) == [0]
+    index = _PolygonIndex([(0., 0., 1., 1.)])
+    assert list(index.query((value, 0., value, 1.))) == [0]
+    assert list(index.query((0., 0., 1., 1.), value)) == [0]
+
+
+@pytest.mark.parametrize('limit', [0., 1e-9, .1, 2., -1., math.inf, math.nan])
+def test_native_line_pair_fast_path_keeps_exact_relevant_minimum(limit):
+    from dfm_agent.rules.engine import _segment_distance, _TrackSegments
+
+    a = ((0., 0.), (1., 0.))
+    for offset in (0., 1e-12, .05, .100000001, 100.):
+        for b in [((0., offset), (1., offset)), ((.5, offset), (.5, offset)),
+                  ((.5, -offset), (.5, offset))]:
+            expected = _segment_distance(*a, *b)
+            actual = _TrackSegments([a]).distance(_TrackSegments([b]), limit)
+            if expected <= limit or not math.isfinite(limit) or limit < 0:
+                assert actual == expected
+            else:
+                assert actual > limit

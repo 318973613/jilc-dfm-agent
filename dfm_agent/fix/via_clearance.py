@@ -2,20 +2,24 @@
 
 import math
 from contextvars import ContextVar
-from functools import wraps
+from functools import lru_cache, wraps
 
 from dfm_agent.models import point_polygon_distance
 from dfm_agent.rules.engine import (
     _box_distance,
+    _BoxIndex,
     _fill_geometry_cache,
-    _inside,
     _layers_overlap,
     _outline_rings,
     _pad_distance,
+    _point_boundary_distance,
     _point_segment,
     _prepared_copper,
+    _PreparedCopper,
     _ring_segments,
     _same_net,
+    _segment_box,
+    _SegmentTree,
 )
 
 from .quantization import CLEARANCE_MARGIN_MM, written_mm
@@ -49,6 +53,41 @@ def _geometry(value):
     return result
 
 
+@lru_cache(maxsize=4)
+def _track_index(snapshot):
+    """Coordinate/width keys observe edits, including mutations within a transaction."""
+    boxes = []
+    for width, points in snapshot:
+        if (not math.isfinite(width) or width < 0 or width >= 1e100
+                or any(not math.isfinite(v) or abs(v) >= 1e100 for p in points for v in p)):
+            return None
+        radius = width / 2
+        boxes.append((min(p[0] for p in points) - radius, min(p[1] for p in points) - radius,
+                      max(p[0] for p in points) + radius, max(p[1] for p in points) + radius)
+                     if len(points) >= 2 else None)
+    return _BoxIndex(boxes)
+
+
+def _near_tracks(board, point, margin):
+    if not math.isfinite(margin) or not 0 <= margin < 1e100 or any(
+            not math.isfinite(v) or abs(v) >= 1e100 for v in point):
+        return enumerate(board.tracks)
+    snapshot = tuple((t.width, tuple(map(tuple, t.points))) for t in board.tracks)
+    index = _track_index(snapshot)
+    if index is None:
+        return enumerate(board.tracks)
+    # Keep original source order so the first failure and its text are identical.
+    return ((i, board.tracks[i]) for i in index.query((*point, *point), margin + 1e-8))
+
+
+@lru_cache(maxsize=16)
+def _outline_geometry(outline):
+    rings = _outline_rings(outline)
+    edges = _ring_segments(rings or outline)
+    boxes = [_segment_box(a, b) for a, b in edges]
+    return rings, edges, boxes, _SegmentTree(edges, boxes), _PreparedCopper(rings)
+
+
 def via_resize_reason(board, index, diameter, selected, original_diameter=None):
     """Return the first failed proof, or None; never infer fill from a pour outline."""
     via = board.vias[index]
@@ -74,7 +113,7 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
             return f"增大后与 {label} 间距 {comparison}（写回量化安全余量 {CLEARANCE_MARGIN_MM:g} mm）"
         return None
 
-    for i, track in enumerate(board.tracks):
+    for i, track in _near_tracks(board, via.xy, radius + clearance + CLEARANCE_MARGIN_MM):
         if not overlap(track.layer) or _same_net(via.net, track.net):
             continue
         distance = min(
@@ -141,12 +180,12 @@ def via_resize_reason(board, index, diameter, selected, original_diameter=None):
             reason = polygon_reason(fill, label)
             if reason:
                 return reason
-    rings = _outline_rings(board.board_outline)
-    # Partial outlines still supply known edge segments, as in the rule engine.
-    edges = _ring_segments(rings or board.board_outline)
+    # Immutable snapshots observe standalone callers editing outline points.
+    rings, edges, boxes, tree, prepared = _outline_geometry(
+        tuple(tuple(map(tuple, path)) for path in board.board_outline))
     if edges:
-        distance = min(_point_segment(via.xy, a, b) for a, b in edges)
-        distance = distance if not rings or _inside(via.xy, rings) else -distance
+        distance = _point_boundary_distance(via.xy, edges, boxes, tree)
+        distance = distance if not rings or prepared.inside(via.xy) else -distance
         for rule in selected:
             if rule["kind"] not in ("via_edge", "edge_clearance"):
                 continue
