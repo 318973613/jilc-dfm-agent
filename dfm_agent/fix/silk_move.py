@@ -258,6 +258,28 @@ def _cached_pad_obstacle(pad, i):
     return cache[key][1]
 
 
+def _near_pad_obstacles(board, layer, box, margin):
+    """Proposal-local broad phase; invalid pads still gate in source order."""
+    from dfm_agent.rules.engine import _BoxIndex
+
+    cache = _pad_obstacles.get()
+    if cache is None or not math.isfinite(margin) or margin < 0:
+        return enumerate(board.pads)
+    key = ('index', id(board.pads), layer)
+    if key not in cache:
+        boxes, invalid = [], []
+        for i, pad in enumerate(board.pads):
+            bounds = None
+            if pad.layer in (layer - 2, 12) or pad.hole:
+                bounds, reason = _cached_pad_obstacle(pad, i)
+                if reason:
+                    invalid.append(i)
+            boxes.append(bounds)
+        cache[key] = board.pads, _BoxIndex(boxes), invalid
+    pads, index, invalid = cache[key]
+    return ((i, pads[i]) for i in sorted(set(index.query(box, margin)).union(invalid)))
+
+
 def text_move_reason(board, target, margin, pad_margin):
     """Gate the entire approximate parsed bbox, including mask expansion."""
     from dfm_agent.rules.engine import _box_distance
@@ -273,7 +295,7 @@ def text_move_reason(board, target, margin, pad_margin):
     constraints = _constraints(board, target, margin, envelope=box)
     if any(bound > 1e-7 for _nx, _ny, bound in constraints):
         return "候选出板或丝印板边距不足"
-    for i, pad in enumerate(board.pads):
+    for i, pad in _near_pad_obstacles(board, text.layer, box, pad_margin + .001):
         if pad.layer not in (text.layer - 2, 12) and not pad.hole:
             continue
         pad_box, reason = _cached_pad_obstacle(pad, i)

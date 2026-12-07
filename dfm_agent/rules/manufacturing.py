@@ -1,6 +1,7 @@
 """Mask bridge and estimated text envelope screening (all dimensions in mm)."""
 
 import math
+from functools import lru_cache
 
 from .engine import (
     _boundary_distance,
@@ -120,6 +121,26 @@ def _box_outside(rect, rings, prepared=None):
     return any(x0 < p[0] < x1 and y0 < p[1] < y1 for ring in rings for p in ring)
 
 
+@lru_cache(maxsize=16)
+def _text_outline(outline):
+    """Coordinate snapshots observe edits; bounded caches retain no board objects."""
+    rings = _outline_rings(outline)
+    edges = [(a, b) for path in outline for a, b in zip(path, path[1:], strict=False)]
+    boxes = [_segment_box(a, b) for a, b in edges]
+    prepared = _PreparedCopper(rings)
+
+    @lru_cache(maxsize=4096)
+    def outside(box):
+        return bool(rings) and _box_outside(_rectangle(box), rings, prepared)
+
+    @lru_cache(maxsize=4096)
+    def distance(box):
+        rect = _rectangle(box)
+        return _boundary_distance(zip(rect, rect[1:], strict=False), edges, boxes)
+
+    return bool(edges), outside, distance
+
+
 def violations(board, rules):
     result = []
 
@@ -187,25 +208,22 @@ def violations(board, rules):
                         ),
                     )
 
-    rings = _outline_rings(board.board_outline)
-    edges = [(a, b) for path in board.board_outline for a, b in zip(path, path[1:], strict=False)]
-    if not edges:
+    outline = tuple(tuple(tuple(p) for p in path) for path in board.board_outline)
+    has_edges, outside_box, distance_to_outline = _text_outline(outline)
+    if not has_edges:
         return result
-    edge_boxes = [_segment_box(a, b) for a, b in edges]
-    prepared = _PreparedCopper(rings)
     for i, text in enumerate(board.texts):
         if text.layer not in (3, 4):
             continue
         box = text_box(text)
         if box is None:
             continue
-        rect = _rectangle(box)
-        outside = bool(rings) and _box_outside(rect, rings, prepared)
+        outside = outside_box(box)
         key = "silk_outside_board" if outside else "silk_on_board_edge"
         rule = rules.get(key)
         if not rule:
             continue
-        distance = _boundary_distance(zip(rect, rect[1:], strict=False), edges, edge_boxes)
+        distance = distance_to_outline(box)
         if outside or distance < rule["threshold_mm"] - 1e-6:
             emit(
                 rule,

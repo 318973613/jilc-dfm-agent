@@ -313,7 +313,74 @@ def test_manufacturing_index_matches_full_outline_predicates(seed, monkeypatch):
     monkeypatch.setattr(manufacturing, '_boundary_distance',
                         lambda segments, edges, boxes: min(_segment_distance(a, b, c, d)
                                                           for a, b in segments for c, d in edges))
+    manufacturing._text_outline.cache_clear()
     assert actual == manufacturing.violations(board, rules)
+
+
+def test_text_outline_cache_observes_geometry_and_rule_edits(monkeypatch):
+    from copy import deepcopy
+
+    from dfm_agent.models import Text
+    from dfm_agent.rules import manufacturing
+    from dfm_agent.rules.engine import load_rules
+
+    board = Board(board_outline=[[(0., 0.), (10., 0.), (10., 10.), (0., 10.), (0., 0.)]],
+                  texts=[Text(3, (.05, 2.), 'AB', .1, .8)])
+    rules = {r['kind']: r for r in load_rules()[1]}
+    original = manufacturing._text_outline
+    original.cache_clear()
+    snapshots = []
+    for edit in range(4):
+        if edit == 1:
+            rules = deepcopy(rules)
+            rules['silk_on_board_edge']['threshold_mm'] = 2.
+        elif edit == 2:
+            board.board_outline[0][0] = (-1., 0.)
+        elif edit == 3:
+            board.texts[0].xy = (11., 2.)
+        actual = manufacturing.violations(board, rules)
+        assert manufacturing.violations(board, rules) == actual
+        with monkeypatch.context() as patch:
+            patch.setattr(manufacturing, '_text_outline', original.__wrapped__)
+            assert manufacturing.violations(board, rules) == actual
+        snapshots.append(actual)
+    assert snapshots[0] != snapshots[1]
+    assert snapshots[2] != snapshots[3]
+
+
+@pytest.mark.parametrize('invalid_index', [None, 0, 90, 199])
+def test_silk_pad_index_preserves_scan_reason_and_transaction_edits(invalid_index, monkeypatch):
+    from copy import copy
+
+    from dfm_agent.fix import silk_move as silk
+    from dfm_agent.models import Text
+
+    rng = random.Random(305)
+    board = Board(board_outline=[[(0., 0.), (20., 0.), (20., 20.), (0., 20.), (0., 0.)]],
+                  pads=[Pad('A', rng.choice([1, 2, 12]), (rng.uniform(1, 19), rng.uniform(1, 19)),
+                            'RECT', .5, .5) for _ in range(200)])
+    if invalid_index is not None:
+        board.pads[invalid_index].mask_expansion_mm = -1
+    positions = [(rng.uniform(1, 19), rng.uniform(1, 19)) for _ in range(100)]
+
+    @silk._obstacle_transaction
+    def reasons():
+        result = []
+        for xy in positions:
+            candidate = copy(board)
+            candidate.texts = [Text(3, xy, 'T', .1, .5)]
+            result.append(silk.text_move_reason(candidate, 'text:0', .1, .15))
+        return result
+
+    for _ in range(2):
+        actual = reasons()
+        with monkeypatch.context() as patch:
+            patch.setattr(silk, '_near_pad_obstacles', lambda board, *args: enumerate(board.pads))
+            assert actual == reasons()
+        board.pads[0].xy = positions[0]
+        board.pads[0].mask_expansion_mm = .2
+        board.pads[0].layer = 1
+    assert silk._pad_obstacles.get() is None
 
 
 @pytest.mark.parametrize('regions', [[], [dict(region_type='OTHER')]])
